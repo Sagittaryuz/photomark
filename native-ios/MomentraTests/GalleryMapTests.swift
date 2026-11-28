@@ -48,6 +48,23 @@ final class GalleryMapTests: XCTestCase {
         XCTAssertEqual(markers[0].coordinate.longitude, markers[1].coordinate.longitude)
     }
 
+    func testFramingUsesOnlyPhotosInTheCurrentFilteredProjection() throws {
+        let kept = UUID(), excluded = UUID()
+        func photo(_ id: UUID) -> GalleryItem {
+            let file = OriginalFile(url: URL(fileURLWithPath: "/Processed/\(id.uuidString).jpg"),
+                                    isVideo: false, isProcessed: true, date: .now)
+            return GalleryItem(source: .capture(file), date: .now, profile: nil)
+        }
+        let records = [GalleryMapRecord(id: kept.uuidString, latitude: -17.88, longitude: -51.71),
+                       GalleryMapRecord(id: excluded.uuidString, latitude: 40.71, longitude: -74.00)]
+        let markers = GalleryMapMarker.project([photo(kept)], records: records)
+        let region = try XCTUnwrap(GalleryMapFraming.region(for: markers.map(\.coordinate)))
+        XCTAssertEqual(markers.map(\.id), [kept.uuidString])
+        XCTAssertEqual(region.center.latitude, -17.88, accuracy: 0.00001)
+        XCTAssertEqual(region.center.longitude, -51.71, accuracy: 0.00001)
+        XCTAssertLessThan(region.span.latitudeDelta, 0.02)
+    }
+
     func testIndexPrecomputesZoomLevelsAndKeepsEveryPhoto() throws {
         let records = [GalleryMapRecord(id: "a", latitude: -17.88, longitude: -51.71),
                        GalleryMapRecord(id: "b", latitude: -17.879, longitude: -51.709)]

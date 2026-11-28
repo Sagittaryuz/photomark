@@ -20,7 +20,7 @@ struct GalleryOriginMark: View {
     var body: some View {
         switch origin {
         case .local:
-            Image("IPhonePhotosMark").resizable().scaledToFit().frame(width: size, height: size)
+            Image("IPhonePhotosMark").renderingMode(.original).resizable().scaledToFit().frame(width: size, height: size)
         case .google, .oneDrive:
             Image(origin == .google ? "GoogleDriveMark" : "OneDriveMark")
                 .renderingMode(.original).resizable().scaledToFit().frame(width: size, height: size)

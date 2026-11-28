@@ -153,8 +153,8 @@ struct GalleryCaptureMap: View {
                     .background(.regularMaterial, in: Capsule())
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(.top, 68).padding(.leading, 12)
-            } else if !photos.isEmpty && markers.isEmpty {
-                Text("Nenhuma captura com localização disponível.")
+            } else if markers.isEmpty {
+                Text(photos.isEmpty ? "Nenhuma foto para os filtros selecionados." : "Nenhuma captura com localização disponível.")
                     .font(.footnote).padding(12)
                     .background(.regularMaterial, in: Capsule())
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
@@ -174,7 +174,16 @@ struct GalleryCaptureMap: View {
             fit(markers)
             if locatesUser { currentLocation.setEnabled(true) }
         }
-        .onChange(of: items.map(\.id)) { _, _ in if !searchedLocation { fit(clusters) } }
+        .onChange(of: items.map(\.id)) { _, _ in
+            // A new filter explicitly replaces any previous search or manual framing.
+            searchedLocation = false
+            centeredOnCurrentLocation = false
+            pendingRecenter = false
+            if clusters.isEmpty {
+                if let location = currentLocation.location { recenter(on: location) }
+                else { position = .automatic }
+            } else { fit(clusters) }
+        }
         .onChange(of: markers.map { "\($0.id):\($0.coordinate.latitude):\($0.coordinate.longitude)" }) { _, _ in
             if !searchedLocation && !position.positionedByUser { fit(clusters) }
         }

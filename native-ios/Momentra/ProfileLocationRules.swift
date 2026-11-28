@@ -291,8 +291,34 @@ private struct ProfileAreaEditor: View {
     }
 }
 
+@MainActor
+final class PlaceSearchSuggestions: NSObject, ObservableObject, MKLocalSearchCompleterDelegate {
+    @Published private(set) var results: [MKLocalSearchCompletion] = []
+    @Published private(set) var unavailable = false
+    private let completer = MKLocalSearchCompleter()
+
+    override init() {
+        super.init()
+        completer.delegate = self
+        completer.resultTypes = [.address, .pointOfInterest]
+    }
+    func update(_ query: String) {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        results = []; unavailable = false
+        completer.queryFragment = text
+    }
+    func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+        results = completer.queryFragment.isEmpty ? [] : completer.results
+        unavailable = false
+    }
+    func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
+        results = []; unavailable = !completer.queryFragment.isEmpty
+    }
+}
+
 struct ProfilePlaceSearch: View {
     @Environment(\.dismiss) private var dismiss
+    @StateObject private var suggestions = PlaceSearchSuggestions()
     @State private var query = ""
     @State private var results: [MKMapItem] = []
     @State private var loading = false
@@ -303,11 +329,22 @@ struct ProfilePlaceSearch: View {
         NavigationStack {
             List {
                 HStack {
-                    TextField("Endereço ou lugar", text: $query).submitLabel(.search).onSubmit(search)
+                    TextField("Endereço ou lugar", text: $query).submitLabel(.search).onSubmit(search).disabled(loading)
                     Button("Buscar", action: search).disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || loading)
                 }
                 if loading { ProgressView("Buscando lugares…") }
                 if let message { Text(message).foregroundStyle(.secondary) }
+                if results.isEmpty && !loading && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    ForEach(Array(suggestions.results.enumerated()), id: \.offset) { _, suggestion in
+                        Button { resolve(suggestion) } label: {
+                            VStack(alignment: .leading) {
+                                Text(suggestion.title)
+                                if !suggestion.subtitle.isEmpty { Text(suggestion.subtitle).font(.caption).foregroundStyle(.secondary) }
+                            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                    if suggestions.unavailable { Text("Sugestões indisponíveis. Você pode tentar buscar novamente.").font(.footnote).foregroundStyle(.secondary) }
+                }
                 ForEach(Array(results.enumerated()), id: \.offset) { _, item in
                     Button {
                         select(item.placemark.coordinate)
@@ -322,6 +359,18 @@ struct ProfilePlaceSearch: View {
             }
             .navigationTitle("Pesquisar lugar").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { dismiss() } } }
+            .onChange(of: query) { _, value in results = []; message = nil; suggestions.update(value) }
+        }
+    }
+    private func resolve(_ suggestion: MKLocalSearchCompletion) {
+        loading = true; message = nil
+        Task { @MainActor in
+            do {
+                let response = try await MKLocalSearch(request: MKLocalSearch.Request(completion: suggestion)).start()
+                if let item = response.mapItems.first { select(item.placemark.coordinate); dismiss() }
+                else { message = "Não foi possível localizar esse lugar. Tente outra sugestão." }
+            } catch { message = "Não foi possível pesquisar. Confira a conexão e tente novamente." }
+            loading = false
         }
     }
     private func search() {
