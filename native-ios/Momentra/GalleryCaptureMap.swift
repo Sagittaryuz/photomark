@@ -147,11 +147,6 @@ struct GalleryCaptureMap: View {
             .padding(4)
             .modifier(GalleryControlSurface(rounded: true))
             .padding(12)
-            Button { FotomarcoHaptics.play(.gallery); searching = true } label: {
-                Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
-                    .modifier(GalleryControlSurface(rounded: true))
-            }.accessibilityLabel("Pesquisar lugar")
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(12)
             if store.loading {
                 ProgressView("Localizando fotos…")
                     .font(.caption).padding(10)
@@ -164,6 +159,12 @@ struct GalleryCaptureMap: View {
                     .background(.regularMaterial, in: Capsule())
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             }
+        }
+        .overlay(alignment: .topLeading) {
+            Button { FotomarcoHaptics.play(.gallery); searching = true } label: {
+                Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
+                    .modifier(GalleryControlSurface(rounded: true))
+            }.accessibilityLabel("Pesquisar lugar").padding(12)
         }
         .onAppear {
             appearance = .hybrid

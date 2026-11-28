@@ -249,13 +249,14 @@ private struct ProfileAreaEditor: View {
                     } label: { Image(systemName: "location.fill").frame(width: 44, height: 44) }
                         .accessibilityLabel("Centralizar na minha localização")
                 }.padding(4).modifier(GalleryControlSurface(rounded: true)).padding(12)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .overlay(alignment: .topLeading) {
                 Button { FotomarcoHaptics.play(.buttons); searching = true } label: {
                     Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
                         .modifier(GalleryControlSurface(rounded: true))
-                }.accessibilityLabel("Pesquisar lugar")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(12)
+                }.accessibilityLabel("Pesquisar lugar").padding(12)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 20))
             if !locationKnown { Text("Aguardando localização. Você também pode pesquisar ou escolher um lugar no mapa.").font(.caption).foregroundStyle(.secondary) }
             TextField("Nome do local", text: $area.name).textFieldStyle(.roundedBorder)
             HStack { Text("Raio"); Slider(value: $area.radius, in: 50...5000, step: 50).tint(.yellow); Text("\(Int(area.radius)) m").monospacedDigit().frame(width: 70, alignment: .trailing) }
