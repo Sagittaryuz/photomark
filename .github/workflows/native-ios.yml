@@ -32,7 +32,7 @@ jobs:
           xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme MomentraSettingsUI -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath "$RUNNER_TEMP/momentra-focused" CODE_SIGNING_ALLOWED=NO -quiet build-for-testing
           xcrun simctl install "$DEVICE_ID" "$RUNNER_TEMP/momentra-focused/Build/Products/Debug-iphonesimulator/Momentra.app"
           xcrun simctl privacy "$DEVICE_ID" grant location br.com.momentra.camera
-          xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme MomentraSettingsUI -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath "$RUNNER_TEMP/momentra-focused" -resultBundlePath "$RUNNER_TEMP/Focused.xcresult" -only-testing:MomentraUITests/SettingsNavigationTests/testProfileLocationMapControls CODE_SIGNING_ALLOWED=NO -quiet test-without-building
+          xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme MomentraSettingsUI -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath "$RUNNER_TEMP/momentra-focused" -resultBundlePath "$RUNNER_TEMP/Focused.xcresult" -only-testing:MomentraUITests/SettingsNavigationTests/testOverlappingMapPhotosRemainAccessible -only-testing:MomentraUITests/SettingsNavigationTests/testCameraOptionsTrayAndMap CODE_SIGNING_ALLOWED=NO -quiet test-without-building
       - name: Summarize results
         if: always()
         run: |
@@ -54,3 +54,4 @@ jobs:
           name: profile-location-ui-shots
           path: ${{ runner.temp }}/ui-shots/
           if-no-files-found: warn
+
