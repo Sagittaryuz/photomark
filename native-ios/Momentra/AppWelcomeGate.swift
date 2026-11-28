@@ -3,9 +3,9 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.80"
+    static let version = "0.1.81"
     static let items = [
-        "Ativação automática de perfis por locais e raios configuráveis."
+        "Ativação por localização mais visível no layout, com busca de lugares e controles do mapa."
     ]
 
     static func items(for version: String) -> [String] {

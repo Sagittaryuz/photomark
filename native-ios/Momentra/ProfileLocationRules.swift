@@ -159,7 +159,7 @@ struct ProfileLocationSettingsView: View {
         } message: { Text("Um local se sobrepõe à área de outro perfil. Ajuste a posição ou o raio para salvar.") }
         .sheet(item: $editing) { area in
             NavigationStack {
-                ProfileAreaEditor(area: area, profiles: profiles, rules: rules, locationKnown: currentLocation != nil || areas.contains(where: { $0.id == area.id })) { result in
+                ProfileAreaEditor(area: area, profiles: profiles, rules: rules, currentLocation: currentLocation, isExisting: areas.contains(where: { $0.id == area.id })) { result in
                     if let index = areas.firstIndex(where: { $0.id == result.id }) { areas[index] = result }
                     else { areas.append(result) }
                 }
@@ -170,16 +170,28 @@ struct ProfileLocationSettingsView: View {
 
 private struct ProfileAreaEditor: View {
     @Environment(\.dismiss) private var dismiss
+    @StateObject private var liveLocation = LocationService()
     @State private var area: ProfileArea
     @State private var position: MapCameraPosition
     @State private var locationKnown: Bool
+    @State private var positioned: Bool
+    @State private var pendingRecenter = false
+    @State private var mapHeading = 0.0
+    @State private var mapDistance = 1000.0
+    @State private var mapCenter: CLLocationCoordinate2D
+    @State private var satellite = true
+    @State private var searching = false
+    let isExisting: Bool
     let profiles: [StampProfile]
     @ObservedObject var rules: ProfileLocationRules
     let save: (ProfileArea) -> Void
-    init(area: ProfileArea, profiles: [StampProfile], rules: ProfileLocationRules, locationKnown: Bool, save: @escaping (ProfileArea) -> Void) {
+    init(area: ProfileArea, profiles: [StampProfile], rules: ProfileLocationRules, currentLocation: CLLocation?, isExisting: Bool, save: @escaping (ProfileArea) -> Void) {
         _area = State(initialValue: area)
+        _mapCenter = State(initialValue: area.coordinate)
+        let locationKnown = isExisting || currentLocation != nil
         _locationKnown = State(initialValue: locationKnown)
-        self.profiles = profiles; self.rules = rules
+        _positioned = State(initialValue: false)
+        self.isExisting = isExisting; self.profiles = profiles; self.rules = rules
         let distance = locationKnown ? max(1000, area.radius * 4) : 5_000_000
         _position = State(initialValue: .region(MKCoordinateRegion(center: area.coordinate, latitudinalMeters: distance, longitudinalMeters: distance)))
         self.save = save
@@ -188,17 +200,48 @@ private struct ProfileAreaEditor: View {
     var body: some View {
         VStack(spacing: 12) {
             Text("Arraste o mapa para posicionar o centro da área.").font(.footnote).foregroundStyle(.secondary)
-            Map(position: $position) {
-                MapCircle(center: area.coordinate, radius: area.radius).foregroundStyle(.yellow.opacity(0.20))
-                Marker("Centro", coordinate: area.coordinate).tint(.yellow)
-            }
-            .mapStyle(.imagery(elevation: .flat))
-            .onMapCameraChange(frequency: .onEnd) { context in
-                area.latitude = context.region.center.latitude; area.longitude = context.region.center.longitude
-                if context.region.span.latitudeDelta < 0.25 { locationKnown = true }
+            ZStack(alignment: .topTrailing) {
+                Map(position: $position) {
+                    MapCircle(center: area.coordinate, radius: area.radius).foregroundStyle(.yellow.opacity(0.20))
+                    Marker("Centro", coordinate: area.coordinate).tint(.yellow)
+                    UserAnnotation()
+                }
+                .mapStyle(satellite ? .imagery : .standard)
+                .onMapCameraChange(frequency: .onEnd) { context in
+                    mapHeading = context.camera.heading; mapDistance = context.camera.distance; mapCenter = context.region.center
+                    if position.positionedByUser {
+                        positioned = true
+                        area.latitude = context.region.center.latitude; area.longitude = context.region.center.longitude
+                        if context.region.span.latitudeDelta < 0.25 { locationKnown = true }
+                    }
+                }
+                .overlay { Image(systemName: "plus").foregroundStyle(.yellow).allowsHitTesting(false) }
+                VStack(spacing: 4) {
+                    Button { FotomarcoHaptics.play(.buttons); satellite.toggle() } label: {
+                        Image(systemName: satellite ? "map.fill" : "globe.americas.fill").frame(width: 44, height: 44)
+                    }.accessibilityLabel(satellite ? "Mostrar mapa" : "Mostrar satélite")
+                    Button {
+                        FotomarcoHaptics.play(.buttons)
+                        position = .camera(MapCamera(centerCoordinate: mapCenter, distance: mapDistance, heading: 0, pitch: 0))
+                    } label: {
+                        Image(systemName: "safari.fill").font(.system(size: 21, weight: .medium))
+                            .rotationEffect(.degrees(-mapHeading)).frame(width: 44, height: 44)
+                    }.accessibilityLabel("Orientar mapa para o norte")
+                    Button {
+                        FotomarcoHaptics.play(.buttons)
+                        if let fix = liveLocation.location { recenter(fix.coordinate) }
+                        else { pendingRecenter = true; liveLocation.setEnabled(true) }
+                    } label: { Image(systemName: "location.fill").frame(width: 44, height: 44) }
+                        .accessibilityLabel("Centralizar na minha localização")
+                }.padding(4).modifier(GalleryControlSurface(rounded: true)).padding(12)
+                Button { FotomarcoHaptics.play(.buttons); searching = true } label: {
+                    Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
+                        .modifier(GalleryControlSurface(rounded: true))
+                }.accessibilityLabel("Pesquisar lugar")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(12)
             }
             .clipShape(RoundedRectangle(cornerRadius: 20))
-            .overlay { Image(systemName: "plus").foregroundStyle(.yellow).allowsHitTesting(false) }
+            if !locationKnown { Text("Aguardando localização. Você também pode pesquisar ou escolher um lugar no mapa.").font(.caption).foregroundStyle(.secondary) }
             TextField("Nome do local", text: $area.name).textFieldStyle(.roundedBorder)
             HStack { Text("Raio"); Slider(value: $area.radius, in: 50...5000, step: 50).tint(.yellow); Text("\(Int(area.radius)) m").monospacedDigit().frame(width: 70, alignment: .trailing) }
             Toggle("Ativar neste local", isOn: $area.enabled)
@@ -208,9 +251,74 @@ private struct ProfileAreaEditor: View {
                     .font(.footnote).foregroundStyle(.yellow)
             }
         }.padding().navigationTitle("Local e raio").navigationBarTitleDisplayMode(.inline)
+        .onAppear { liveLocation.setEnabled(true) }
+        .onDisappear { liveLocation.setEnabled(false) }
+        .onReceive(liveLocation.$location) { fix in
+            guard let fix, pendingRecenter || !positioned else { return }
+            if isExisting && !pendingRecenter {
+                positioned = true
+                position = .camera(MapCamera(centerCoordinate: fix.coordinate, distance: max(1000, area.radius * 4), heading: 0, pitch: 0))
+            } else { recenter(fix.coordinate) }
+        }
+        .sheet(isPresented: $searching) {
+            ProfilePlaceSearch { coordinate in recenter(coordinate) }
+        }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) { Button("Salvar") { if area.isValid && locationKnown && conflicts.isEmpty { save(area); dismiss() } }.disabled(!area.isValid || !locationKnown || !conflicts.isEmpty) }
+        }
+    }
+    private func recenter(_ coordinate: CLLocationCoordinate2D) {
+        pendingRecenter = false; positioned = true; locationKnown = true
+        area.latitude = coordinate.latitude; area.longitude = coordinate.longitude
+        position = .camera(MapCamera(centerCoordinate: coordinate, distance: max(1000, area.radius * 4), heading: 0, pitch: 0))
+    }
+}
+
+private struct ProfilePlaceSearch: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var results: [MKMapItem] = []
+    @State private var loading = false
+    @State private var message: String?
+    let select: (CLLocationCoordinate2D) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                HStack {
+                    TextField("Endereço ou lugar", text: $query).submitLabel(.search).onSubmit(search)
+                    Button("Buscar", action: search).disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || loading)
+                }
+                if loading { ProgressView("Buscando lugares…") }
+                if let message { Text(message).foregroundStyle(.secondary) }
+                ForEach(Array(results.enumerated()), id: \.offset) { _, item in
+                    Button {
+                        select(item.placemark.coordinate)
+                        dismiss()
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(item.name ?? "Lugar")
+                            if let address = item.placemark.title { Text(address).font(.caption).foregroundStyle(.secondary) }
+                        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+            .navigationTitle("Pesquisar lugar").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { dismiss() } } }
+        }
+    }
+    private func search() {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty, !loading else { return }
+        loading = true; message = nil; results = []
+        Task { @MainActor in
+            let request = MKLocalSearch.Request(); request.naturalLanguageQuery = term
+            do {
+                results = try await MKLocalSearch(request: request).start().mapItems
+                if results.isEmpty { message = "Nenhum lugar encontrado." }
+            } catch { message = "Não foi possível pesquisar. Confira a conexão e tente novamente." }
+            loading = false
         }
     }
 }

@@ -153,9 +153,6 @@ struct StampLayoutEditor: View {
                     }
                     Divider()
                     Button("Renomear perfil") { FotomarcoHaptics.play(.editor); draftName = store.selected.name; renameProfile = true }
-                    if originalStore.availableProfiles.contains(where: { $0.id == store.selectedID }) {
-                        Button("Ativação por localização") { FotomarcoHaptics.play(.editor); locationProfile = store.selected }
-                    }
                     if store.profiles.count > 1 { Button("Apagar perfil", role: .destructive) { FotomarcoHaptics.play(.editor); confirmRemove = true } }
                 } label: {
                     Label(store.selected.name.isEmpty ? "Sem nome" : store.selected.name, systemImage: "square.on.square")
@@ -175,6 +172,25 @@ struct StampLayoutEditor: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Criar perfil")
             }
+            Button {
+                FotomarcoHaptics.play(.editor)
+                locationProfile = store.selected
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "location.circle.fill").foregroundStyle(.yellow)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Ativação por localização").font(.subheadline.weight(.semibold))
+                        Text(originalStore.availableProfiles.contains(where: { $0.id == store.selectedID }) ? "Escolha os locais e raios deste perfil" : "Salve o perfil para configurar locais")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                }.padding(.horizontal, 14).frame(minHeight: 54).contentShape(Rectangle())
+                    .modifier(GalleryControlSurface(rounded: true))
+            }
+            .buttonStyle(.plain)
+            .disabled(!originalStore.availableProfiles.contains(where: { $0.id == store.selectedID }))
+            .accessibilityHint("Salve o perfil antes de configurar os locais.")
             Picker("Modelo", selection: Binding(
                 get: { layout.wrappedValue.template },
                 set: { value in
