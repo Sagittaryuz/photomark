@@ -1,6 +1,37 @@
 import XCTest
 
 final class SettingsNavigationTests: XCTestCase {
+    func testProfileLocationMapControls() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.81"]
+        addUIInterruptionMonitor(withDescription: "Permissões do iOS") { alert in
+            for title in ["Permitir", "Permitir ao Usar o App", "OK", "Allow", "Allow While Using App"] {
+                if alert.buttons[title].exists { alert.buttons[title].tap(); return true }
+            }
+            return false
+        }
+        app.launch()
+        let settings = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Configurações")).firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 30)); settings.tap()
+        let layouts = app.buttons["Layout e perfis"]
+        XCTAssertTrue(layouts.waitForExistence(timeout: 10)); layouts.tap()
+        let edit = app.buttons["Escolher e editar perfil"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10)); edit.tap()
+        let activation = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Ativação por localização")).firstMatch
+        XCTAssertTrue(activation.waitForExistence(timeout: 10)); activation.tap()
+        let addLocation = app.buttons["Adicionar local"]
+        XCTAssertTrue(addLocation.waitForExistence(timeout: 10)); addLocation.tap()
+        let search = app.buttons["Pesquisar lugar"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Orientar mapa para o norte"].exists)
+        XCTAssertTrue(app.buttons["Centralizar na minha localização"].exists)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Local e raio - controles do mapa"; screenshot.lifetime = .keepAlways; add(screenshot)
+        search.tap()
+        XCTAssertTrue(app.textFields["Endereço ou lugar"].waitForExistence(timeout: 5))
+        app.buttons["Fechar"].tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+    }
     func testLiveStyleRendersSyntheticFrameOnGPU() {
         let app = XCUIApplication()
         app.launchArguments += ["--test-style-preview"]
