@@ -73,7 +73,9 @@ struct GalleryCaptureMap: View {
     @State private var centeredOnCurrentLocation = false
     @State private var pendingRecenter = false
     @State private var mapHeading = 0.0
-    @State private var satellite = true
+    @State private var appearance: PhotomarkMapAppearance = .hybrid
+    @State private var searching = false
+    @State private var searchedLocation = false
     @State private var coincidentPhotos: GalleryMapCoincidentPhotos?
     @State private var pendingPhoto: GalleryItem?
     @Namespace private var mapScope
@@ -112,21 +114,19 @@ struct GalleryCaptureMap: View {
                 }
                 UserAnnotation()
             }
-            .mapStyle(satellite ? .imagery : .standard)
+            .mapStyle(appearance.style)
             .mapScope(mapScope)
             .onMapCameraChange(frequency: .continuous) { context in
                 if abs(mapHeading - context.camera.heading) >= 0.5 { mapHeading = context.camera.heading }
             }
             .accessibilityLabel("Mapa das capturas do Photomark")
             VStack(spacing: 4) {
-                Button {
-                    FotomarcoHaptics.play(.gallery)
-                    satellite.toggle()
-                } label: {
-                    Image(systemName: satellite ? "map.fill" : "globe.americas.fill")
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel(satellite ? "Mostrar mapa" : "Mostrar satélite")
+                Menu {
+                    Picker("Visualização", selection: $appearance) {
+                        ForEach(PhotomarkMapAppearance.allCases) { item in Text(item.rawValue).tag(item) }
+                    }
+                } label: { Image(systemName: "map.fill").frame(width: 44, height: 44) }
+                    .accessibilityLabel("Tipo de mapa").accessibilityValue(appearance.rawValue)
                 Button {
                     FotomarcoHaptics.play(.gallery)
                     if let location = currentLocation.location {
@@ -147,12 +147,17 @@ struct GalleryCaptureMap: View {
             .padding(4)
             .modifier(GalleryControlSurface(rounded: true))
             .padding(12)
+            Button { FotomarcoHaptics.play(.gallery); searching = true } label: {
+                Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
+                    .modifier(GalleryControlSurface(rounded: true))
+            }.accessibilityLabel("Pesquisar lugar")
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(12)
             if store.loading {
                 ProgressView("Localizando fotos…")
                     .font(.caption).padding(10)
                     .background(.regularMaterial, in: Capsule())
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(12)
+                    .padding(.top, 68).padding(.leading, 12)
             } else if !photos.isEmpty && markers.isEmpty {
                 Text("Nenhuma captura com localização disponível.")
                     .font(.footnote).padding(12)
@@ -161,17 +166,24 @@ struct GalleryCaptureMap: View {
             }
         }
         .onAppear {
-            satellite = true
+            appearance = .hybrid
+            searchedLocation = false
             centeredOnCurrentLocation = false
             pendingRecenter = false
             fit(markers)
             if locatesUser { currentLocation.setEnabled(true) }
         }
-        .onChange(of: items.map(\.id)) { _, _ in fit(clusters) }
+        .onChange(of: items.map(\.id)) { _, _ in if !searchedLocation { fit(clusters) } }
         .onChange(of: markers.map { "\($0.id):\($0.coordinate.latitude):\($0.coordinate.longitude)" }) { _, _ in
-            if !position.positionedByUser { fit(clusters) }
+            if !searchedLocation && !position.positionedByUser { fit(clusters) }
         }
         .onDisappear { currentLocation.setEnabled(false) }
+        .sheet(isPresented: $searching) {
+            ProfilePlaceSearch { coordinate in
+                searchedLocation = true
+                position = .camera(MapCamera(centerCoordinate: coordinate, distance: 2000, heading: 0, pitch: 0))
+            }
+        }
         .sheet(item: $coincidentPhotos, onDismiss: {
             if let item = pendingPhoto { pendingPhoto = nil; open(item) }
         }) { group in
@@ -201,7 +213,7 @@ struct GalleryCaptureMap: View {
         }
         .onChange(of: currentLocation.location?.timestamp) { _, _ in
             guard let location = currentLocation.location else { return }
-            guard pendingRecenter || (clusters.isEmpty && !store.loading && !centeredOnCurrentLocation && !position.positionedByUser) else { return }
+            guard pendingRecenter || (!searchedLocation && clusters.isEmpty && !store.loading && !centeredOnCurrentLocation && !position.positionedByUser) else { return }
             recenter(on: location)
         }
     }

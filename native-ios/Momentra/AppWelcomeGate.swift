@@ -5,7 +5,8 @@ import AVFoundation
 enum ReleaseNews {
     static let version = "0.1.81"
     static let items = [
-        "Ativação por localização mais visível no layout, com busca de lugares e controles do mapa."
+        "Ativação por localização mais visível no layout, com controles do mapa.",
+        "Pesquisa de lugares e visualizações mapa, satélite e híbrido."
     ]
 
     static func items(for version: String) -> [String] {

@@ -162,7 +162,6 @@ struct CameraScreen: View {
     @State private var openMapAfterOptions = false
     @State private var cameraOptionsDetent: PresentationDetent = .medium
     @State private var showingStyleEditor = false
-    @State private var mapAppearance: StampLayout.MapAppearance = .satellite
     @State private var mapLocation: CLLocation?
     @State private var showSettingsImport = false
     @State private var importMessage: String?
@@ -276,7 +275,6 @@ struct CameraScreen: View {
                     Button {
                         FotomarcoHaptics.play(.buttons)
                         mapLocation = makeSnapshot(at: Date()).location
-                        mapAppearance = .satellite
                         openMapAfterOptions = true
                         showCameraOptions = false
                     } label: { cameraOptionLabel("Mapa", symbol: "map") }
@@ -1140,41 +1138,7 @@ struct CameraScreen: View {
         }) { cameraOptionsTray }
         .sheet(isPresented: $showMap) {
             NavigationStack {
-                Group {
-                    if let coordinate = mapLocation?.coordinate {
-                        Map(initialPosition: .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 350, longitudinalMeters: 350))) {
-                            Annotation("Localização", coordinate: coordinate, anchor: .center) {
-                                MomentraLocationMarker(size: 28)
-                            }
-                        }
-                        .mapStyle(mapAppearance == .satellite ? .imagery : .standard)
-                        .overlay(alignment: .topLeading) {
-                            HStack(spacing: 6) {
-                                ForEach(StampLayout.MapAppearance.allCases, id: \.self) { appearance in
-                                    Button {
-                                        FotomarcoHaptics.play(.buttons)
-                                        mapAppearance = appearance
-                                    } label: {
-                                        Text(appearance == .map ? "Mapa" : "Satélite")
-                                            .font(.subheadline.weight(.semibold))
-                                            .padding(.horizontal, 14)
-                                            .frame(minHeight: 44)
-                                            .background(
-                                                appearance == mapAppearance ? Color.white.opacity(0.25) : .clear,
-                                                in: Capsule()
-                                            )
-                                            .background(.ultraThinMaterial, in: Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityAddTraits(appearance == mapAppearance ? .isSelected : [])
-                                }
-                            }
-                            .padding(12)
-                        }
-                    } else {
-                        ContentUnavailableView("Localização indisponível", systemImage: "location.slash", description: Text("Ative o GPS nas configurações e aguarde uma localização recente."))
-                    }
-                }
+                CameraSearchableMap(coordinate: mapLocation?.coordinate)
                 .navigationTitle("Mapa")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fechar") { FotomarcoHaptics.play(.buttons); showMap = false } } }

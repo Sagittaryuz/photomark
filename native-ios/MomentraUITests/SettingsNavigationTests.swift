@@ -18,6 +18,13 @@ final class SettingsNavigationTests: XCTestCase {
         app.launch()
         let marker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gallery.map.marker.")).firstMatch
         XCTAssertTrue(marker.waitForExistence(timeout: 15))
+        let mapStyle = app.buttons["Tipo de mapa"]
+        XCTAssertTrue(mapStyle.waitForExistence(timeout: 5))
+        XCTAssertEqual(mapStyle.value as? String, "Híbrido")
+        app.buttons["Pesquisar lugar"].tap()
+        XCTAssertTrue(app.textFields["Endereço ou lugar"].waitForExistence(timeout: 5))
+        app.buttons["Fechar"].tap()
+        XCTAssertTrue(marker.waitForExistence(timeout: 5))
         XCTAssertFalse(app.scrollViews["gallery.map.photos"].exists)
         marker.tap()
         let first = app.buttons["gallery.map.photo.00000000-0000-4000-8000-000000000008"]
@@ -67,7 +74,7 @@ final class SettingsNavigationTests: XCTestCase {
             add(submenuScreenshot)
             if title == "Sobre" {
                 XCTAssertTrue(app.staticTexts["Novidades desta versão"].waitForExistence(timeout: 5))
-                  XCTAssertTrue(app.staticTexts["1. Ativação por localização mais visível no layout, com busca de lugares e controles do mapa."].exists)
+                  XCTAssertTrue(app.staticTexts["1. Ativação por localização mais visível no layout, com controles do mapa."].exists)
             }
             if title == "Câmera" {
                 let label = app.buttons["Grade"]
@@ -175,6 +182,12 @@ final class SettingsNavigationTests: XCTestCase {
         styleBack.tap()
         app.buttons["camera.options.map"].tap()
         XCTAssertTrue(app.navigationBars["Mapa"].waitForExistence(timeout: 10))
+        let mapStyle = app.buttons["Tipo de mapa"]
+        XCTAssertTrue(mapStyle.waitForExistence(timeout: 5))
+        XCTAssertEqual(mapStyle.value as? String, "Híbrido")
+        app.buttons["Pesquisar lugar"].tap()
+        XCTAssertTrue(app.textFields["Endereço ou lugar"].waitForExistence(timeout: 5))
+        app.buttons["Fechar"].firstMatch.tap()
         app.buttons["Fechar"].firstMatch.tap()
         XCTAssertTrue(options.waitForExistence(timeout: 5))
         options.tap()

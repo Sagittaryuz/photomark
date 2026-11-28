@@ -2,6 +2,18 @@ import SwiftUI
 import MapKit
 import CoreLocation
 
+enum PhotomarkMapAppearance: String, CaseIterable, Identifiable {
+    case map = "Mapa", satellite = "Satélite", hybrid = "Híbrido"
+    var id: Self { self }
+    var style: MapStyle {
+        switch self {
+        case .map: return .standard
+        case .satellite: return .imagery
+        case .hybrid: return .hybrid
+        }
+    }
+}
+
 struct ProfileArea: Codable, Equatable, Identifiable {
     var id = UUID()
     var profileID: UUID
@@ -179,7 +191,7 @@ private struct ProfileAreaEditor: View {
     @State private var mapHeading = 0.0
     @State private var mapDistance = 1000.0
     @State private var mapCenter: CLLocationCoordinate2D
-    @State private var satellite = true
+    @State private var appearance: PhotomarkMapAppearance = .hybrid
     @State private var searching = false
     let isExisting: Bool
     let profiles: [StampProfile]
@@ -206,7 +218,7 @@ private struct ProfileAreaEditor: View {
                     Marker("Centro", coordinate: area.coordinate).tint(.yellow)
                     UserAnnotation()
                 }
-                .mapStyle(satellite ? .imagery : .standard)
+                .mapStyle(appearance.style)
                 .onMapCameraChange(frequency: .onEnd) { context in
                     mapHeading = context.camera.heading; mapDistance = context.camera.distance; mapCenter = context.region.center
                     if position.positionedByUser {
@@ -217,9 +229,12 @@ private struct ProfileAreaEditor: View {
                 }
                 .overlay { Image(systemName: "plus").foregroundStyle(.yellow).allowsHitTesting(false) }
                 VStack(spacing: 4) {
-                    Button { FotomarcoHaptics.play(.buttons); satellite.toggle() } label: {
-                        Image(systemName: satellite ? "map.fill" : "globe.americas.fill").frame(width: 44, height: 44)
-                    }.accessibilityLabel(satellite ? "Mostrar mapa" : "Mostrar satélite")
+                    Menu {
+                        Picker("Visualização", selection: $appearance) {
+                            ForEach(PhotomarkMapAppearance.allCases) { item in Text(item.rawValue).tag(item) }
+                        }
+                    } label: { Image(systemName: "map.fill").frame(width: 44, height: 44) }
+                        .accessibilityLabel("Tipo de mapa").accessibilityValue(appearance.rawValue)
                     Button {
                         FotomarcoHaptics.play(.buttons)
                         position = .camera(MapCamera(centerCoordinate: mapCenter, distance: mapDistance, heading: 0, pitch: 0))
@@ -275,7 +290,7 @@ private struct ProfileAreaEditor: View {
     }
 }
 
-private struct ProfilePlaceSearch: View {
+struct ProfilePlaceSearch: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var results: [MKMapItem] = []
