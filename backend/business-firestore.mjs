@@ -63,7 +63,8 @@ export function firestoreTransactions({ projectId, accessToken, fetchImpl = fetc
       },
       updateOrganization: async (org, updates) => {
         const keys = Object.keys(updates);
-        if (!keys.length || keys.some(key => !['name', 'contactEmail', 'photoAssetId', 'mailProvider'].includes(key))) throw new Error('invalid-organization-update');
+        if (!keys.length || keys.some(key => !['name', 'contactEmail', 'photoAssetId', 'mailProvider', 'storageProvider'].includes(key)) ||
+            (Object.hasOwn(updates, 'storageProvider') && !['oneDrive', 'googleDrive'].includes(updates.storageProvider))) throw new Error('invalid-organization-update');
         writes.push({ update: { name: path(org), fields: fields(updates) },
           updateMask: { fieldPaths: keys }, currentDocument: { exists: true } });
       },

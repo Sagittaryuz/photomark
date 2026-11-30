@@ -69,6 +69,8 @@ test('Google capture reservation and verification commit through Firestore trans
   await transaction(tx => tx.setOneDriveCredential(org, { version: 1, iv: 'iv', ciphertext: 'sealed-one', providerAccountId: 'ms-owner', driveId: 'one-drive' }));
   await transaction(tx => tx.setOwnerFolderReady(org, owner, { folderId: 'one-folder', parentId: 'one-parent', memberIdentityId: 'ms-owner' }));
   assert.deepEqual(await service.selectOrganizationStorage(identity, org, 'oneDrive'), { storageProvider: 'oneDrive' });
+  await assert.rejects(transaction(tx => tx.updateOrganization(org, { storageProvider: 'unexpected' })), /invalid-organization-update/);
+  assert.equal((await transaction(tx => tx.organization(org))).storageProvider, 'oneDrive');
   service.openGoogleCapture = async ({ capture: record }) => new ReadableStream({ start(controller) {
     controller.enqueue(new TextEncoder().encode(record.remoteItemId)); controller.close();
   } });
