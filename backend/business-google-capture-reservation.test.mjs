@@ -24,7 +24,8 @@ function fixture() {
     leaseCaptureChunk: async (_, id, leaseId, leaseExpiresAt) => Object.assign(captures.get(id), { leaseId, leaseExpiresAt }),
     completeCaptureChunk: async (_, id, result, size) => Object.assign(captures.get(id), result.state === 'pending' ?
       { state: 'uploading', nextOffset: result.nextOffset, leaseId: '', leaseExpiresAt: 0 } :
-      { state: 'verifying', nextOffset: size, remoteItemId: result.itemId, leaseId: '', leaseExpiresAt: 0 }) };
+      { state: 'verifying', nextOffset: size, remoteItemId: result.itemId, leaseId: '', leaseExpiresAt: 0 }),
+    markCaptureVerified: async (_, id, verifiedAt) => Object.assign(captures.get(id), { state: 'verified', verifiedAt }) };
   const service = new BusinessService({ verifyToken: async identity => identity, transaction: action => action(tx), newId: () => 'lease', clock: () => 100 });
   return { service, captures, members, memberStorage };
 }
@@ -55,6 +56,24 @@ test('Google final chunk remains unverified and membership is rechecked after up
   service.processGoogleUploadChunk = async ({ storage }) => ({ state: 'uploaded-unverified', itemId: 'file', ownerCredential: storage });
   assert.deepEqual(await service.sendGoogleCaptureChunk(identity, orgId, captureId, 'stamped', 0, new Uint8Array([1])), { state: 'verifying', nextOffset: 1 });
   assert.equal(captures.get(`${captureId}-stamped`).state, 'verifying');
+});
+
+test('Google capture is marked verified only after integrity and membership checks', async () => {
+  const { service, captures, members } = fixture();
+  const identity = { uid: 'ana', emailVerified: true };
+  await service.reserveGoogleCapture(identity, orgId, captureId, name, 1, sha);
+  const record = captures.get(`${captureId}-stamped`);
+  Object.assign(record, { state: 'verifying', remoteItemId: 'file' });
+  service.verifyGoogleUpload = async () => { throw new Error('upload-integrity-mismatch'); };
+  await assert.rejects(service.verifyGoogleCapture(identity, orgId, captureId, 'stamped'), /upload-integrity-mismatch/);
+  assert.equal(record.state, 'verifying');
+  service.verifyGoogleUpload = async ({ storage }) => { members.get('ana').active = false; return { verified: true, ownerCredential: storage }; };
+  await assert.rejects(service.verifyGoogleCapture(identity, orgId, captureId, 'stamped'), /forbidden/);
+  assert.equal(record.state, 'verifying');
+  members.get('ana').active = true;
+  service.verifyGoogleUpload = async ({ storage }) => ({ verified: true, ownerCredential: storage });
+  assert.deepEqual(await service.verifyGoogleCapture(identity, orgId, captureId, 'stamped'), { state: 'verified', nextOffset: 1 });
+  assert.equal(record.state, 'verified');
 });
 
 test('Google non-final chunks must meet provider alignment and cannot overrun', async () => {
