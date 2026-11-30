@@ -6,7 +6,7 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, s
     try {
       if (request.method !== 'POST') return reply(405, { error: 'method-not-allowed' });
       const match = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/invitations(?:\/([A-Za-z0-9_-]{1,128})\/accept)?$/.exec(new URL(request.url).pathname);
-      const profile = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/profile\/(read|publish|initialize)$/.exec(new URL(request.url).pathname);
+      const profile = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/profile\/(read|publish|initialize|hybrid-default)$/.exec(new URL(request.url).pathname);
       const settings = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/settings\/(read|update)$/.exec(new URL(request.url).pathname);
       const members = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/members\/list$/.exec(new URL(request.url).pathname);
       const removeMember = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/members\/([A-Za-z0-9_-]{1,128})\/remove$/.exec(new URL(request.url).pathname);
@@ -155,6 +155,10 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, s
           return reply(201, await service.createOrganization(null, payload.name, payload.contactEmail));
         }
         if (profile) {
+          if (profile[2] === 'hybrid-default') {
+            if (Object.keys(payload).length) return reply(400, { error: 'invalid-body' });
+            return reply(200, await service.migrateHybridMapDefault(null, profile[1]));
+          }
           if (profile[2] === 'read') {
             if (Object.keys(payload).length) return reply(400, { error: 'invalid-body' });
             return reply(200, await service.readProfile(null, profile[1]));

@@ -32,6 +32,9 @@ enum BusinessProfileSync {
             for organization in organizations where organization.captureReady == true {
                 guard !Task.isCancelled, identity.userID == userID else { return }
                 do {
+                    if organization.role == "owner" {
+                        _ = try await api.migrateHybridMapDefault(organizationID: organization.id, token: token)
+                    }
                     var profile = try await transfer.fetch(organizationID: organization.id, token: token)
                     profile.name = organization.name
                     snapshots.append((organization.id, profile))

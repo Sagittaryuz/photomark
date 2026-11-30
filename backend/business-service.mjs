@@ -793,7 +793,40 @@ export class BusinessService {
           return { versionId: existing.versionId };
         }
       }
-      await tx.publishProfile({ organizationId, versionId, layoutJSON, publishedBy: identity.uid, publishedAt: this.clock() });
+      await tx.publishProfile({ organizationId, versionId, layoutJSON, mapDefaultVersion: 1, publishedBy: identity.uid, publishedAt: this.clock() });
+      return { versionId };
+    });
+  }
+
+  // Make the requested default a versioned, one-time migration. Reading and
+  // publishing within the same transaction prevents replacing concurrent edits.
+  async migrateHybridMapDefault(token, organizationId) {
+    const identity = await this.verifyToken(token);
+    if (!identity?.uid || typeof organizationId !== 'string' || !organizationId) throw new Error('invalid-request');
+    return this.transaction(async tx => {
+      const org = await tx.organization(organizationId);
+      const member = await tx.membership(organizationId, identity.uid);
+      if (!mayManage(identity, org, member) || member.role !== 'owner') throw new Error('forbidden');
+      const existing = await tx.latestProfile(organizationId);
+      if (!existing || existing.organizationId !== organizationId || typeof existing.versionId !== 'string') throw new Error('not-found');
+      if (existing.mapDefaultVersion === 1) return { versionId: existing.versionId };
+      let profile;
+      try { profile = JSON.parse(existing.layoutJSON); } catch { throw new Error('invalid-profile'); }
+      if (!profile || typeof profile !== 'object' || Array.isArray(profile) || !profile.layout ||
+          typeof profile.layout !== 'object' || Array.isArray(profile.layout)) throw new Error('invalid-profile');
+      profile.layout.mapStyle = 'hybrid';
+      const values = profile.layout.templateValues;
+      if (values && typeof values === 'object' && !Array.isArray(values)) {
+        for (const fields of Object.values(values)) {
+          if (fields && typeof fields === 'object' && !Array.isArray(fields) && Object.hasOwn(fields, '_mapStyle')) fields._mapStyle = 'hybrid';
+        }
+      }
+      const layoutJSON = JSON.stringify(profile);
+      if (new TextEncoder().encode(layoutJSON).length > 65536) throw new Error('invalid-profile');
+      const versionId = this.newId();
+      if (typeof versionId !== 'string' || !versionId) throw new Error('invalid-id');
+      await tx.publishProfile({ organizationId, versionId, layoutJSON, mapDefaultVersion: 1,
+        publishedBy: identity.uid, publishedAt: this.clock() });
       return { versionId };
     });
   }
