@@ -2,6 +2,17 @@ import XCTest
 @testable import Momentra
 
 final class BusinessAPIClientTests: XCTestCase {
+    func testHybridDefaultMigrationUsesAuthenticatedOrganizationEndpoint() async throws {
+        let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
+            XCTAssertEqual(request.url?.path, "/v1/organizations/org/profile/hybrid-default")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer token")
+            XCTAssertEqual(try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String], [:])
+            let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil))
+            return (Data(#"{"versionId":"v2"}"#.utf8), response)
+        }
+        let result = try await client.migrateHybridMapDefault(organizationID: "org", token: "token")
+        XCTAssertEqual(result.versionId, "v2")
+    }
     func testHistoricalMigrationRequiresExplicitOptIn() {
         XCTAssertFalse(BusinessAPIClient.legacyMigrationEnabled(info: [:]))
         XCTAssertFalse(BusinessAPIClient.legacyMigrationEnabled(info: ["PhotomarkLegacyMigrationEnabled": false]))
