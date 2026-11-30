@@ -114,12 +114,24 @@ export class BusinessService {
         const member = await tx.membership(id, identity.uid);
         if (org?.id === id && mayReadPublishedProfile(identity, org, member)) {
           const latest = await tx.latestProfile(id);
-          const captureReady = member.storageStatus === 'granted' && typeof member.oneDriveFolderId === 'string' && !!member.oneDriveFolderId &&
-            typeof member.oneDriveParentId === 'string' && !!member.oneDriveParentId &&
-            typeof member.oneDriveMemberIdentityId === 'string' && !!member.oneDriveMemberIdentityId;
-          const storage = captureReady && identity.emailVerified === true ? await tx.oneDriveCredential(id) : null;
-          const storageIdentity = storage?.driveId ? await storageFingerprint('oneDrive', storage.driveId, identity.uid) : null;
-          organizations.push({ id, name: org.name, role: member.role, photoAssetId: org.photoAssetId ?? '', captureReady, profileReady: !!latest,
+          const storageProvider = org.storageProvider ?? 'oneDrive';
+          let captureReady = false, storageIdentity = null;
+          if (storageProvider === 'googleDrive' && identity.emailVerified === true) {
+            try {
+              const destination = await googleCaptureDestination(tx, identity, id);
+              captureReady = true;
+              storageIdentity = await storageFingerprint('googleDrive', destination.storage.providerAccountId, identity.uid);
+            } catch (error) {
+              if (!['forbidden', 'storage-unavailable'].includes(error?.message)) throw error;
+            }
+          } else if (storageProvider === 'oneDrive') {
+            captureReady = member.storageStatus === 'granted' && typeof member.oneDriveFolderId === 'string' && !!member.oneDriveFolderId &&
+              typeof member.oneDriveParentId === 'string' && !!member.oneDriveParentId &&
+              typeof member.oneDriveMemberIdentityId === 'string' && !!member.oneDriveMemberIdentityId;
+            const storage = captureReady && identity.emailVerified === true ? await tx.oneDriveCredential(id) : null;
+            storageIdentity = storage?.driveId ? await storageFingerprint('oneDrive', storage.driveId, identity.uid) : null;
+          }
+          organizations.push({ id, name: org.name, role: member.role, photoAssetId: org.photoAssetId ?? '', captureReady, profileReady: !!latest, storageProvider,
             ...(storageIdentity ? { storageIdentity } : {}) });
         }
       }
@@ -432,6 +444,27 @@ export class BusinessService {
       await tx.setGoogleDriveHierarchy(organizationId, { ...h, status: 'ready', leaseId: '', leaseExpiresAt: 0,
         rootId: result.rootId, imagesId: result.imagesId, parentId: result.parentId, folderId: result.folderId });
       return { ready: true };
+    });
+  }
+
+  async selectOrganizationStorage(token, organizationId, provider) {
+    const identity = await this.verifyToken(token);
+    if (!identity?.uid || identity.emailVerified !== true || typeof organizationId !== 'string' || !organizationId ||
+        !['oneDrive', 'googleDrive'].includes(provider)) throw new Error('invalid-request');
+    return this.transaction(async tx => {
+      const org = await tx.organization(organizationId);
+      const member = await tx.membership(organizationId, identity.uid);
+      if (!mayManage(identity, org, member) || member.role !== 'owner' || org.ownerId !== identity.uid) throw new Error('forbidden');
+      if (provider === 'googleDrive') {
+        const destination = await googleCaptureDestination(tx, identity, organizationId);
+        if (!destination.folderId) throw new Error('storage-unavailable');
+      } else {
+        const storage = await tx.oneDriveCredential(organizationId);
+        if (!storage?.providerAccountId || !storage?.driveId || member.storageStatus !== 'granted' ||
+            !member.oneDriveFolderId || !member.oneDriveParentId || !member.oneDriveMemberIdentityId) throw new Error('storage-unavailable');
+      }
+      await tx.updateOrganization(organizationId, { storageProvider: provider });
+      return { storageProvider: provider };
     });
   }
 

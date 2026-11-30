@@ -33,6 +33,7 @@ final class StampProfilesStore: ObservableObject {
     /// Organization profiles are separately held immutable snapshots, never personal drafts.
     @Published private(set) var organizationProfiles: [StampProfile] = []
     private(set) var organizationStorageIdentities: [UUID: String] = [:]
+    private(set) var organizationStorageProviders: [UUID: CloudDeliveryPlan.Provider] = [:]
     private(set) var organizationIdentityUserID: String?
     @Published private(set) var selectedID: UUID {
         didSet { if !isDraft && profiles.contains(where: { $0.id == selectedID }) { defaults.set(selectedID.uuidString, forKey: selectedKey) } }
@@ -151,6 +152,7 @@ final class StampProfilesStore: ObservableObject {
         let wasOrganization = isOrganizationSelected
         organizationProfiles = result
         organizationStorageIdentities = [:]
+        organizationStorageProviders = [:]
         organizationIdentityUserID = nil
         if wasOrganization && !result.contains(where: { $0.id == selectedID }) {
             let previous = defaults.string(forKey: selectedKey).flatMap(UUID.init(uuidString:))
@@ -159,10 +161,12 @@ final class StampProfilesStore: ObservableObject {
     }
 
     /// Only keep identities from the same verified discovery response as the profiles.
-    func setOrganizationStorageIdentities(_ identities: [UUID: String], userID: String) {
-        guard !userID.isEmpty else { organizationStorageIdentities = [:]; organizationIdentityUserID = nil; return }
+    func setOrganizationStorageIdentities(_ identities: [UUID: String], userID: String,
+                                          providers: [UUID: CloudDeliveryPlan.Provider] = [:]) {
+        guard !userID.isEmpty else { organizationStorageIdentities = [:]; organizationStorageProviders = [:]; organizationIdentityUserID = nil; return }
         let allowed = Set(organizationProfiles.map(\.id))
         organizationStorageIdentities = identities.filter { allowed.contains($0.key) && CloudStorageIdentity.compare($0.value, $0.value) == .same }
+        organizationStorageProviders = providers.filter { allowed.contains($0.key) && organizationStorageIdentities[$0.key] != nil }
         organizationIdentityUserID = userID
     }
 

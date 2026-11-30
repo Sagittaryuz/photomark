@@ -1718,8 +1718,14 @@ struct CameraScreen: View {
                 businessCaptureNotice = "Entre novamente na sua conta para capturar pela organização."
                 return
             }
+            guard stampProfiles.organizationIdentityUserID == userID,
+                  let provider = stampProfiles.organizationStorageProviders[stampProfiles.selectedID],
+                  let storageIdentity = stampProfiles.organizationStorageIdentities[stampProfiles.selectedID] else {
+                businessCaptureNotice = "Não foi possível confirmar o armazenamento da organização. Atualize a conexão e tente novamente."
+                return
+            }
             target = BusinessCaptureTarget(organizationID: stampProfiles.selectedID, userID: userID, keepsOriginal: keepArchiveOriginal,
-                                           storageIdentity: stampProfiles.organizationStorageIdentities[stampProfiles.selectedID])
+                                           provider: provider, storageIdentity: storageIdentity)
         } else { target = nil }
         let snapshot = stampEnabled ? makeSnapshot(at: Date()) : nil
         let archivePlan: CloudDeliveryPlan?

@@ -73,6 +73,20 @@ test('Google Drive owner connection rejects unauthenticated and extraneous input
   assert.equal(calls, 1);
 });
 
+test('storage selection never accepts paths or a client-supplied role', async () => {
+  let calls = 0;
+  const handler = createBusinessHandler({ preAuthLimit: async () => true,
+    authenticate: async token => token === 'valid.token' ? { uid: 'owner' } : null, rateLimit: async () => true,
+    serviceForIdentity: identity => ({ selectOrganizationStorage: async (_, org, provider) => {
+      assert.equal(identity.uid, 'owner'); assert.equal(org, 'org'); assert.equal(provider, 'googleDrive'); calls++; return { storageProvider: provider };
+    } }) });
+  const path = '/v1/organizations/org/storage/select';
+  assert.equal((await handler(request(path, '{"storageProvider":"googleDrive"}', 'bad'))).status, 401);
+  assert.equal((await handler(request(path, '{"storageProvider":"googleDrive","folderId":"foreign"}'))).status, 400);
+  assert.equal((await handler(request(path, '{"storageProvider":"googleDrive"}'))).status, 200);
+  assert.equal(calls, 1);
+});
+
 test('Google Drive member identity binding accepts no caller-supplied identity or role', async () => {
   let calls = 0;
   const handler = createBusinessHandler({ preAuthLimit: async () => true,

@@ -48,7 +48,7 @@ function fixture(withMail = true) {
   };
   const service = new BusinessService({ verifyToken: async token => token, transaction: fn => fn(tx), newId: () => 'invite', clock: () => 100,
     prepareMailDelivery: async ({ mail }) => ({ record: mail, send: async values => { sent.push(values); } }) });
-  return { service, records, invites, sent, storedCredential: () => storedCredential, storedMail: () => storedMail,
+  return { service, organization, records, invites, sent, storedCredential: () => storedCredential, storedMail: () => storedMail,
     seedProfile: value => { profile = value; },
     storedMicrosoftMail: () => storedMicrosoftMail,
     storedGoogleDrive: () => storedGoogleDrive, storedGoogleHierarchy: () => storedGoogleHierarchy, googleMemberStorage,
@@ -66,6 +66,31 @@ test('only owner can bind Google Drive; changing accounts requires migration and
   service.prepareGoogleDrive = async () => ({ ...record, providerAccountId: 'other' });
   await assert.rejects(service.connectGoogleDrive({ uid: 'owner' }, 'org', 'refresh'), /storage-account-change-requires-migration/);
   assert.deepEqual(storedGoogleDrive(), record);
+});
+
+test('owner can select a ready Google organization without changing its OneDrive credentials', async () => {
+  const { service, organization, records, seedGoogleHierarchy, storedCredential } = fixture();
+  const google = { version: 1, iv: 'iv', ciphertext: 'sealed', providerAccountId: 'google-owner', ownerPermissionId: 'permission-owner' };
+  const oneDrive = { version: 1, iv: 'ms-iv', ciphertext: 'ms-sealed', providerAccountId: 'ms-owner', driveId: 'drive' };
+  service.prepareGoogleDrive = async () => google;
+  service.prepareOneDrive = async () => oneDrive;
+  const owner = { uid: 'owner', emailVerified: true };
+  await service.connectOneDrive(owner, 'org', 'one-refresh');
+  await service.connectGoogleDrive(owner, 'org', 'google-refresh');
+  await assert.rejects(service.selectOrganizationStorage(owner, 'org', 'googleDrive'), /storage-unavailable/);
+  seedGoogleHierarchy({ status: 'ready', ownerId: 'owner', providerAccountId: 'google-owner', ownerPermissionId: 'permission-owner',
+    parentId: 'parent', imagesId: 'images', folderId: 'owner-folder' });
+  records.set('member', { organizationId: 'org', userId: 'member', role: 'member', active: true });
+  await assert.rejects(service.selectOrganizationStorage({ uid: 'member', emailVerified: true }, 'org', 'googleDrive'), /forbidden/);
+  assert.deepEqual(await service.selectOrganizationStorage(owner, 'org', 'googleDrive'), { storageProvider: 'googleDrive' });
+  assert.equal(organization.storageProvider, 'googleDrive');
+  assert.deepEqual(storedCredential(), oneDrive);
+  const own = (await service.myOrganizations(owner)).organizations[0];
+  const member = (await service.myOrganizations({ uid: 'member', emailVerified: true })).organizations[0];
+  assert.equal(own.captureReady, true);
+  assert.equal(own.storageProvider, 'googleDrive');
+  assert.match(own.storageIdentity, /^[0-9a-f]{64}$/);
+  assert.equal(member.captureReady, false);
 });
 
 test('Google owner provisioning retries with the same markers after an expired lease and preserves OneDrive', async () => {

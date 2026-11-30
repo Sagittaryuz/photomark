@@ -141,6 +141,19 @@ final class BusinessAPIClientTests: XCTestCase {
         }
         let result = try await client.myOrganizations(token: "token")
         XCTAssertEqual(result.organizations.first?.name, "Equipe")
+        XCTAssertNil(result.organizations.first?.storageProvider)
+    }
+    func testOrganizationStorageSelectionUsesAuthenticatedProviderOnly() async throws {
+        let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
+            XCTAssertEqual(request.url?.path, "/v1/organizations/org/storage/select")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer token")
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
+            XCTAssertEqual(payload, ["storageProvider": "googleDrive"])
+            let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil))
+            return (Data(#"{"storageProvider":"googleDrive"}"#.utf8), response)
+        }
+        let selected = try await client.selectOrganizationStorage(organizationID: "org", provider: .googleDrive, token: "token")
+        XCTAssertEqual(selected.storageProvider, .googleDrive)
     }
     func testMemberListDecodesOnlyServerResponse() async throws {
         let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in

@@ -36,9 +36,10 @@ struct BusinessAPIClient {
         var date: Date { Date(timeIntervalSince1970: Double(createdAt) / 1000) }
     }
     struct TeamPhotoPage: Decodable { let photos: [TeamPhoto]; let nextCursor: String }
-    struct OrganizationSummary: Decodable, Identifiable { let id: String; let name: String; let role: String; let photoAssetId: String; let captureReady: Bool?; let profileReady: Bool?; let storageIdentity: String? }
+    struct OrganizationSummary: Decodable, Identifiable { let id: String; let name: String; let role: String; let photoAssetId: String; let captureReady: Bool?; let profileReady: Bool?; let storageIdentity: String?; let storageProvider: CloudDeliveryPlan.Provider? }
     struct OrganizationList: Decodable { let organizations: [OrganizationSummary] }
     struct StorageConnection: Decodable { let connected: Bool }
+    struct StorageSelection: Decodable { let storageProvider: CloudDeliveryPlan.Provider }
     struct FolderProvisioning: Decodable { let ready: Bool }
     struct MemberProviderBinding: Decodable { let linked: Bool }
     private let endpoint: URL
@@ -100,6 +101,11 @@ struct BusinessAPIClient {
 
     func provisionGoogleOwnerHierarchy(organizationID: String, token: String) async throws -> FolderProvisioning {
         try await post(path: ["v1", "organizations", try Self.id(organizationID), "storage", "google-drive", "provision-owner"], values: [:], token: token)
+    }
+
+    func selectOrganizationStorage(organizationID: String, provider: CloudDeliveryPlan.Provider, token: String) async throws -> StorageSelection {
+        try await post(path: ["v1", "organizations", try Self.id(organizationID), "storage", "select"],
+                       values: ["storageProvider": provider.rawValue], token: token)
     }
 
     func provisionGoogleMemberStorage(organizationID: String, accessToken: String, token: String) async throws -> FolderProvisioning {

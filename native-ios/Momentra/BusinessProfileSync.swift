@@ -55,7 +55,12 @@ enum BusinessProfileSync {
                     result[id] = storageIdentity
                 }
             }
-            store.setOrganizationStorageIdentities(storageIdentities, userID: userID)
+            let providers = organizations.reduce(into: [UUID: CloudDeliveryPlan.Provider]()) { result, organization in
+                if let id = UUID(uuidString: organization.id), organization.captureReady == true {
+                    result[id] = organization.storageProvider ?? .oneDrive
+                }
+            }
+            store.setOrganizationStorageIdentities(storageIdentities, userID: userID, providers: providers)
             let ownerID = ownerOrganizationID.flatMap(UUID.init(uuidString:))
             let ready = ownerID.map { id in snapshots.contains(where: { UUID(uuidString: $0.organizationID) == id }) } ?? false
             BusinessLegacyImportCoordinator.shared.configure(organizationID: ready ? ownerID : nil, userID: ready ? userID : nil)

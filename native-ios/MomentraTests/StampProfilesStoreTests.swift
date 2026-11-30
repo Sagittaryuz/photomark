@@ -46,11 +46,14 @@ final class StampProfilesStoreTests: XCTestCase {
         let organization = UUID(), other = UUID()
         let fingerprint = String(repeating: "a", count: 64)
         store.replaceOrganizationProfiles([(organization.uuidString, StampProfile(name: "Empresa"))])
-        store.setOrganizationStorageIdentities([organization: fingerprint, other: fingerprint], userID: "user-A")
+        store.setOrganizationStorageIdentities([organization: fingerprint, other: fingerprint], userID: "user-A",
+                                               providers: [organization: .googleDrive, other: .oneDrive])
         XCTAssertEqual(store.organizationStorageIdentities, [organization: fingerprint])
+        XCTAssertEqual(store.organizationStorageProviders, [organization: .googleDrive])
         XCTAssertEqual(store.organizationIdentityUserID, "user-A")
         store.replaceOrganizationProfiles([])
         XCTAssertTrue(store.organizationStorageIdentities.isEmpty)
+        XCTAssertTrue(store.organizationStorageProviders.isEmpty)
         XCTAssertNil(store.organizationIdentityUserID)
     }
 
