@@ -1,6 +1,8 @@
 import { mayAcceptInvitation, mayInvite, mayManage, mayReadPublishedProfile, mayAccessPhoto } from './business-policy.mjs';
 import { validBusinessPhotoName } from './business-onedrive-upload.mjs';
 import { storageFingerprint } from './business-storage-identity.mjs';
+import { googleCaptureDestination } from './business-google-capture-context.mjs';
+import { googleCaptureMarker } from './business-google-capture-marker.mjs';
 
 /**
  * Transactional service. The adapter must verify Firebase ID tokens and load records
@@ -715,6 +717,38 @@ export class BusinessService {
           m.oneDriveFolderId !== folder.folderId || m.oneDriveParentId !== folder.parentId || m.oneDriveMemberIdentityId !== provider.providerAccountId) throw new Error('storage-configuration-changed');
       await tx.setMemberFolderReady(organizationId, identity.uid);
       return { ready: true };
+    });
+  }
+
+  /** Google reservations share the capture index but cannot overwrite a
+   * pre-existing OneDrive record, including during a future migration. */
+  async reserveGoogleCapture(token, organizationId, captureId, filename, byteCount, sha256) {
+    const identity = await this.verifyToken(token);
+    if (!identity?.uid || identity.emailVerified !== true || !validBusinessPhotoName(filename, captureId, organizationId, 'google-drive') ||
+        !Number.isSafeInteger(byteCount) || byteCount < 1 || byteCount > 200 * 1024 * 1024 ||
+        typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) throw new Error('invalid-request');
+    const variant = /-stamped\.jpg$/i.test(filename) ? 'stamped' : 'original';
+    const recordId = `${captureId.toLowerCase()}-${variant}`;
+    const marker = await googleCaptureMarker({ organizationId, authorId: identity.uid, captureId, variant });
+    return this.transaction(async tx => {
+      const destination = await googleCaptureDestination(tx, identity, organizationId);
+      const existing = await tx.capture(organizationId, recordId);
+      if (existing) {
+        if (existing.provider !== 'google-drive' || existing.authorId !== identity.uid || existing.filename !== filename ||
+            existing.byteCount !== byteCount || existing.sha256 !== sha256 || existing.folderId !== destination.folderId ||
+            existing.parentId !== destination.parentId || existing.memberProviderId !== destination.memberProviderId ||
+            existing.memberPermissionId !== (destination.memberPermissionId ?? '') ||
+            existing.ownerProviderId !== destination.storage.providerAccountId || existing.ownerPermissionId !== destination.storage.ownerPermissionId ||
+            existing.googleMarker !== marker || !['reserved', 'uploading', 'verifying', 'verified', 'uncertain'].includes(existing.state))
+          throw new Error('capture-conflict');
+        return { captureId, variant, state: existing.state };
+      }
+      await tx.createCapture({ organizationId, captureId, recordId, variant, authorId: identity.uid, filename, byteCount, sha256,
+        provider: 'google-drive', folderId: destination.folderId, parentId: destination.parentId,
+        memberProviderId: destination.memberProviderId, memberPermissionId: destination.memberPermissionId ?? '',
+        ownerProviderId: destination.storage.providerAccountId, ownerPermissionId: destination.storage.ownerPermissionId,
+        googleMarker: marker, state: 'reserved', createdAt: this.clock() });
+      return { captureId, variant, state: 'reserved' };
     });
   }
 

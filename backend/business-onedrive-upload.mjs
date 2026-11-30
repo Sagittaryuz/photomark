@@ -14,9 +14,12 @@ export function graphUploadSessionURL(value) {
   return url.href;
 }
 
-export function validBusinessPhotoName(filename, captureId, organizationId) {
+export function validBusinessPhotoName(filename, captureId, organizationId, provider = 'onedrive') {
   if (!validUuid(captureId) || typeof filename !== 'string' || new TextEncoder().encode(filename).length > 240) return false;
-  const pattern = /^(\d{2}-\d{2}-\d{4}) - OneDrive - (\d{2}-\d{2}-\d{2}) - ([0-9a-f-]{36})\.(\d{1,12})(?:\.([0-9a-f-]{36})\.([A-Za-z0-9_-]{0,48}))?-(stamped\.jpg|original\.[a-z0-9]{1,12})$/i;
+  if (!['onedrive', 'google-drive'].includes(provider)) return false;
+  const pattern = provider === 'google-drive'
+    ? /^(\d{2}-\d{2}-\d{4}) - Google Drive - (\d{2}-\d{2}-\d{2}) - ([0-9a-f-]{36})\.(\d{1,12})(?:\.([0-9a-f-]{36})\.([A-Za-z0-9_-]{0,48}))?-(stamped\.jpg|original\.[a-z0-9]{1,12})$/i
+    : /^(\d{2}-\d{2}-\d{4}) - OneDrive - (\d{2}-\d{2}-\d{2}) - ([0-9a-f-]{36})\.(\d{1,12})(?:\.([0-9a-f-]{36})\.([A-Za-z0-9_-]{0,48}))?-(stamped\.jpg|original\.[a-z0-9]{1,12})$/i;
   const match = pattern.exec(filename);
   return !!match && validUuid(match[3]) && match[3].toLowerCase() === captureId.toLowerCase() && (!match[5] || validUuid(match[5])) &&
     (organizationId === undefined || (validUuid(organizationId) && match[5]?.toLowerCase() === organizationId.toLowerCase()));

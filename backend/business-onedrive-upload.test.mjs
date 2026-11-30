@@ -7,6 +7,14 @@ const captureId = '11111111-1111-4111-8111-111111111111';
 const filename = `23-11-2026 - OneDrive - 18-35-02 - ${captureId}.1795470002-stamped.jpg`;
 const uploadUrl = 'https://node.up.1drv.com/upload/secret';
 
+test('accepts only the expected provider in a business filename', () => {
+  const google = filename.replace('OneDrive', 'Google Drive');
+  assert.equal(validBusinessPhotoName(google, captureId, undefined, 'google-drive'), true);
+  assert.equal(validBusinessPhotoName(google, captureId), false);
+  assert.equal(validBusinessPhotoName(filename, captureId, undefined, 'google-drive'), false);
+  assert.equal(validBusinessPhotoName(filename, captureId, undefined, 'other'), false);
+});
+
 test('starts a fail-on-conflict upload session for the bound capture', async () => {
   assert.equal(validBusinessPhotoName(filename, captureId), true);
   assert.equal(validBusinessPhotoName(filename, '22222222-2222-4222-8222-222222222222'), false);
