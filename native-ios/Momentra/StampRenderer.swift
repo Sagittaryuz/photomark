@@ -1433,7 +1433,11 @@ enum StampMap {
             waiting[key] = (requestID, [deliver])
             let options = MKMapSnapshotter.Options()
             options.region = MKCoordinateRegion(center: coordinate, latitudinalMeters: 350, longitudinalMeters: 350)
-            options.mapType = style == .satellite ? .satellite : .standard
+            switch style {
+            case .map: options.mapType = .standard
+            case .satellite: options.mapType = .satellite
+            case .hybrid: options.mapType = .hybrid
+            }
             options.size = CGSize(width: 256, height: 256)
             let snapshotter = MKMapSnapshotter(options: options)
             let finish: (UIImage?) -> Void = { image in

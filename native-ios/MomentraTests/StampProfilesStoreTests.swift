@@ -185,9 +185,9 @@ final class StampProfilesStoreTests: XCTestCase {
         }
     }
 
-    func testMapStylePersistsAndOldLayoutsDefaultToMap() throws {
+    func testMapStylePersistsAndLayoutsWithoutStyleDefaultToHybrid() throws {
         let old = try JSONDecoder().decode(StampLayout.self, from: Data(#"{"mode":"separate"}"#.utf8))
-        XCTAssertEqual(old.mapStyle, .map)
+        XCTAssertEqual(old.mapStyle, .hybrid)
         XCTAssertEqual(old.mapSize, 1)
         XCTAssertEqual(old.informationSize, 1)
         XCTAssertEqual(old.logoSize, 1)

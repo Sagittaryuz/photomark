@@ -631,7 +631,6 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         let snapshot = request.snapshot
         if let snapshot, snapshot.location != nil {
             if snapshot.mapEnabled && map == nil { report("Mapa indisponível. A foto será salva com as demais informações.") }
-            if snapshot.addressEnabled && address == nil { report("Endereço indisponível. A foto será salva com as demais informações.") }
         }
         guard let data = try? Data(contentsOf: staged.original, options: .mappedIfSafe),
               let rendered = StampRenderer.render(data, aspect: request.aspect, snapshot: snapshot,

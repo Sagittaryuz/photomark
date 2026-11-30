@@ -3,11 +3,11 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.82"
+    static let version = "0.1.83"
     static let items = [
-        "Mapa da galeria enquadra as fotos do filtro selecionado.",
-        "Sugestões de lugares enquanto você digita na pesquisa.",
-        "Ícone do Fotos com fundo transparente."
+        "Perfil por localização é reavaliado ao abrir a câmera.",
+        "Híbrido, mapa e satélite também disponíveis no carimbo.",
+        "Captura sem aviso de endereço indisponível."
     ]
 
     static func items(for version: String) -> [String] {

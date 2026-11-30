@@ -22,6 +22,11 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
             return
         }
         manager.requestWhenInUseAuthorization()
+        if (manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways),
+           let recent = manager.location, recent.horizontalAccuracy >= 0,
+           abs(recent.timestamp.timeIntervalSinceNow) <= 5 {
+            location = recent
+        }
         manager.startUpdatingLocation()
         if CLLocationManager.headingAvailable() { manager.startUpdatingHeading() }
     }

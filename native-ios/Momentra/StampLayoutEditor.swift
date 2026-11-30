@@ -280,6 +280,7 @@ struct StampLayoutEditor: View {
                         )) {
                             Text("Mapa").tag(StampLayout.MapAppearance.map)
                             Text("Satélite").tag(StampLayout.MapAppearance.satellite)
+                            Text("Híbrido").tag(StampLayout.MapAppearance.hybrid)
                         }.pickerStyle(.segmented)
                         Toggle("Mostrar mapa", isOn: flag(\.showsMap)).toggleStyle(DirectionalSwitchStyle())
                     }
@@ -373,7 +374,13 @@ struct StampLayoutEditor: View {
                 Button("Voltar") { FotomarcoHaptics.play(.editor); dismiss() }.disabled(logoLoading)
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Salvar") { FotomarcoHaptics.play(.editor); originalStore.applyDraft(store); dismiss() }.disabled(logoLoading)
+                Button("Salvar") {
+                    FotomarcoHaptics.play(.editor)
+                    if !originalStore.isOrganizationSelected && originalStore.selectedID != store.selectedID {
+                        ProfileLocationRules.shared.manualSelection()
+                    }
+                    originalStore.applyDraft(store); dismiss()
+                }.disabled(logoLoading)
             }
         }
     }
@@ -427,8 +434,8 @@ struct StampLayoutEditor: View {
                         Picker("Largura e posição", selection: layout.horizontal) { Text("Largura total").tag("auto"); Text("Esquerda").tag("left"); Text("Direita").tag("right") }
                     }
                 case .map:
-                    Menu(layout.wrappedValue.mapStyle == .map ? "Mapa" : "Satélite") {
-                        Picker("Visualização", selection: layout.mapStyle) { Text("Mapa").tag(StampLayout.MapAppearance.map); Text("Satélite").tag(StampLayout.MapAppearance.satellite) }
+                    Menu(layout.wrappedValue.mapStyle == .map ? "Mapa" : layout.wrappedValue.mapStyle == .satellite ? "Satélite" : "Híbrido") {
+                        Picker("Visualização", selection: layout.mapStyle) { Text("Mapa").tag(StampLayout.MapAppearance.map); Text("Satélite").tag(StampLayout.MapAppearance.satellite); Text("Híbrido").tag(StampLayout.MapAppearance.hybrid) }
                     }
                     Toggle("Mostrar mapa", isOn: flag(\.showsMap)).labelsHidden()
                         .toggleStyle(DirectionalSwitchStyle(showsLabel: false))
@@ -505,7 +512,7 @@ private struct StampLayoutPreview: View {
                     let location = CLLocation(coordinate: CLLocationCoordinate2D(latitude: 40.7812, longitude: -73.9665), altitude: 0, horizontalAccuracy: 10, verticalAccuracy: -1, timestamp: date)
                     let sample = StampSnapshot(capturedAt: date, gpsEnabled: true, addressEnabled: true,
                                                logo: logo, extraLogos: extraLogos, location: location, heading: nil, layout: layout)
-                    let map = layout.showsMap ? UIImage(named: layout.mapStyle == .satellite ? "StampSampleAerial" : "StampSampleMap") : nil
+                    let map = layout.showsMap ? UIImage(named: layout.mapStyle == .map ? "StampSampleMap" : "StampSampleAerial") : nil
                     if let overlay = StampRenderer.overlay(size: size, snapshot: sample, map: map, address: "Central Park · Nova York") {
                         Image(uiImage: overlay).resizable().frame(width: size.width, height: size.height)
                     }
@@ -590,13 +597,13 @@ private struct StampLayoutPreview: View {
     }
 
     private var previewMap: some View {
-        Image(layout.mapStyle == .satellite ? "StampSampleAerial" : "StampSampleMap")
+        Image(layout.mapStyle == .map ? "StampSampleMap" : "StampSampleAerial")
             .resizable().scaledToFit()
             .overlay {
                 Circle().fill(.blue).frame(width: 9, height: 9)
                     .overlay { Circle().strokeBorder(.white, lineWidth: 1.5) }
             }
-            .accessibilityLabel(layout.mapStyle == .satellite ? "Imagem aérea de exemplo" : "Mapa de exemplo")
+            .accessibilityLabel(layout.mapStyle == .map ? "Mapa de exemplo" : "Imagem aérea de exemplo")
     }
 
     private var previewLogo: some View {

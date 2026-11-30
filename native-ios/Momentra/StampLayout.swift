@@ -17,7 +17,7 @@ struct StampPoint: Codable, Equatable {
 
 struct StampLayout: Codable, Equatable {
     enum Mode: String, Codable, CaseIterable { case combined, separate }
-    enum MapAppearance: String, Codable, CaseIterable { case map, satellite }
+    enum MapAppearance: String, Codable, CaseIterable { case map, satellite, hybrid }
     enum Template: String, Codable, CaseIterable, Identifiable {
         case original, locationWeather, spreadsheet, workReport, visit, clean, largeMap
         case timeLocation, custom, map, patrol, checkIn, construction
@@ -74,7 +74,7 @@ struct StampLayout: Codable, Equatable {
     var showsLocationQR = false
     var locationQRSize: Double = 1
     var locationQR = StampPoint(x: 0.15, y: 0.90)
-    var mapStyle: MapAppearance = .map
+    var mapStyle: MapAppearance = .hybrid
     var mapSize: Double = 1
     var informationSize: Double = 1
     var logoSize: Double = 1
@@ -98,10 +98,10 @@ struct StampLayout: Codable, Equatable {
         templateValues[template.rawValue, default: [:]]["_showsMap"] = showsMap ? "1" : "0"
         template = next
         if let saved = templateValues[next.rawValue] {
-            mapStyle = saved["_mapStyle"].flatMap(MapAppearance.init(rawValue:)) ?? .map
+            mapStyle = saved["_mapStyle"].flatMap(MapAppearance.init(rawValue:)) ?? .hybrid
             showsMap = saved["_showsMap"].map { $0 == "1" } ?? true
         } else {
-            mapStyle = .map
+            mapStyle = .hybrid
             showsMap = true
         }
     }
@@ -147,7 +147,7 @@ struct StampLayout: Codable, Equatable {
         showsLogo = try values.decodeIfPresent(Bool.self, forKey: .showsLogo) ?? true
         showsLocationQR = try values.decodeIfPresent(Bool.self, forKey: .showsLocationQR) ?? false
         locationQR = try values.decodeIfPresent(StampPoint.self, forKey: .locationQR) ?? StampPoint(x: 0.15, y: 0.90)
-        mapStyle = try values.decodeIfPresent(MapAppearance.self, forKey: .mapStyle) ?? .map
+        mapStyle = try values.decodeIfPresent(MapAppearance.self, forKey: .mapStyle) ?? .hybrid
         func scale(_ key: CodingKeys) throws -> Double {
             let value = try values.decodeIfPresent(Double.self, forKey: key) ?? 1
             return value.isFinite ? min(2, max(0.5, value)) : 1

@@ -79,15 +79,39 @@ final class ProfileLocationRules: ObservableObject {
         return true
     }
     func manualSelection() {
-        if activeID != nil { manualOverride = true; clearActive() }
+        manualOverride = true
+        if activeID != nil { clearActive() }
+    }
+    /// Manual choices last only until the next camera session.
+    func beginSession() { manualOverride = false; outsideApplied = false }
+    func isReady(for fix: CLLocation?, available: Set<UUID>) -> Bool {
+        let enabled = areas.filter { $0.enabled && $0.isValid }
+        guard !enabled.isEmpty else { return true }
+        if manualOverride { return true }
+        guard let fix, fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 100,
+              abs(fix.timestamp.timeIntervalSinceNow) <= 10 else { return false }
+        let measured = enabled.map { area in
+            (area, fix.distance(from: CLLocation(latitude: area.latitude, longitude: area.longitude)))
+        }
+        // A location whose uncertainty crosses any boundary cannot safely identify the profile.
+        guard measured.allSatisfy({ $0.1 + fix.horizontalAccuracy <= $0.0.radius || $0.1 - fix.horizontalAccuracy > $0.0.radius }) else { return false }
+        let inside = measured.filter { $0.1 + fix.horizontalAccuracy <= $0.0.radius }
+            .sorted { a, b in a.1 == b.1 ? a.0.id.uuidString < b.0.id.uuidString : a.1 < b.1 }
+        if let inside = inside.first {
+            return available.contains(inside.0.profileID)
+        }
+        if let fallbackID { return available.contains(fallbackID) }
+        if let previousID { return available.contains(previousID) }
+        return true
     }
     private func clearActive() {
         activeID = nil; previousID = nil
         defaults.removeObject(forKey: autoKey); defaults.removeObject(forKey: previousKey)
     }
     func selection(for fix: CLLocation?, available: Set<UUID>, current: UUID) -> UUID? {
+        guard !manualOverride, isReady(for: fix, available: available) else { return nil }
         guard let fix, fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 100,
-              abs(fix.timestamp.timeIntervalSinceNow) <= 30 else { return nil }
+              abs(fix.timestamp.timeIntervalSinceNow) <= 10 else { return nil }
         let eligible = areas.filter { $0.enabled && $0.isValid && available.contains($0.profileID) }
         guard !eligible.isEmpty else { return nil }
         let measured = eligible.map { area in
@@ -97,7 +121,6 @@ final class ProfileLocationRules: ObservableObject {
             .sorted { a, b in a.1 == b.1 ? a.0.id.uuidString < b.0.id.uuidString : a.1 < b.1 }
         if let chosen = inside.first?.0.profileID {
             outsideApplied = false
-            guard !manualOverride else { return nil }
             if activeID == nil {
                 previousID = current
                 defaults.set(current.uuidString, forKey: previousKey)
@@ -107,7 +130,6 @@ final class ProfileLocationRules: ObservableObject {
         }
         // Uncertainty touching any boundary must not trigger a profile change.
         guard measured.allSatisfy({ $0.1 - fix.horizontalAccuracy > $0.0.radius }) else { return nil }
-        if manualOverride { manualOverride = false; outsideApplied = true; return nil }
         guard activeID != nil || !outsideApplied else { return nil }
         outsideApplied = true
         let target = fallbackID.flatMap { available.contains($0) ? $0 : nil }

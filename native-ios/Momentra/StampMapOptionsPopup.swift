@@ -32,6 +32,9 @@ struct StampMapOptionsPopup: View {
                 option("Satélite", image: "StampSampleAerial", selected: draft.showsMap && draft.mapStyle == .satellite) {
                     draft.showsMap = true; draft.mapStyle = .satellite
                 }
+                option("Híbrido", image: "StampSampleAerial", selected: draft.showsMap && draft.mapStyle == .hybrid) {
+                    draft.showsMap = true; draft.mapStyle = .hybrid
+                }
             }
             Spacer(minLength: 0)
         }.padding(.horizontal, 20).padding(.top, 22)

@@ -101,6 +101,9 @@ struct CameraScreen: View {
     @StateObject private var stampProfiles = StampProfilesStore()
     @ObservedObject private var profileLocations = ProfileLocationRules.shared
     @State private var locationProfile: StampProfile?
+    @State private var profileLocationReady = false
+    @State private var profileLocationNotice = false
+    @State private var profileSessionStarted = false
     @ObservedObject private var businessIdentity = BusinessIdentity.shared
     @State private var settingsOrganizations: [BusinessAPIClient.OrganizationSummary]?
     @AppStorage("native.camera.photoStyle") private var photoStyle = MomentraPhotoStyle.natural.rawValue
@@ -452,7 +455,7 @@ struct CameraScreen: View {
                     .overlay {
                         StampOrientationContainer(deviceOrientation: stampDeviceOrientation) {
                         ZStack {
-                        if stampEnabled && stampProfiles.selected.layout.template.hasFixedRenderer {
+                        if stampEnabled && profileCaptureAllowed && stampProfiles.selected.layout.template.hasFixedRenderer {
                             TimelineView(.periodic(from: .now, by: 1)) { timeline in
                                 GeometryReader { geometry in
                                     let snapshot = makeSnapshot(at: timeline.date)
@@ -503,21 +506,21 @@ struct CameraScreen: View {
                                     }
                                 }
                             }
-                        } else if stampEnabled && stampProfiles.selected.layout.mode == .separate {
+                        } else if stampEnabled && profileCaptureAllowed && stampProfiles.selected.layout.mode == .separate {
                             TimelineView(.periodic(from: .now, by: 1)) { timeline in
                                 SeparateLiveStamp(snapshot: makeSnapshot(at: timeline.date),
                                                   editMap: { openStampEditor(.map) },
                                                   editInformation: { openStampEditor(.information) },
                                                   editLogo: { openStampEditor(.logo) })
                             }
-                        } else if stampEnabled && stampProfiles.selected.layout.template == .original {
+                        } else if stampEnabled && profileCaptureAllowed && stampProfiles.selected.layout.template == .original {
                             VStack(spacing: 0) {
                                 if stampProfiles.selected.layout.position == "top" { liveStamp }
                                 Spacer(minLength: 0)
                                 if stampProfiles.selected.layout.position != "top" && !showingZoomDial { liveStamp }
                             }
                         }
-                        if stampEnabled && stampProfiles.selected.layout.template == .original && stampProfiles.selected.layout.showsLocationQR {
+                        if stampEnabled && profileCaptureAllowed && stampProfiles.selected.layout.template == .original && stampProfiles.selected.layout.showsLocationQR {
                             TimelineView(.periodic(from: .now, by: 1)) { timeline in
                                 GeometryReader { proxy in
                                     let snapshot = makeSnapshot(at: timeline.date)
@@ -570,6 +573,10 @@ struct CameraScreen: View {
                 }
                 VStack(spacing: 0) {
                     cameraHeader
+                    if !profileCaptureAllowed {
+                        Label("Verificando localização do perfil…", systemImage: "location.circle")
+                            .font(.caption).padding(8).background(.black.opacity(0.75), in: Capsule())
+                    }
                     if camera.processingPhotos > 0 && !camera.isRecording {
                         Text(camera.processingPhotos == 1 ? "Processando foto…" : "Processando \(camera.processingPhotos) fotos…")
                             .font(.caption).padding(8).background(.black.opacity(0.65), in: Capsule())
@@ -617,7 +624,7 @@ struct CameraScreen: View {
                         Menu {
                             Picker("Perfil", selection: Binding(
                                 get: { stampProfiles.selectedID },
-                                set: { profileLocations.manualSelection(); stampProfiles.select($0) }
+                                set: { profileLocations.manualSelection(); stampProfiles.select($0); profileLocationReady = true }
                             )) {
                                 Section("Espaço pessoal") {
                                     ForEach(stampProfiles.profiles) { item in
@@ -907,6 +914,11 @@ struct CameraScreen: View {
             if ready { Task { await updates.check() } }
         }
         .onAppear {
+            if !profileSessionStarted {
+                profileLocations.beginSession()
+                profileLocationReady = false
+                profileSessionStarted = true
+            }
             stampMotion.start()
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()
             if UIDevice.current.orientation.isPortrait || UIDevice.current.orientation.isLandscape {
@@ -922,7 +934,8 @@ struct CameraScreen: View {
                 addressPreviewMigrated = true
             }
             refreshGalleryThumbnail()
-            location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas(for: Set(stampProfiles.availableProfiles.map(\.id))))
+            location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas)
+            resolveLocationProfile()
             pressure.setEnabled(wantsPressure)
             refreshLogo()
             refreshAddress()
@@ -941,8 +954,10 @@ struct CameraScreen: View {
                 if didEnterBackground {
                     didEnterBackground = false
                     returnToCamera()
+                    profileLocations.beginSession()
+                    profileLocationReady = false
                 }
-                camera.start(); location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas(for: Set(stampProfiles.availableProfiles.map(\.id)))); refreshAddress(); retryCloudCaptures()
+                camera.start(); location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas); resolveLocationProfile(); refreshAddress(); retryCloudCaptures()
             } else {
                 if phase == .background {
                     didEnterBackground = true
@@ -965,13 +980,10 @@ struct CameraScreen: View {
         .onReceive(location.$location) { fix in
             addressPreview.update(location: fix, enabled: canPreviewAddress)
             if canConsultForecast { weather.refresh(location: fix) }
-            if scenePhase == .active && !showSettings && stampEditorSection == nil && locationProfile == nil &&
-                !camera.isCapturing && !camera.isRecording && !camera.isFinishingRecording && countdown == 0,
-               let selected = profileLocations.selection(for: fix, available: Set(stampProfiles.availableProfiles.map(\.id)), current: stampProfiles.selectedID) {
-                stampProfiles.select(selected)
-            }
+            resolveLocationProfile()
         }
         .onReceive(Timer.publish(every: 10, on: .main, in: .common).autoconnect()) { _ in
+            resolveLocationProfile()
             if canPreviewAddress { refreshAddress() }
             if canConsultForecast { weather.refresh(location: location.location) }
             if scenePhase == .active && Date().timeIntervalSince(lastCloudAttempt) >= 30 { retryCloudCaptures() }
@@ -981,6 +993,8 @@ struct CameraScreen: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .momentraOpenCamera).receive(on: RunLoop.main)) { _ in
             returnToCamera()
+            profileLocations.beginSession(); profileLocationReady = false
+            location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas); resolveLocationProfile()
             camera.start()
         }
     }
@@ -1011,12 +1025,12 @@ struct CameraScreen: View {
             camera.setRecognition(qr: demand.qr, text: demand.text)
         }
         .onChange(of: wantsPressure) { _, enabled in pressure.setEnabled(enabled) }
-        .onChange(of: gpsEnabled) { _, enabled in location.setEnabled(enabled || profileLocations.hasEnabledAreas(for: Set(stampProfiles.availableProfiles.map(\.id)))); refreshAddress() }
+        .onChange(of: gpsEnabled) { _, enabled in location.setEnabled(enabled || profileLocations.hasEnabledAreas); resolveLocationProfile(); refreshAddress() }
         .onChange(of: profileLocations.areas) { _, _ in
-            if scenePhase == .active { location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas(for: Set(stampProfiles.availableProfiles.map(\.id)))) }
+            if scenePhase == .active { profileLocations.beginSession(); profileLocationReady = false; location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas); resolveLocationProfile() }
         }
         .onChange(of: stampProfiles.organizationProfiles) { _, _ in
-            if scenePhase == .active { location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas(for: Set(stampProfiles.availableProfiles.map(\.id)))) }
+            if scenePhase == .active { location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas); resolveLocationProfile() }
         }
         .onChange(of: stampProfiles.selected.layout.showsAddress) { _, _ in refreshAddress() }
         .onChange(of: stampEnabled) { _, _ in refreshAddress() }
@@ -1048,8 +1062,10 @@ struct CameraScreen: View {
                 }
             } else {
                 quickRecordingLocked = false
+                resolveLocationProfile()
             }
         }
+        .onChange(of: camera.isCapturing) { _, capturing in if !capturing { resolveLocationProfile() } }
         .onChange(of: camera.isFinishingRecording) { _, finishing in
             if !finishing && !camera.isRecording && quickRecording {
                 quickRecording = false; quickRecordingLocked = false; quickReleasePending = false
@@ -1084,8 +1100,9 @@ struct CameraScreen: View {
             GalleryStartupSync.shared.stop()
             if scenePhase == .active { GalleryStartupSync.shared.start() }
         }
-        .onChange(of: showSettings) { _, showing in if !showing { publishCaptureContext() } }
-        .onChange(of: stampEditorSection) { _, section in if section == nil { publishCaptureContext() } }
+        .onChange(of: showSettings) { _, showing in if !showing { resolveLocationProfile(); publishCaptureContext() } }
+        .onChange(of: stampEditorSection) { _, section in if section == nil { resolveLocationProfile(); publishCaptureContext() } }
+        .onChange(of: locationProfile) { _, profile in if profile == nil { resolveLocationProfile() } }
 
     }
 
@@ -1123,6 +1140,11 @@ struct CameraScreen: View {
         .alert("Captura da equipe", isPresented: Binding(get: { businessCaptureNotice != nil }, set: { if !$0 { businessCaptureNotice = nil } })) {
             Button("OK", role: .cancel) { businessCaptureNotice = nil }
         } message: { Text(businessCaptureNotice ?? "") }
+        .alert("Localização do perfil", isPresented: $profileLocationNotice) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Aguarde a localização precisa para confirmar o perfil. Se ela não estiver disponível, confira a permissão de localização ou escolha um perfil manualmente para esta sessão.")
+        }
         .alert("Atualização do Photomark", isPresented: $showUpdateMessage) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -1633,7 +1655,30 @@ struct CameraScreen: View {
         countdown = 0
     }
 
+    private var profileCaptureAllowed: Bool { !profileLocations.hasEnabledAreas || profileLocationReady }
+
+    private func resolveLocationProfile() {
+        guard scenePhase == .active, !showSettings, stampEditorSection == nil, locationProfile == nil,
+              !camera.isCapturing, !camera.isRecording, !camera.isFinishingRecording, countdown == 0 else { return }
+        let available = Set(stampProfiles.availableProfiles.map(\.id))
+        guard profileLocations.isReady(for: location.location, available: available) else {
+            profileLocationReady = false
+            return
+        }
+        if let selected = profileLocations.selection(for: location.location, available: available, current: stampProfiles.selectedID) {
+            stampProfiles.select(selected)
+        }
+        profileLocationReady = true
+    }
+
+    private func ensureLocationProfileReady() -> Bool {
+        resolveLocationProfile()
+        guard profileCaptureAllowed else { profileLocationNotice = true; return false }
+        return true
+    }
+
     private func schedulePhoto() {
+        guard ensureLocationProfileReady() else { return }
         guard camera.canStartPhoto() else { return }
         if timerSeconds == 0 { capturePhoto(); return }
         countdown = timerSeconds
@@ -1650,6 +1695,7 @@ struct CameraScreen: View {
     }
 
     private func startVideoRecording() {
+        guard ensureLocationProfileReady() else { quickRecording = false; quickReleasePending = false; quickRecordingLocked = false; return }
         guard !stampProfiles.isOrganizationSelected else {
             quickRecording = false; quickReleasePending = false; quickRecordingLocked = false
             businessCaptureNotice = "O envio de vídeos da equipe ainda não está disponível. Escolha um perfil pessoal para gravar."
@@ -1661,6 +1707,7 @@ struct CameraScreen: View {
     }
 
     private func capturePhoto() {
+        guard ensureLocationProfileReady() else { return }
         guard !camera.isCapturing else { return }
         let isBusiness = stampProfiles.isOrganizationSelected
         let target: BusinessCaptureTarget?

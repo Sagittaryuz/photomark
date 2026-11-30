@@ -42,10 +42,10 @@ final class StampTemplateTests: XCTestCase {
         layout.mapStyle = .satellite
         layout.selectTemplate(.map)
         XCTAssertTrue(layout.showsMap)
-        XCTAssertEqual(layout.mapStyle, .map)
+        XCTAssertEqual(layout.mapStyle, .hybrid)
         layout.mapStyle = .satellite
         layout.selectTemplate(.largeMap)
-        XCTAssertEqual(layout.mapStyle, .map)
+        XCTAssertEqual(layout.mapStyle, .hybrid)
         layout.selectTemplate(.map)
         XCTAssertEqual(layout.mapStyle, .satellite)
         layout.selectTemplate(.original)
