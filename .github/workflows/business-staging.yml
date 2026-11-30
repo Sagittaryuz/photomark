@@ -1,32 +1,32 @@
-name: Publish isolated Business staging
+name: Inspect Business production metadata
 on:
   workflow_dispatch:
-  push:
-    branches: [feat/business-organizations-foundation]
-    paths: [.github/workflows/business-staging.yml, backend/wrangler.business.staging.json]
 permissions:
   contents: read
 jobs:
-  staging:
+  inspect:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: npm ci
-      - name: Run Business unit tests
-        run: find backend -maxdepth 1 -name 'business-*.test.mjs' ! -name '*emulator*' -print0 | xargs -0 node --test
-      - name: Deploy isolated staging worker
+      - name: Check deployment and binding names without exposing values
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.PHOTOMARK_BUSINESS_WORKER_TOKEN }}
-        run: npx --yes wrangler@4.167.0 deploy --config backend/wrangler.business.staging.json
-      - name: Confirm unauthenticated access is rejected
+          CF_TOKEN: ${{ secrets.PHOTOMARK_BUSINESS_WORKER_TOKEN }}
         run: |
-          for attempt in $(seq 1 12); do
-            status=$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST https://photomark-business-staging.mrpires72.workers.dev/v1/organizations/mine)
-            [ "$status" = 401 ] && break
-            sleep 5
-          done
-          test "$status" = 401 || { echo "Unexpected HTTP $status"; exit 1; }
-          echo 'Anonymous Business API request rejected.'
+          node --input-type=module <<'NODE'
+          const headers = { authorization: `Bearer ${process.env.CF_TOKEN}` };
+          async function get(path) {
+            const r = await fetch(`https://api.cloudflare.com/client/v4${path}`, {headers});
+            if (!r.ok) throw Error(`Cloudflare metadata HTTP ${r.status}`);
+            const b = await r.json(); if (!b.success) throw Error('Metadata unavailable'); return b.result;
+          }
+          const accounts = await get('/accounts?per_page=50');
+          if (accounts.length !== 1) throw Error('Expected one account');
+          const root = `/accounts/${accounts[0].id}/workers/scripts/photomark-business`;
+          const scripts = await get(`/accounts/${accounts[0].id}/workers/scripts?per_page=100`);
+          const script = scripts.find(x => x.id === 'photomark-business');
+          if (!script) throw Error('Business Worker not found');
+          console.log(JSON.stringify({name: script.id, modified_on: script.modified_on, etag: script.etag}));
+          const settings = await get(`${root}/settings`);
+          console.log('Binding names:', (settings.bindings ?? []).map(x => `${x.name}:${x.type}`).sort().join(', '));
+          const deployments = await get(`${root}/deployments`);
+          console.log('Latest deployment:', JSON.stringify(deployments.deployments?.[0] ?? deployments[0] ?? null));
+          NODE
