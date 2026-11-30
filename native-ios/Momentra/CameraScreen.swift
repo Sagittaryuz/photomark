@@ -1808,7 +1808,17 @@ struct CameraScreen: View {
             async let personal = CloudArchiveDelivery.shared.drain()
             async let business = BusinessArchiveDelivery.shared.drain()
             let (personalStatus, businessStatus) = await (personal, business)
-            if let personalStatus { archiveStatus = personalStatus }
+            // A personal destination using the same account must wait until the
+            // organization copy is verified before it can be marked duplicate.
+            // Retry after both concurrent queues finish so it is not left
+            // pending until the next app lifecycle or background task.
+            if let personalStatus, personalStatus.pending > 0,
+               let businessStatus, businessStatus.pending == 0, !businessStatus.needsAttention,
+               let retried = await CloudArchiveDelivery.shared.drain() {
+                archiveStatus = retried
+            } else if let personalStatus {
+                archiveStatus = personalStatus
+            }
             if let businessStatus { businessArchiveStatus = businessStatus }
         }
     }

@@ -30,8 +30,10 @@ enum CloudBackgroundScheduler {
                 if #available(iOS 18.0, *) { await LockedCaptureImporter.importExisting() }
                 guard !Task.isCancelled else { completion.finish(false); return }
                 await BusinessLegacyImportCoordinator.shared.stageIfReady()
-                let summary = await CloudArchiveDelivery.shared.drain()
                 let business = await BusinessArchiveDelivery.shared.drain()
+                // Verify the organization copy before resolving a personal
+                // destination that may refer to the same storage account.
+                let summary = await CloudArchiveDelivery.shared.drain()
                 completion.finish(!Task.isCancelled && summary?.needsAttention == false && business?.needsAttention == false)
             }
             processing.expirationHandler = {
