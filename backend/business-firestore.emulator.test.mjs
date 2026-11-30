@@ -76,6 +76,38 @@ test('Google capture reservation and verification commit through Firestore trans
   await assert.rejects(service.readCapture(otherIdentity, org, capture, false), /forbidden/);
 });
 
+test('pagination continues past a full page of other members photos without exposing them', { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
+  const origin = `http://${process.env.FIRESTORE_EMULATOR_HOST}`, projectId = 'demo-photomark-business';
+  const transaction = firestoreTransactions({ projectId, accessToken: async () => 'owner', emulatorOrigin: origin });
+  const owner = `owner-${randomUUID()}`, member = `member-${randomUUID()}`, org = randomUUID();
+  await transaction(tx => tx.initializeOrganization({ id: org, ownerId: owner, name: 'Equipe', contactEmail: 'owner@example.com' }, 'owner@example.com'));
+  await transaction(async tx => {
+    await tx.occupiedSeats(org);
+    await tx.addMember({ organizationId: org, userId: member, role: 'member', active: true, storageStatus: 'not-started' });
+  });
+  const root = `projects/${projectId}/databases/(default)/documents`;
+  const s = stringValue => ({ stringValue });
+  const writes = Array.from({ length: 205 }, (_, index) => {
+    const id = `photo-${String(index).padStart(3, '0')}-stamped`;
+    return { update: { name: `${root}/organizations/${org}/captures/${id}`, fields: {
+      organizationId: s(org), recordId: s(id), captureId: s(id), state: s('verified'), variant: s('stamped'),
+      authorId: s(index < 200 ? owner : member), filename: s('photo.jpg'),
+      createdAt: { integerValue: String(index) }, byteCount: { integerValue: '1' }
+    } } };
+  });
+  const seeded = await fetch(`${origin}/v1/${root}:commit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ writes }) });
+  assert.equal(seeded.status, 200);
+  const service = new BusinessService({ transaction, verifyToken: async token => token });
+  const identity = { uid: member, emailVerified: true };
+  const first = await service.listCaptures(identity, org);
+  assert.deepEqual(first.photos, []);
+  assert.equal(first.nextCursor, 'photo-199-stamped');
+  const second = await service.listCaptures(identity, org, first.nextCursor);
+  assert.equal(second.photos.length, 5);
+  assert.ok(second.photos.every(photo => photo.authorId === member));
+  assert.equal(second.nextCursor, '');
+});
+
 test('verified Google account cannot be bound to two members of an organization', { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
   const origin = `http://${process.env.FIRESTORE_EMULATOR_HOST}`, projectId = 'demo-photomark-business';
   const transaction = firestoreTransactions({ projectId, accessToken: async () => 'owner', emulatorOrigin: origin });
