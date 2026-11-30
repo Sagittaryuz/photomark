@@ -179,6 +179,10 @@ struct BusinessAPIClient {
         try await post(path: ["v1", "organizations", try Self.id(organizationID), "profile", "read"], values: [:], token: token)
     }
 
+    func migrateHybridMapDefault(organizationID: String, token: String) async throws -> VersionReceipt {
+        try await post(path: ["v1", "organizations", try Self.id(organizationID), "profile", "hybrid-default"], values: [:], token: token)
+    }
+
     func publishProfile(organizationID: String, layoutJSON: String, token: String, onlyIfAbsent: Bool = false) async throws -> VersionReceipt {
         try await post(path: ["v1", "organizations", try Self.id(organizationID), "profile", onlyIfAbsent ? "initialize" : "publish"], values: ["layoutJSON": layoutJSON], token: token)
     }

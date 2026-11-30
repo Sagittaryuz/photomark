@@ -43,6 +43,7 @@ function fixture(withMail = true) {
   const service = new BusinessService({ verifyToken: async token => token, transaction: fn => fn(tx), newId: () => 'invite', clock: () => 100,
     prepareMailDelivery: async ({ mail }) => ({ record: mail, send: async values => { sent.push(values); } }) });
   return { service, records, invites, sent, storedCredential: () => storedCredential, storedMail: () => storedMail,
+    seedProfile: value => { profile = value; },
     storedMicrosoftMail: () => storedMicrosoftMail,
     storedGoogleDrive: () => storedGoogleDrive,
     replaceMail: value => { storedMail = value; } };
@@ -289,6 +290,31 @@ test('initializing a layout never overwrites an existing organization layout', a
   await service.publishProfile({ uid: 'owner' }, 'org', '{"title":"replacement"}', true);
   assert.equal((await service.readProfile({ uid: 'owner' }, 'org')).layoutJSON, '{"title":"existing"}');
   await assert.rejects(service.publishProfile({ uid: 'admin' }, 'org', '{}', true), /forbidden/);
+});
+
+test('owner migrates legacy shared maps once and later explicit choices persist', async () => {
+  const { service, records, seedProfile } = fixture();
+  records.set('member', { organizationId: 'org', userId: 'member', role: 'member', active: true });
+  records.set('admin', { organizationId: 'org', userId: 'admin', role: 'administrator', active: true });
+  const original = { name: 'Equipe', note: 'Preservada', logoName: 'business-asset:logo', layout: {
+    mapStyle: 'satellite', templateValues: { visit: { _mapStyle: 'map', title: 'Visita' } } } };
+  seedProfile({ organizationId: 'org', versionId: 'old', layoutJSON: JSON.stringify(original), publishedAt: 1 });
+  await assert.rejects(service.migrateHybridMapDefault({ uid: 'member' }, 'org'), /forbidden/);
+  await assert.rejects(service.migrateHybridMapDefault({ uid: 'admin' }, 'org'), /forbidden/);
+  await service.migrateHybridMapDefault({ uid: 'owner' }, 'org');
+  const migrated = await service.readProfile({ uid: 'owner' }, 'org');
+  const result = JSON.parse(migrated.layoutJSON);
+  assert.equal(result.layout.mapStyle, 'hybrid');
+  assert.equal(result.layout.templateValues.visit._mapStyle, 'hybrid');
+  assert.equal(result.layout.templateValues.visit.title, 'Visita');
+  assert.equal(result.logoName, original.logoName);
+  assert.equal(result.note, original.note);
+  assert.equal(migrated.mapDefaultVersion, 1);
+  assert.equal((await service.migrateHybridMapDefault({ uid: 'owner' }, 'org')).versionId, migrated.versionId);
+  result.layout.mapStyle = 'satellite';
+  await service.publishProfile({ uid: 'owner' }, 'org', JSON.stringify(result));
+  await service.migrateHybridMapDefault({ uid: 'owner' }, 'org');
+  assert.equal(JSON.parse((await service.readProfile({ uid: 'owner' }, 'org')).layoutJSON).layout.mapStyle, 'satellite');
 });
 
 test('a nonmember cannot invite; unverified or mismatched recipients cannot accept', async () => {

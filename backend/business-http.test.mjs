@@ -7,6 +7,20 @@ const request = (path, body, token = 'valid.token') => new Request(`https://exam
     'content-length': String(new TextEncoder().encode(body).length) }, body,
 });
 
+test('hybrid map migration requires authentication and accepts no caller-supplied layout', async () => {
+  let calls = 0;
+  const handler = createBusinessHandler({ preAuthLimit: async () => true,
+    authenticate: async token => token === 'valid.token' ? { uid: 'owner' } : null,
+    rateLimit: async () => true, serviceForIdentity: identity => ({ migrateHybridMapDefault: async (_, org) => {
+      assert.equal(identity.uid, 'owner'); assert.equal(org, 'org'); calls++; return { versionId: 'v2' };
+    } }) });
+  const path = '/v1/organizations/org/profile/hybrid-default';
+  assert.equal((await handler(request(path, '{}', 'bad'))).status, 401);
+  assert.equal((await handler(request(path, '{"layoutJSON":"{}"}'))).status, 400);
+  assert.equal((await handler(request(path, '{}'))).status, 200);
+  assert.equal(calls, 1);
+});
+
 test('uses the verified identity and never accepts a client-supplied role', async () => {
   const handler = createBusinessHandler({ preAuthLimit: async () => true, authenticate: async token => token === 'valid.token' ? { uid: 'owner' } : null,
     rateLimit: async uid => uid === 'owner', serviceForIdentity: identity => ({
