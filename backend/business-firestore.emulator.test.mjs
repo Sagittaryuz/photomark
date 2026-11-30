@@ -7,6 +7,7 @@ import { createBusinessApp } from './business-app.mjs';
 import { createFirebaseVerifier } from './business-firebase-identity.mjs';
 import { generateKeyPair, SignJWT } from 'jose';
 import { createBusinessWorker } from './business-worker.mjs';
+import { storageFingerprint } from './business-storage-identity.mjs';
 
 test('owner Microsoft mailbox binding and sender selection commit atomically', { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
   const origin = `http://${process.env.FIRESTORE_EMULATOR_HOST}`, projectId = 'demo-photomark-business';
@@ -355,4 +356,19 @@ test('capture reservation binds the authenticated member and protects idempotenc
     headers: { authorization: `Bearer ${uid}`, 'content-type': 'application/json', 'content-length': String(startBody.length) } });
   assert.equal((await app(verify('member-b'))).status, 403);
   assert.deepEqual(await (await app(verify('member-a'))).json(), { state: 'verified', nextOffset: 123 });
+
+  // A queued capture must never be redirected when the organization changes accounts.
+  const pendingCapture = randomUUID();
+  const pending = { ...payload, captureId: pendingCapture,
+    filename: `23-11-2026 - OneDrive - 18-35-02 - ${pendingCapture}.1795470002.${org}.VGVzdGU-stamped.jpg`,
+    storageIdentity: await storageFingerprint('oneDrive', 'drive', 'member-a') };
+  assert.equal((await app(request('member-a', pending))).status, 200);
+  await write(`organizations/${org}/private/onedrive`, { driveId: s('different-drive'), providerAccountId: s('new-owner'),
+    version: { integerValue: '1' }, iv: s('iv'), ciphertext: s('cipher') });
+  assert.notEqual((await app(request('member-a', pending))).status, 200);
+  const pendingStart = new Request(`https://test.invalid/v1/organizations/${org}/captures/${pendingCapture}/stamped/start`,
+    { method: 'POST', body: '{}', headers: { authorization: 'Bearer member-a', 'content-type': 'application/json', 'content-length': '2' } });
+  assert.notEqual((await app(pendingStart)).status, 200);
+  const saved = await fetch(`${root}/organizations/${org}/captures/${pendingCapture}-stamped`, { headers: { authorization: 'Bearer owner' } });
+  assert.equal((await saved.json()).fields.state.stringValue, 'reserved');
 });
