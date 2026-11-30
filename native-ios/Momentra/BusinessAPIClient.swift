@@ -102,6 +102,12 @@ struct BusinessAPIClient {
         try await post(path: ["v1", "organizations", try Self.id(organizationID), "storage", "google-drive", "provision-owner"], values: [:], token: token)
     }
 
+    func provisionGoogleMemberStorage(organizationID: String, accessToken: String, token: String) async throws -> FolderProvisioning {
+        guard !accessToken.isEmpty, accessToken.utf8.count <= 16384 else { throw Failure.invalidRequest }
+        return try await post(path: ["v1", "organizations", try Self.id(organizationID), "storage", "google-drive", "provision-member"],
+                              values: ["accessToken": accessToken], token: token, maxBodySize: 20000)
+    }
+
     func bindMemberOneDrive(organizationID: String, accessToken: String, token: String) async throws -> MemberProviderBinding {
         guard !accessToken.isEmpty, accessToken.utf8.count <= 16384 else { throw Failure.invalidRequest }
         return try await post(path: ["v1", "organizations", try Self.id(organizationID), "storage", "onedrive", "bind-member"],
