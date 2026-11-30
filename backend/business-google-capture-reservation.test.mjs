@@ -20,8 +20,12 @@ function fixture() {
     googleMemberStorage: async (_, uid) => uid === 'ana' ? memberStorage : null,
     capture: async (_, id) => captures.get(id), createCapture: async value => captures.set(value.recordId, value),
     beginCaptureUpload: async (_, id, session, expiresAt) => Object.assign(captures.get(id), { state: 'uploading', nextOffset: 0,
-      sessionVersion: session.version, sessionIv: session.iv, sessionCiphertext: session.ciphertext, sessionExpiresAt: expiresAt }) };
-  const service = new BusinessService({ verifyToken: async identity => identity, transaction: action => action(tx), clock: () => 100 });
+      sessionVersion: session.version, sessionIv: session.iv, sessionCiphertext: session.ciphertext, sessionExpiresAt: expiresAt }),
+    leaseCaptureChunk: async (_, id, leaseId, leaseExpiresAt) => Object.assign(captures.get(id), { leaseId, leaseExpiresAt }),
+    completeCaptureChunk: async (_, id, result, size) => Object.assign(captures.get(id), result.state === 'pending' ?
+      { state: 'uploading', nextOffset: result.nextOffset, leaseId: '', leaseExpiresAt: 0 } :
+      { state: 'verifying', nextOffset: size, remoteItemId: result.itemId, leaseId: '', leaseExpiresAt: 0 }) };
+  const service = new BusinessService({ verifyToken: async identity => identity, transaction: action => action(tx), newId: () => 'lease', clock: () => 100 });
   return { service, captures, members, memberStorage };
 }
 
@@ -34,6 +38,34 @@ test('reserves Google originals and stamped photos separately and idempotently',
   assert.equal(captures.size, 2);
   assert.notEqual(captures.get(`${captureId}-stamped`).googleMarker, captures.get(`${captureId}-original`).googleMarker);
   assert.equal(captures.get(`${captureId}-stamped`).folderId, 'ana-folder');
+});
+
+test('Google final chunk remains unverified and membership is rechecked after upload', async () => {
+  const { service, captures, members } = fixture();
+  const identity = { uid: 'ana', emailVerified: true };
+  await service.reserveGoogleCapture(identity, orgId, captureId, name, 1, sha);
+  service.prepareGoogleUpload = async ({ storage }) => ({ session: { version: 1, iv: 'iv', ciphertext: 'encrypted' }, expiresAt: 1000, ownerCredential: storage });
+  await service.startGoogleCaptureUpload(identity, orgId, captureId, 'stamped');
+  service.processGoogleUploadChunk = async ({ storage }) => { members.get('ana').active = false; return { state: 'uploaded-unverified', itemId: 'file', ownerCredential: storage }; };
+  await assert.rejects(service.sendGoogleCaptureChunk(identity, orgId, captureId, 'stamped', 0, new Uint8Array([1])), /forbidden/);
+  assert.equal(captures.get(`${captureId}-stamped`).state, 'uploading');
+  members.get('ana').active = true;
+  service.clock = () => 120101;
+  captures.get(`${captureId}-stamped`).sessionExpiresAt = 200000;
+  service.processGoogleUploadChunk = async ({ storage }) => ({ state: 'uploaded-unverified', itemId: 'file', ownerCredential: storage });
+  assert.deepEqual(await service.sendGoogleCaptureChunk(identity, orgId, captureId, 'stamped', 0, new Uint8Array([1])), { state: 'verifying', nextOffset: 1 });
+  assert.equal(captures.get(`${captureId}-stamped`).state, 'verifying');
+});
+
+test('Google non-final chunks must meet provider alignment and cannot overrun', async () => {
+  const { service } = fixture();
+  const identity = { uid: 'ana', emailVerified: true };
+  await service.reserveGoogleCapture(identity, orgId, captureId, name, 300000, sha);
+  service.prepareGoogleUpload = async ({ storage }) => ({ session: { version: 1, iv: 'iv', ciphertext: 'encrypted' }, expiresAt: 1000, ownerCredential: storage });
+  await service.startGoogleCaptureUpload(identity, orgId, captureId, 'stamped');
+  service.processGoogleUploadChunk = async () => { throw new Error('must-not-upload'); };
+  await assert.rejects(service.sendGoogleCaptureChunk(identity, orgId, captureId, 'stamped', 0, new Uint8Array(10)), /invalid-request/);
+  await assert.rejects(service.sendGoogleCaptureChunk(identity, orgId, captureId, 'stamped', 0, new Uint8Array(300001)), /invalid-request/);
 });
 
 test('starts an encrypted Google session only for the bound active member', async () => {

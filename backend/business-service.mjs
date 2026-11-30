@@ -11,7 +11,7 @@ import { googleCaptureMarker } from './business-google-capture-marker.mjs';
  * increment that same counter atomically in the enclosing transaction.
  */
 export class BusinessService {
-  constructor({ verifyToken, transaction, newId, clock, canCreateOrganization, prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareGoogleMemberStorage, grantGoogleMemberStorage, revokeGoogleMemberStorage, prepareGoogleUpload, prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture, verifyMicrosoftMember, verifyGoogleDriveMember, prepareGoogleMail, prepareMicrosoftMail, prepareMailDelivery, revokeMemberStorage, prepareUpload, processUploadChunk, verifyUpload, reconcileUpload }) {
+  constructor({ verifyToken, transaction, newId, clock, canCreateOrganization, prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareGoogleMemberStorage, grantGoogleMemberStorage, revokeGoogleMemberStorage, prepareGoogleUpload, processGoogleUploadChunk, prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture, verifyMicrosoftMember, verifyGoogleDriveMember, prepareGoogleMail, prepareMicrosoftMail, prepareMailDelivery, revokeMemberStorage, prepareUpload, processUploadChunk, verifyUpload, reconcileUpload }) {
     this.verifyToken = verifyToken;
     this.transaction = transaction;
     this.newId = newId;
@@ -24,6 +24,7 @@ export class BusinessService {
     this.grantGoogleMemberStorage = grantGoogleMemberStorage;
     this.revokeGoogleMemberStorage = revokeGoogleMemberStorage;
     this.prepareGoogleUpload = prepareGoogleUpload;
+    this.processGoogleUploadChunk = processGoogleUploadChunk;
     this.prepareOwnerFolder = prepareOwnerFolder;
     this.prepareMemberFolder = prepareMemberFolder;
     this.grantMemberFolder = grantMemberFolder;
@@ -803,6 +804,50 @@ export class BusinessService {
       await tx.setGoogleDriveCredential(organizationId, credential);
       await tx.beginCaptureUpload(organizationId, current.capture.recordId, prepared.session, prepared.expiresAt);
       return { state: 'uploading', nextOffset: 0 };
+    });
+  }
+
+  async sendGoogleCaptureChunk(token, organizationId, captureId, variant, offset, bytes) {
+    const identity = await this.verifyToken(token);
+    if (!identity?.uid || typeof organizationId !== 'string' || !organizationId || typeof captureId !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(captureId) ||
+        !['original', 'stamped'].includes(variant) || !Number.isSafeInteger(offset) || offset < 0 ||
+        !(bytes instanceof Uint8Array) || bytes.length < 1 || bytes.length > 320 * 1024 * 10 ||
+        typeof this.processGoogleUploadChunk !== 'function') throw new Error('invalid-request');
+    const leaseId = this.newId();
+    if (typeof leaseId !== 'string' || !leaseId) throw new Error('invalid-id');
+    const acquired = await this.transaction(async tx => {
+      const context = await this.googleCaptureContext(tx, identity, organizationId, captureId, variant);
+      const capture = context.capture;
+      if (capture.state !== 'uploading' || !Number.isSafeInteger(capture.nextOffset) ||
+          !Number.isSafeInteger(capture.sessionExpiresAt) || capture.sessionExpiresAt <= this.clock()) throw new Error('upload-result-uncertain');
+      if (offset !== capture.nextOffset) return { state: 'uploading', nextOffset: capture.nextOffset };
+      const unit = 256 * 1024;
+      if (offset % unit !== 0 || offset + bytes.length > capture.byteCount ||
+          (offset + bytes.length < capture.byteCount && bytes.length % unit !== 0)) throw new Error('invalid-request');
+      if (capture.leaseId && (!Number.isSafeInteger(capture.leaseExpiresAt) || capture.leaseExpiresAt > this.clock())) throw new Error('upload-busy');
+      await tx.leaseCaptureChunk(organizationId, capture.recordId, leaseId, this.clock() + 120000);
+      return context;
+    });
+    if (acquired.state === 'uploading') return acquired;
+    const result = await this.processGoogleUploadChunk({ organizationId, identity, ...acquired, offset, bytes });
+    const credential = result?.ownerCredential;
+    if (!result || !['pending', 'uploaded-unverified'].includes(result.state) || !credential || credential.version !== 1 ||
+        !credential.iv || !credential.ciphertext || credential.providerAccountId !== acquired.storage.providerAccountId ||
+        credential.ownerPermissionId !== acquired.storage.ownerPermissionId ||
+        Object.keys(credential).sort().join(',') !== 'ciphertext,iv,ownerPermissionId,providerAccountId,version' ||
+        (result.state === 'pending' && (!Number.isSafeInteger(result.nextOffset) || result.nextOffset !== offset + bytes.length || result.nextOffset >= acquired.capture.byteCount)) ||
+        (result.state === 'uploaded-unverified' && (typeof result.itemId !== 'string' || !result.itemId || offset + bytes.length !== acquired.capture.byteCount)))
+      throw new Error('upload-result-uncertain');
+    return this.transaction(async tx => {
+      const current = await this.googleCaptureContext(tx, identity, organizationId, captureId, variant);
+      if (current.capture.state !== 'uploading' || current.capture.leaseId !== leaseId || current.capture.leaseExpiresAt <= this.clock() ||
+          current.capture.nextOffset !== offset || current.capture.sessionCiphertext !== acquired.capture.sessionCiphertext) throw new Error('upload-configuration-changed');
+      if (current.storage.ciphertext === acquired.storage.ciphertext && current.storage.iv === acquired.storage.iv)
+        await tx.setGoogleDriveCredential(organizationId, credential);
+      await tx.completeCaptureChunk(organizationId, current.capture.recordId, result, current.capture.byteCount);
+      return result.state === 'pending' ? { state: 'uploading', nextOffset: result.nextOffset } :
+        { state: 'verifying', nextOffset: current.capture.byteCount };
     });
   }
 

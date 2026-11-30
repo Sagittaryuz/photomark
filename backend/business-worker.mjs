@@ -21,7 +21,7 @@ import { prepareGoogleMemberFolder } from './business-google-drive-member-folder
 import { grantGoogleDriveMember } from './business-google-drive-grant.mjs';
 import { revokeGoogleDriveMember } from './business-google-drive-revoke.mjs';
 import { checkGoogleDriveFolderAccess } from './business-google-drive-access.mjs';
-import { startGoogleDriveUpload } from './business-google-drive-upload.mjs';
+import { startGoogleDriveUpload, googleDriveUploadOffset, sendGoogleDriveChunk } from './business-google-drive-upload.mjs';
 import { grantOneDriveMemberFolder } from './business-onedrive-grant.mjs';
 import { openBusinessPhoto } from './business-onedrive-download.mjs';
 
@@ -159,6 +159,33 @@ export function createBusinessWorker(env, overrides = {}) {
     const sealed = await vault.seal(organizationId, org.ownerId,
       { refreshToken: verified.refreshToken, providerAccountId: verified.providerAccountId }, 'google-drive');
     return { session, expiresAt, ownerCredential: { ...sealed, providerAccountId: verified.providerAccountId, ownerPermissionId: verified.ownerPermissionId } };
+  });
+  const processGoogleUploadChunk = overrides.processGoogleUploadChunk ?? (async ({ organizationId, identity, org, capture, storage, offset, bytes }) => {
+    const fetcher = overrides.fetchImpl ?? fetch;
+    const boundedFetch = (url, options = {}) => fetcher(url, { ...options, signal: AbortSignal.timeout(60000) });
+    const vault = await createCredentialVault(env.BUSINESS_CREDENTIAL_KEY);
+    const saved = await vault.open(organizationId, org.ownerId, storage, 'google-drive');
+    if (saved.providerAccountId !== storage.providerAccountId) throw new Error('provider-identity-mismatch');
+    const verified = await googleBusinessDriveCredential({ clientId: env.BUSINESS_GOOGLE_CLIENT_ID, fetchImpl: boundedFetch })(saved.refreshToken);
+    if (verified.providerAccountId !== storage.providerAccountId || verified.ownerPermissionId !== storage.ownerPermissionId)
+      throw new Error('provider-identity-mismatch');
+    await checkGoogleDriveFolderAccess({ accessToken: verified.accessToken, folderId: capture.folderId, expectedParentId: capture.parentId,
+      ownerPermissionId: storage.ownerPermissionId, ...(capture.memberPermissionId ? { memberPermissionId: capture.memberPermissionId, requiredMemberRole: 'writer' } : {}), fetchImpl: boundedFetch });
+    const sessionVault = await createUploadSessionVault(env.BUSINESS_CREDENTIAL_KEY, { provider: 'google-drive' });
+    const session = await sessionVault.open(organizationId, identity.uid, capture.recordId,
+      { version: capture.sessionVersion, iv: capture.sessionIv, ciphertext: capture.sessionCiphertext });
+    const prior = await googleDriveUploadOffset({ session: session.uploadUrl, totalBytes: capture.byteCount, fetchImpl: boundedFetch });
+    let result;
+    if (prior.state === 'uploaded' && offset + bytes.length === capture.byteCount) result = { state: 'uploaded-unverified', itemId: prior.fileId };
+    else if (prior.state === 'uploading' && prior.nextOffset === offset + bytes.length && prior.nextOffset < capture.byteCount)
+      result = { state: 'pending', nextOffset: prior.nextOffset };
+    else if (prior.state === 'uploading' && prior.nextOffset === offset) {
+      const sent = await sendGoogleDriveChunk({ session: session.uploadUrl, offset, totalBytes: capture.byteCount, bytes, fetchImpl: boundedFetch });
+      result = sent.complete ? { state: 'uploaded-unverified', itemId: sent.fileId } : { state: 'pending', nextOffset: sent.nextOffset };
+    } else throw new Error('upload-result-uncertain');
+    const sealed = await vault.seal(organizationId, org.ownerId,
+      { refreshToken: verified.refreshToken, providerAccountId: verified.providerAccountId }, 'google-drive');
+    return { ...result, ownerCredential: { ...sealed, providerAccountId: verified.providerAccountId, ownerPermissionId: verified.ownerPermissionId } };
   });
   const prepareGoogleMail = overrides.prepareGoogleMail ?? (async ({ organizationId, ownerId, refreshToken }) => {
     const exchange = googleBusinessMailCredential({ clientId: env.BUSINESS_GOOGLE_CLIENT_ID,
@@ -379,7 +406,7 @@ export function createBusinessWorker(env, overrides = {}) {
     return { state: 'uploading', nextOffset, ownerCredential };
   });
   const api = createBusinessApp({ projectId, authenticate, serverAccessToken, preAuthLimit, rateLimit,
-    prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareGoogleMemberStorage, grantGoogleMemberStorage, revokeGoogleMemberStorage, prepareGoogleUpload,
+    prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareGoogleMemberStorage, grantGoogleMemberStorage, revokeGoogleMemberStorage, prepareGoogleUpload, processGoogleUploadChunk,
     prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture,
     verifyMicrosoftMember: overrides.verifyMicrosoftMember ?? (token => verifiedMicrosoftMember(token, { fetchImpl: overrides.fetchImpl ?? fetch })),
     verifyGoogleDriveMember: overrides.verifyGoogleDriveMember ?? (token => verifiedGoogleDriveMember(token, { fetchImpl: overrides.fetchImpl ?? fetch })),
