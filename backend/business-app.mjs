@@ -4,11 +4,11 @@ import { firestoreTransactions } from './business-firestore.mjs';
 
 /** Composition root. Dependencies must be created by trusted server configuration. */
 export function createBusinessApp({ projectId, authenticate, serverAccessToken, preAuthLimit, canCreateOrganization,
-  rateLimit, fetchImpl = fetch, newId = () => crypto.randomUUID(), clock = () => Date.now(), emulatorOrigin, prepareOneDrive, prepareGoogleDrive, prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture, verifyMicrosoftMember, verifyGoogleDriveMember, prepareGoogleMail, prepareMicrosoftMail, prepareMailDelivery, revokeMemberStorage, prepareUpload, processUploadChunk, verifyUpload, reconcileUpload }) {
+  rateLimit, fetchImpl = fetch, newId = () => crypto.randomUUID(), clock = () => Date.now(), emulatorOrigin, prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture, verifyMicrosoftMember, verifyGoogleDriveMember, prepareGoogleMail, prepareMicrosoftMail, prepareMailDelivery, revokeMemberStorage, prepareUpload, processUploadChunk, verifyUpload, reconcileUpload }) {
   if (typeof authenticate !== 'function' || typeof serverAccessToken !== 'function' ||
       typeof preAuthLimit !== 'function' || typeof rateLimit !== 'function') throw new Error('missing-security-dependency');
   const transaction = firestoreTransactions({ projectId, accessToken: serverAccessToken, fetchImpl, emulatorOrigin });
   const revoke = typeof revokeMemberStorage === 'function' ? args => revokeMemberStorage({ ...args, transaction }) : undefined;
   return createBusinessHandler({ authenticate, preAuthLimit, rateLimit,
-    serviceForIdentity: identity => new BusinessService({ verifyToken: async () => identity, transaction, newId, clock, canCreateOrganization, prepareOneDrive, prepareGoogleDrive, prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture, verifyMicrosoftMember, verifyGoogleDriveMember, prepareGoogleMail, prepareMicrosoftMail, prepareMailDelivery, revokeMemberStorage: revoke, prepareUpload, processUploadChunk, verifyUpload, reconcileUpload }) });
+    serviceForIdentity: identity => new BusinessService({ verifyToken: async () => identity, transaction, newId, clock, canCreateOrganization, prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture, verifyMicrosoftMember, verifyGoogleDriveMember, prepareGoogleMail, prepareMicrosoftMail, prepareMailDelivery, revokeMemberStorage: revoke, prepareUpload, processUploadChunk, verifyUpload, reconcileUpload }) });
 }

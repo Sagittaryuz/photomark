@@ -15,6 +15,7 @@ function fixture(withMail = true) {
   let storedMail = withMail ? { version: 1, iv: 'iv', ciphertext: 'cipher', providerAccountId: 'id', email: 'owner@example.com' } : undefined;
   let storedMicrosoftMail;
   let storedGoogleDrive;
+  let storedGoogleHierarchy;
   const sent = [];
   const tx = {
     organization: async id => id === 'org' ? organization : null,
@@ -39,13 +40,15 @@ function fixture(withMail = true) {
     setMicrosoftMailCredential: async (_, value) => { storedMicrosoftMail = value; },
     googleDriveCredential: async () => storedGoogleDrive,
     setGoogleDriveCredential: async (_, value) => { storedGoogleDrive = value; },
+    googleDriveHierarchy: async () => storedGoogleHierarchy,
+    setGoogleDriveHierarchy: async (_, value) => { storedGoogleHierarchy = value; },
   };
   const service = new BusinessService({ verifyToken: async token => token, transaction: fn => fn(tx), newId: () => 'invite', clock: () => 100,
     prepareMailDelivery: async ({ mail }) => ({ record: mail, send: async values => { sent.push(values); } }) });
   return { service, records, invites, sent, storedCredential: () => storedCredential, storedMail: () => storedMail,
     seedProfile: value => { profile = value; },
     storedMicrosoftMail: () => storedMicrosoftMail,
-    storedGoogleDrive: () => storedGoogleDrive,
+    storedGoogleDrive: () => storedGoogleDrive, storedGoogleHierarchy: () => storedGoogleHierarchy,
     replaceMail: value => { storedMail = value; } };
 }
 
@@ -59,6 +62,62 @@ test('only owner can bind Google Drive; changing accounts requires migration and
   service.prepareGoogleDrive = async () => ({ ...record, providerAccountId: 'other' });
   await assert.rejects(service.connectGoogleDrive({ uid: 'owner' }, 'org', 'refresh'), /storage-account-change-requires-migration/);
   assert.deepEqual(storedGoogleDrive(), record);
+});
+
+test('Google owner provisioning retries with the same markers after an expired lease and preserves OneDrive', async () => {
+  const { service, records, storedCredential, storedGoogleHierarchy } = fixture();
+  const google = { version: 1, iv: 'iv', ciphertext: 'sealed', providerAccountId: 'google-id', ownerPermissionId: 'permission-id' };
+  const oneDrive = { version: 1, iv: 'ms-iv', ciphertext: 'ms-sealed', providerAccountId: 'ms-id', driveId: 'ms-drive' };
+  service.prepareGoogleDrive = async () => google;
+  service.prepareOneDrive = async () => oneDrive;
+  service.newId = () => crypto.randomUUID();
+  let now = 100;
+  service.clock = () => now;
+  Object.assign(records.get('owner'), { email: 'owner@example.com', displayName: 'Marcos' });
+  const owner = { uid: 'owner', emailVerified: true };
+  await service.connectOneDrive(owner, 'org', 'one-refresh');
+  await service.connectGoogleDrive(owner, 'org', 'google-refresh');
+  const seen = [];
+  service.prepareGoogleOwnerHierarchy = async ({ hierarchy }) => {
+    seen.push(hierarchy);
+    if (seen.length === 1) throw new Error('network-interrupted');
+    return { rootId: 'root', imagesId: 'images', parentId: 'photomark', folderId: 'member',
+      providerAccountId: 'google-id', ownerPermissionId: 'permission-id', ownerCredential: google };
+  };
+  await assert.rejects(service.provisionGoogleOwnerHierarchy(owner, 'org'), /network-interrupted/);
+  assert.deepEqual(await service.provisionGoogleOwnerHierarchy(owner, 'org'), { ready: false });
+  assert.equal(seen.length, 1);
+  now += 600001;
+  assert.deepEqual(await service.provisionGoogleOwnerHierarchy(owner, 'org'), { ready: true });
+  assert.equal(seen.length, 2);
+  for (const key of ['imagesMarker', 'photomarkMarker', 'memberMarker', 'name']) assert.equal(seen[0][key], seen[1][key]);
+  assert.notEqual(seen[0].leaseId, seen[1].leaseId);
+  assert.equal(storedGoogleHierarchy().status, 'ready');
+  assert.deepEqual(storedCredential(), oneDrive);
+  assert.deepEqual(await service.provisionGoogleOwnerHierarchy(owner, 'org'), { ready: true });
+  assert.equal(seen.length, 2);
+});
+
+test('Google owner provisioning cannot commit after ownership or lease changes', async () => {
+  const { service, records, storedGoogleHierarchy } = fixture();
+  const google = { version: 1, iv: 'iv', ciphertext: 'sealed', providerAccountId: 'google-id', ownerPermissionId: 'permission-id' };
+  service.prepareGoogleDrive = async () => google;
+  service.newId = () => crypto.randomUUID();
+  let now = 100;
+  service.clock = () => now;
+  Object.assign(records.get('owner'), { email: 'owner@example.com', displayName: 'Marcos' });
+  const owner = { uid: 'owner', emailVerified: true };
+  await service.connectGoogleDrive(owner, 'org', 'refresh');
+  records.set('member', { organizationId: 'org', userId: 'member', role: 'member', active: true });
+  service.prepareGoogleOwnerHierarchy = async () => { throw new Error('must-not-reach-provider'); };
+  await assert.rejects(service.provisionGoogleOwnerHierarchy({ uid: 'member', emailVerified: true }, 'org'), /forbidden/);
+  service.prepareGoogleOwnerHierarchy = async () => {
+    now += 600001;
+    return { rootId: 'root', imagesId: 'images', parentId: 'photomark', folderId: 'member',
+      providerAccountId: 'google-id', ownerPermissionId: 'permission-id', ownerCredential: google };
+  };
+  await assert.rejects(service.provisionGoogleOwnerHierarchy(owner, 'org'), /storage-configuration-changed/);
+  assert.equal(storedGoogleHierarchy().status, 'provisioning');
 });
 
 test('only owner can bind a matching verified Microsoft mailbox and failures preserve existing credentials', async () => {

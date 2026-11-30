@@ -16,6 +16,7 @@ import { createUploadSessionVault } from './business-upload-session-vault.mjs';
 import { ensurePrivateMemberFolder } from './business-onedrive-folders.mjs';
 import { verifiedMicrosoftMember } from './business-microsoft-member.mjs';
 import { verifiedGoogleDriveMember } from './business-google-drive-member.mjs';
+import { prepareGoogleDriveHierarchy } from './business-google-drive-hierarchy.mjs';
 import { grantOneDriveMemberFolder } from './business-onedrive-grant.mjs';
 import { openBusinessPhoto } from './business-onedrive-download.mjs';
 
@@ -52,6 +53,29 @@ export function createBusinessWorker(env, overrides = {}) {
     const sealed = await vault.seal(organizationId, ownerId,
       { refreshToken: verified.refreshToken, providerAccountId: verified.providerAccountId }, 'google-drive');
     return { ...sealed, providerAccountId: verified.providerAccountId, ownerPermissionId: verified.ownerPermissionId };
+  });
+  const prepareGoogleOwnerHierarchy = overrides.prepareGoogleOwnerHierarchy ?? (async ({ organizationId, org, storage, hierarchy }) => {
+    const fetcher = overrides.fetchImpl ?? fetch;
+    // No new provider request may start close to lease expiry; every request
+    // made by these helpers has a 15-second timeout.
+    const boundedFetch = (url, options = {}) => {
+      if (Date.now() >= hierarchy.leaseExpiresAt - 20000) throw new Error('storage-lease-expired');
+      return fetcher(url, options);
+    };
+    const vault = await createCredentialVault(env.BUSINESS_CREDENTIAL_KEY);
+    const saved = await vault.open(organizationId, org.ownerId, storage, 'google-drive');
+    if (saved.providerAccountId !== storage.providerAccountId) throw new Error('provider-identity-mismatch');
+    const exchange = googleBusinessDriveCredential({ clientId: env.BUSINESS_GOOGLE_CLIENT_ID, fetchImpl: boundedFetch });
+    const verified = await exchange(saved.refreshToken);
+    if (verified.providerAccountId !== storage.providerAccountId || verified.ownerPermissionId !== storage.ownerPermissionId)
+      throw new Error('provider-identity-mismatch');
+    const result = await prepareGoogleDriveHierarchy({ accessToken: verified.accessToken, ownerPermissionId: verified.ownerPermissionId,
+      memberName: hierarchy.name, imagesMarker: hierarchy.imagesMarker, photomarkMarker: hierarchy.photomarkMarker,
+      memberMarker: hierarchy.memberMarker, fetchImpl: boundedFetch });
+    const sealed = await vault.seal(organizationId, org.ownerId,
+      { refreshToken: verified.refreshToken, providerAccountId: verified.providerAccountId }, 'google-drive');
+    return { ...result, providerAccountId: verified.providerAccountId, ownerPermissionId: verified.ownerPermissionId,
+      ownerCredential: { ...sealed, providerAccountId: verified.providerAccountId, ownerPermissionId: verified.ownerPermissionId } };
   });
   const prepareGoogleMail = overrides.prepareGoogleMail ?? (async ({ organizationId, ownerId, refreshToken }) => {
     const exchange = googleBusinessMailCredential({ clientId: env.BUSINESS_GOOGLE_CLIENT_ID,
@@ -272,7 +296,7 @@ export function createBusinessWorker(env, overrides = {}) {
     return { state: 'uploading', nextOffset, ownerCredential };
   });
   const api = createBusinessApp({ projectId, authenticate, serverAccessToken, preAuthLimit, rateLimit,
-    prepareOneDrive, prepareGoogleDrive, prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture,
+    prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture,
     verifyMicrosoftMember: overrides.verifyMicrosoftMember ?? (token => verifiedMicrosoftMember(token, { fetchImpl: overrides.fetchImpl ?? fetch })),
     verifyGoogleDriveMember: overrides.verifyGoogleDriveMember ?? (token => verifiedGoogleDriveMember(token, { fetchImpl: overrides.fetchImpl ?? fetch })),
     prepareGoogleMail, prepareMicrosoftMail, prepareMailDelivery, revokeMemberStorage, prepareUpload, processUploadChunk, verifyUpload, reconcileUpload,

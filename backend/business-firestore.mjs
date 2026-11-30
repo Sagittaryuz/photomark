@@ -120,6 +120,8 @@ export function firestoreTransactions({ projectId, accessToken, fetchImpl = fetc
       googleMailCredential: org => read(path(org, 'private', 'gmail')),
       microsoftMailCredential: org => read(path(org, 'private', 'microsoft-mail')),
       googleDriveCredential: org => read(path(org, 'private', 'google-drive')),
+      googleDriveHierarchy: org => read(path(org, 'state', 'google-drive-hierarchy')),
+      setGoogleDriveHierarchy: async (org, value) => put(path(org, 'state', 'google-drive-hierarchy'), value),
       latestProfile: async org => {
         const head = await read(path(org, 'state', 'profile'));
         if (!head) return null;
