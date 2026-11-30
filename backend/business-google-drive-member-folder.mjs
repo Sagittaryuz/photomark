@@ -4,11 +4,11 @@ import { createGoogleDrivePrivateFolder } from './business-google-drive-folder.m
 /** Prepare or recover a member folder without sharing it. The caller holds a
  * persisted lease and must commit the returned ID before attempting a grant. */
 export async function prepareGoogleMemberFolder({ accessToken, parentId, parentParentId, ownerPermissionId,
-  memberPermissionId, name, marker, knownFolderId, fetchImpl = fetch }) {
+  memberPermissionId, name, marker, knownFolderId, allowReadOnlyGrant = false, fetchImpl = fetch }) {
   const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value);
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   if (!validId(parentId) || !validId(parentParentId) || !validId(ownerPermissionId) || !validId(memberPermissionId) ||
-      ownerPermissionId === memberPermissionId || (knownFolderId !== undefined && !validId(knownFolderId)) ||
+      ownerPermissionId === memberPermissionId || typeof allowReadOnlyGrant !== 'boolean' || (knownFolderId !== undefined && !validId(knownFolderId)) ||
       typeof accessToken !== 'string' || !accessToken || accessToken.length > 16384 || typeof name !== 'string' ||
       !name.trim() || name.length > 200 || /[\x00-\x1f\x7f/\\]/.test(name) || typeof marker !== 'string' || !uuid.test(marker))
     throw new Error('invalid-storage-configuration');
@@ -35,7 +35,7 @@ export async function prepareGoogleMemberFolder({ accessToken, parentId, parentP
   await checkGoogleDriveFolderAccess({ accessToken, folderId: parentId, expectedParentId: parentParentId, ownerPermissionId, fetchImpl });
   const shared = { accessToken, folderId: knownFolderId, expectedParentId: parentId, ownerPermissionId, fetchImpl };
   try {
-    await checkGoogleDriveFolderAccess({ ...shared, memberPermissionId, requiredMemberRole: 'writer' });
+    await checkGoogleDriveFolderAccess({ ...shared, memberPermissionId, ...(!allowReadOnlyGrant ? { requiredMemberRole: 'writer' } : {}) });
     return { folderId: knownFolderId, shared: true };
   } catch (error) {
     if (error?.message !== 'unsafe-google-folder') throw error;

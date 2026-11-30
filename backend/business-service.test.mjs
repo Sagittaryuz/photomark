@@ -175,6 +175,27 @@ test('Google member provisioning does not proceed if the account binding changes
   await assert.rejects(service.provisionGoogleMemberStorage({ uid: 'ana', emailVerified: true }, 'org', 'provider-token'), /provider-identity-mismatch/);
 });
 
+test('Google member removal during preparation prevents a new provider grant', async () => {
+  const { service, records, seedGoogleHierarchy } = fixture();
+  const google = { version: 1, iv: 'iv', ciphertext: 'sealed', providerAccountId: 'google-owner', ownerPermissionId: 'owner-permission' };
+  service.prepareGoogleDrive = async () => google;
+  await service.connectGoogleDrive({ uid: 'owner' }, 'org', 'refresh');
+  seedGoogleHierarchy({ status: 'ready', providerAccountId: 'google-owner', ownerPermissionId: 'owner-permission', parentId: 'parent', imagesId: 'images' });
+  const provider = { providerAccountId: 'google-member', permissionId: 'member-permission', email: 'ana@example.com' };
+  records.set('ana', { organizationId: 'org', userId: 'ana', role: 'member', active: true, displayName: 'Ana',
+    googleDrivePendingIdentityId: provider.providerAccountId, googleDrivePendingPermissionId: provider.permissionId, googleDrivePendingEmail: provider.email });
+  service.verifyGoogleDriveMember = async () => provider;
+  service.newId = () => crypto.randomUUID();
+  service.prepareGoogleMemberStorage = async () => {
+    records.get('ana').active = false;
+    return { folderId: 'folder', shared: false, providerAccountId: 'google-owner', ownerPermissionId: 'owner-permission', ownerCredential: google };
+  };
+  let grants = 0;
+  service.grantGoogleMemberStorage = async () => { grants++; return true; };
+  await assert.rejects(service.provisionGoogleMemberStorage({ uid: 'ana', emailVerified: true }, 'org', 'provider-token'), /forbidden/);
+  assert.equal(grants, 0);
+});
+
 test('only owner can bind a matching verified Microsoft mailbox and failures preserve existing credentials', async () => {
   const { service, records, storedMail, storedMicrosoftMail } = fixture();
   const originalGmail = storedMail();

@@ -9,7 +9,7 @@ import { storageFingerprint } from './business-storage-identity.mjs';
  * increment that same counter atomically in the enclosing transaction.
  */
 export class BusinessService {
-  constructor({ verifyToken, transaction, newId, clock, canCreateOrganization, prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareGoogleMemberStorage, grantGoogleMemberStorage, prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture, verifyMicrosoftMember, verifyGoogleDriveMember, prepareGoogleMail, prepareMicrosoftMail, prepareMailDelivery, revokeMemberStorage, prepareUpload, processUploadChunk, verifyUpload, reconcileUpload }) {
+  constructor({ verifyToken, transaction, newId, clock, canCreateOrganization, prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareGoogleMemberStorage, grantGoogleMemberStorage, revokeGoogleMemberStorage, prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture, verifyMicrosoftMember, verifyGoogleDriveMember, prepareGoogleMail, prepareMicrosoftMail, prepareMailDelivery, revokeMemberStorage, prepareUpload, processUploadChunk, verifyUpload, reconcileUpload }) {
     this.verifyToken = verifyToken;
     this.transaction = transaction;
     this.newId = newId;
@@ -20,6 +20,7 @@ export class BusinessService {
     this.prepareGoogleOwnerHierarchy = prepareGoogleOwnerHierarchy;
     this.prepareGoogleMemberStorage = prepareGoogleMemberStorage;
     this.grantGoogleMemberStorage = grantGoogleMemberStorage;
+    this.revokeGoogleMemberStorage = revokeGoogleMemberStorage;
     this.prepareOwnerFolder = prepareOwnerFolder;
     this.prepareMemberFolder = prepareMemberFolder;
     this.grantMemberFolder = grantMemberFolder;
@@ -250,18 +251,20 @@ export class BusinessService {
       const org = await tx.organization(organizationId);
       const actor = await tx.membership(organizationId, identity.uid);
       const target = await tx.membership(organizationId, targetId);
+      const googleStorage = await tx.googleMemberStorage(organizationId, targetId);
+      const googleCredential = googleStorage ? await tx.googleDriveCredential(organizationId) : null;
       if (!mayManage(identity, org, actor) || !target || target.organizationId !== organizationId ||
           target.userId !== targetId || target.role === 'owner' || !['member', 'administrator'].includes(target.role) ||
           (target.role === 'administrator' && actor.role !== 'owner')) throw new Error('forbidden');
-      return { org, target };
+      return { org, target, googleStorage, googleCredential };
     };
     const started = await this.transaction(async tx => {
-      const { org, target } = await authorize(tx);
+      const { org, target, googleStorage, googleCredential } = await authorize(tx);
       if (target.active === false && target.revocationState === 'complete') return { complete: true };
-      if (target.active === false && target.revocationState === 'pending' && target.revocationId) return { org, target };
+      if (target.active === false && target.revocationState === 'pending' && target.revocationId) return { org, target, googleStorage, googleCredential };
       if (target.active !== true) throw new Error('forbidden');
       await tx.beginMemberRevocation(organizationId, targetId, marker);
-      return { org, target: { ...target, active: false, revocationState: 'pending', revocationId: marker } };
+      return { org, target: { ...target, active: false, revocationState: 'pending', revocationId: marker }, googleStorage, googleCredential };
     });
     if (started.complete) return { complete: true };
     if (started.target.storageStatus === 'provisioning' && started.target.oneDriveGrantLeaseExpiresAt > this.clock()) return { complete: false };
@@ -276,13 +279,46 @@ export class BusinessService {
       } catch { return { complete: false }; }
       }
     }
+    let googleResult;
+    const google = started.googleStorage;
+    if (google && google.status !== 'revoked') {
+      if (!['provisioning', 'granted'].includes(google.status)) return { complete: false };
+      if (google.status === 'provisioning' && (!Number.isSafeInteger(google.leaseExpiresAt) || google.leaseExpiresAt > this.clock())) return { complete: false };
+      if (!google.folderId && google.status !== 'provisioning') return { complete: false };
+      if (google.folderId) {
+        if (typeof this.revokeGoogleMemberStorage !== 'function' || !started.googleCredential) return { complete: false };
+        try {
+          googleResult = await this.revokeGoogleMemberStorage({ organizationId, organization: started.org,
+            memberStorage: google, storage: started.googleCredential });
+          if (!googleResult || googleResult.revoked !== true || !googleResult.ownerCredential ||
+              googleResult.ownerCredential.version !== 1 || !googleResult.ownerCredential.iv || !googleResult.ownerCredential.ciphertext ||
+              googleResult.ownerCredential.providerAccountId !== google.ownerAccountId ||
+              googleResult.ownerCredential.ownerPermissionId !== google.ownerPermissionId ||
+              Object.keys(googleResult.ownerCredential).sort().join(',') !== 'ciphertext,iv,ownerPermissionId,providerAccountId,version') return { complete: false };
+        } catch { return { complete: false }; }
+      }
+    }
     return this.transaction(async tx => {
-      const { target } = await authorize(tx);
+      const { target, googleStorage, googleCredential } = await authorize(tx);
       if (target.active === false && target.revocationState === 'complete') return { complete: true };
       if (target.active !== false || target.revocationState !== 'pending' || target.revocationId !== started.target.revocationId ||
           target.storageStatus !== started.target.storageStatus) throw new Error('revocation-conflict');
+      if ((googleStorage?.status ?? null) !== (google?.status ?? null) || (googleStorage?.folderId ?? null) !== (google?.folderId ?? null) ||
+          (googleStorage?.leaseId ?? null) !== (google?.leaseId ?? null) || (googleStorage?.leaseExpiresAt ?? null) !== (google?.leaseExpiresAt ?? null) ||
+          (googleStorage?.memberPermissionId ?? null) !== (google?.memberPermissionId ?? null) ||
+          (googleStorage?.ownerAccountId ?? null) !== (google?.ownerAccountId ?? null) ||
+          (googleStorage?.ownerPermissionId ?? null) !== (google?.ownerPermissionId ?? null) ||
+          (googleStorage?.parentId ?? null) !== (google?.parentId ?? null)) throw new Error('revocation-conflict');
+      if (googleResult && (googleCredential?.providerAccountId !== google.ownerAccountId ||
+          googleCredential?.ownerPermissionId !== google.ownerPermissionId)) throw new Error('revocation-conflict');
       const seats = await tx.occupiedSeats(organizationId);
       if (!Number.isInteger(seats) || seats < 2) throw new Error('invalid-seat-counter');
+      if (google && google.status !== 'revoked') {
+        if (googleResult && googleCredential?.providerAccountId === google.ownerAccountId && googleCredential?.ownerPermissionId === google.ownerPermissionId &&
+            googleCredential.ciphertext === started.googleCredential.ciphertext && googleCredential.iv === started.googleCredential.iv)
+          await tx.setGoogleDriveCredential(organizationId, googleResult.ownerCredential);
+        await tx.setGoogleMemberStorage(organizationId, targetId, { ...google, status: 'revoked', leaseId: '', leaseExpiresAt: 0 });
+      }
       await tx.completeMemberRevocation(organizationId, targetId);
       return { complete: true };
     });

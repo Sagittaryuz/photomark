@@ -40,6 +40,12 @@ test('recovers a private member folder for a later grant', async () => {
   assert.equal(fake.writes(), 0);
 });
 
+test('revocation can inspect an existing read-only grant without accepting it for upload', async () => {
+  const fake = provider({ permissions: [owner, { ...member, role: 'reader' }] });
+  assert.deepEqual(await prepareGoogleMemberFolder({ ...args, allowReadOnlyGrant: true, fetchImpl: fake.fetchImpl }), { folderId: 'folder', shared: true });
+  await assert.rejects(prepareGoogleMemberFolder({ ...args, fetchImpl: fake.fetchImpl }), /unsafe-google-folder/);
+});
+
 test('refuses an unexpected member, a read-only grant or a different folder marker', async () => {
   for (const options of [
     { permissions: [owner, { id: 'other', type: 'user', role: 'writer' }] },
