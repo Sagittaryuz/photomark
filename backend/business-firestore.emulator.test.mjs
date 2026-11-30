@@ -95,7 +95,7 @@ test('pagination continues past a full page of other members photos without expo
       createdAt: { integerValue: String(index) }, byteCount: { integerValue: '1' }
     } } };
   });
-  const seeded = await fetch(`${origin}/v1/${root}:commit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ writes }) });
+  const seeded = await fetch(`${origin}/v1/${root}:commit`, { method: 'POST', headers: { authorization: 'Bearer owner', 'content-type': 'application/json' }, body: JSON.stringify({ writes }) });
   assert.equal(seeded.status, 200);
   const service = new BusinessService({ transaction, verifyToken: async token => token });
   const identity = { uid: member, emailVerified: true };
