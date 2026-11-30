@@ -11,7 +11,7 @@ import { googleCaptureMarker } from './business-google-capture-marker.mjs';
  * increment that same counter atomically in the enclosing transaction.
  */
 export class BusinessService {
-  constructor({ verifyToken, transaction, newId, clock, canCreateOrganization, prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareGoogleMemberStorage, grantGoogleMemberStorage, revokeGoogleMemberStorage, prepareGoogleUpload, processGoogleUploadChunk, verifyGoogleUpload, reconcileGoogleUpload, prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture, verifyMicrosoftMember, verifyGoogleDriveMember, prepareGoogleMail, prepareMicrosoftMail, prepareMailDelivery, revokeMemberStorage, prepareUpload, processUploadChunk, verifyUpload, reconcileUpload }) {
+  constructor({ verifyToken, transaction, newId, clock, canCreateOrganization, prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareGoogleMemberStorage, grantGoogleMemberStorage, revokeGoogleMemberStorage, prepareGoogleUpload, processGoogleUploadChunk, verifyGoogleUpload, reconcileGoogleUpload, openGoogleCapture, prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture, verifyMicrosoftMember, verifyGoogleDriveMember, prepareGoogleMail, prepareMicrosoftMail, prepareMailDelivery, revokeMemberStorage, prepareUpload, processUploadChunk, verifyUpload, reconcileUpload }) {
     this.verifyToken = verifyToken;
     this.transaction = transaction;
     this.newId = newId;
@@ -27,6 +27,7 @@ export class BusinessService {
     this.processGoogleUploadChunk = processGoogleUploadChunk;
     this.verifyGoogleUpload = verifyGoogleUpload;
     this.reconcileGoogleUpload = reconcileGoogleUpload;
+    this.openGoogleCapture = openGoogleCapture;
     this.prepareOwnerFolder = prepareOwnerFolder;
     this.prepareMemberFolder = prepareMemberFolder;
     this.grantMemberFolder = grantMemberFolder;
@@ -147,23 +148,31 @@ export class BusinessService {
     const identity = await this.verifyToken(token);
     if (!identity?.uid || identity.emailVerified !== true || typeof organizationId !== 'string' || !organizationId ||
         typeof captureId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(captureId) ||
-        typeof thumbnail !== 'boolean' || typeof this.openCapture !== 'function') throw new Error('invalid-request');
+        typeof thumbnail !== 'boolean') throw new Error('invalid-request');
     const recordId = `${captureId.toLowerCase()}-stamped`;
     const context = async tx => {
       const org = await tx.organization(organizationId), member = await tx.membership(organizationId, identity.uid);
-      const capture = await tx.capture(organizationId, recordId), storage = await tx.oneDriveCredential(organizationId);
+      const capture = await tx.capture(organizationId, recordId);
+      const google = capture?.provider === 'google-drive';
+      const storage = google ? await tx.googleDriveCredential(organizationId) : await tx.oneDriveCredential(organizationId);
       if (!mayAccessPhoto(identity, org, member, capture, 'view') || capture.state !== 'verified' || capture.variant !== 'stamped' ||
-          capture.recordId !== recordId || capture.captureId.toLowerCase() !== captureId.toLowerCase() || !capture.remoteItemId ||
-          capture.driveId !== storage?.driveId || capture.ownerProviderId !== storage?.providerAccountId) throw new Error('forbidden');
-      return { org, capture, storage };
+          capture.recordId !== recordId || typeof capture.captureId !== 'string' || capture.captureId.toLowerCase() !== captureId.toLowerCase() || !capture.remoteItemId ||
+          capture.ownerProviderId !== storage?.providerAccountId ||
+          (google ? capture.ownerPermissionId !== storage?.ownerPermissionId || !capture.googleMarker : capture.driveId !== storage?.driveId)) throw new Error('forbidden');
+      return { org, capture, storage, google };
     };
     const original = await this.transaction(context);
-    const body = await this.openCapture({ organizationId, ...original, thumbnail });
+    const reader = original.google ? this.openGoogleCapture : this.openCapture;
+    if (typeof reader !== 'function') throw new Error('storage-unavailable');
+    const body = await reader({ organizationId, ...original, thumbnail });
     if (!(body instanceof ReadableStream)) throw new Error('storage-unavailable');
     try {
       const current = await this.transaction(context);
       if (current.capture.remoteItemId !== original.capture.remoteItemId || current.capture.folderId !== original.capture.folderId ||
-          current.capture.sha256 !== original.capture.sha256 || current.storage.driveId !== original.storage.driveId) throw new Error('storage-configuration-changed');
+          current.capture.sha256 !== original.capture.sha256 || current.google !== original.google ||
+          current.storage.providerAccountId !== original.storage.providerAccountId ||
+          (current.google ? current.storage.ownerPermissionId !== original.storage.ownerPermissionId : current.storage.driveId !== original.storage.driveId))
+        throw new Error('storage-configuration-changed');
     } catch (error) { try { await body.cancel(); } catch {} throw error; }
     return body;
   }

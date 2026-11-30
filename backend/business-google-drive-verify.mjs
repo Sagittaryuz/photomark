@@ -1,12 +1,19 @@
 import { checkGoogleDriveFolderAccess } from './business-google-drive-access.mjs';
 
 /** Confirm a binary belongs to the expected private member folder and matches its bytes. */
-export async function verifyGoogleDriveUpload({ accessToken, fileId, folderId, parentId, ownerPermissionId, memberPermissionId, expectedBytes, expectedSha256, marker, fetchImpl = fetch }) {
+export async function verifyGoogleDriveUpload({ accessToken, fileId, folderId, parentId, ownerPermissionId, memberPermissionId, expectedBytes, expectedSha256, marker, allowPrivateFolder = false, fetchImpl = fetch }) {
   const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value);
   if (!validId(fileId) || !Number.isSafeInteger(expectedBytes) || expectedBytes <= 0 ||
       typeof expectedSha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(expectedSha256) ||
       typeof marker !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(marker)) throw new Error('invalid-upload-verification');
-  await checkGoogleDriveFolderAccess({ accessToken, folderId, expectedParentId: parentId, ownerPermissionId, memberPermissionId, requiredMemberRole: 'writer', fetchImpl });
+  if (typeof allowPrivateFolder !== 'boolean') throw new Error('invalid-upload-verification');
+  const folder = { accessToken, folderId, expectedParentId: parentId, ownerPermissionId, fetchImpl };
+  try {
+    await checkGoogleDriveFolderAccess({ ...folder, memberPermissionId, requiredMemberRole: 'writer' });
+  } catch (error) {
+    if (!allowPrivateFolder || !memberPermissionId || error?.message !== 'unsafe-google-folder') throw error;
+    await checkGoogleDriveFolderAccess({ ...folder, requireNoReshare: true });
+  }
   const url = new URL(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`);
   url.searchParams.set('fields', 'id,mimeType,parents,trashed,size,sha256Checksum,appProperties');
   let file;
