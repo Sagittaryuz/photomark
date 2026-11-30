@@ -20,6 +20,8 @@ import { prepareGoogleDriveHierarchy } from './business-google-drive-hierarchy.m
 import { prepareGoogleMemberFolder } from './business-google-drive-member-folder.mjs';
 import { grantGoogleDriveMember } from './business-google-drive-grant.mjs';
 import { revokeGoogleDriveMember } from './business-google-drive-revoke.mjs';
+import { checkGoogleDriveFolderAccess } from './business-google-drive-access.mjs';
+import { startGoogleDriveUpload } from './business-google-drive-upload.mjs';
 import { grantOneDriveMemberFolder } from './business-onedrive-grant.mjs';
 import { openBusinessPhoto } from './business-onedrive-download.mjs';
 
@@ -135,6 +137,28 @@ export function createBusinessWorker(env, overrides = {}) {
     const sealed = await vault.seal(organizationId, organization.ownerId,
       { refreshToken: verified.refreshToken, providerAccountId: verified.providerAccountId }, 'google-drive');
     return { revoked: true, ownerCredential: { ...sealed, providerAccountId: verified.providerAccountId, ownerPermissionId: verified.ownerPermissionId } };
+  });
+  const prepareGoogleUpload = overrides.prepareGoogleUpload ?? (async ({ organizationId, identity, org, capture, storage }) => {
+    const fetcher = overrides.fetchImpl ?? fetch;
+    const vault = await createCredentialVault(env.BUSINESS_CREDENTIAL_KEY);
+    const saved = await vault.open(organizationId, org.ownerId, storage, 'google-drive');
+    if (saved.providerAccountId !== storage.providerAccountId) throw new Error('provider-identity-mismatch');
+    const verified = await googleBusinessDriveCredential({ clientId: env.BUSINESS_GOOGLE_CLIENT_ID, fetchImpl: fetcher })(saved.refreshToken);
+    if (verified.providerAccountId !== storage.providerAccountId || verified.ownerPermissionId !== storage.ownerPermissionId)
+      throw new Error('provider-identity-mismatch');
+    await checkGoogleDriveFolderAccess({ accessToken: verified.accessToken, folderId: capture.folderId, expectedParentId: capture.parentId,
+      ownerPermissionId: storage.ownerPermissionId, ...(capture.memberPermissionId ? { memberPermissionId: capture.memberPermissionId, requiredMemberRole: 'writer' } : {}), fetchImpl: fetcher });
+    const extension = capture.filename.split('.').at(-1).toLowerCase();
+    const mimeType = ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', heic: 'image/heic', heif: 'image/heif' })[extension];
+    if (!mimeType) throw new Error('invalid-upload-request');
+    const remote = await startGoogleDriveUpload({ accessToken: verified.accessToken, folderId: capture.folderId,
+      name: capture.filename, mimeType, totalBytes: capture.byteCount, marker: capture.googleMarker, fetchImpl: fetcher });
+    const expiresAt = Date.now() + 23 * 60 * 60 * 1000;
+    const sessionVault = await createUploadSessionVault(env.BUSINESS_CREDENTIAL_KEY, { provider: 'google-drive' });
+    const session = await sessionVault.seal(organizationId, identity.uid, capture.recordId, { uploadUrl: remote.session, expiresAt });
+    const sealed = await vault.seal(organizationId, org.ownerId,
+      { refreshToken: verified.refreshToken, providerAccountId: verified.providerAccountId }, 'google-drive');
+    return { session, expiresAt, ownerCredential: { ...sealed, providerAccountId: verified.providerAccountId, ownerPermissionId: verified.ownerPermissionId } };
   });
   const prepareGoogleMail = overrides.prepareGoogleMail ?? (async ({ organizationId, ownerId, refreshToken }) => {
     const exchange = googleBusinessMailCredential({ clientId: env.BUSINESS_GOOGLE_CLIENT_ID,
@@ -355,7 +379,7 @@ export function createBusinessWorker(env, overrides = {}) {
     return { state: 'uploading', nextOffset, ownerCredential };
   });
   const api = createBusinessApp({ projectId, authenticate, serverAccessToken, preAuthLimit, rateLimit,
-    prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareGoogleMemberStorage, grantGoogleMemberStorage, revokeGoogleMemberStorage,
+    prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareGoogleMemberStorage, grantGoogleMemberStorage, revokeGoogleMemberStorage, prepareGoogleUpload,
     prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture,
     verifyMicrosoftMember: overrides.verifyMicrosoftMember ?? (token => verifiedMicrosoftMember(token, { fetchImpl: overrides.fetchImpl ?? fetch })),
     verifyGoogleDriveMember: overrides.verifyGoogleDriveMember ?? (token => verifiedGoogleDriveMember(token, { fetchImpl: overrides.fetchImpl ?? fetch })),

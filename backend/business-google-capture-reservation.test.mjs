@@ -12,13 +12,15 @@ function fixture() {
     googleDrivePendingIdentityId: 'ana-id', googleDrivePendingPermissionId: 'ana-permission', googleDrivePendingEmail: 'ana@example.com' }]]);
   const memberStorage = { status: 'granted', folderId: 'ana-folder', parentId: 'parent', ownerAccountId: 'owner-id',
     ownerPermissionId: 'owner-permission', providerAccountId: 'ana-id', memberPermissionId: 'ana-permission', email: 'ana@example.com' };
-  const storage = { providerAccountId: 'owner-id', ownerPermissionId: 'owner-permission' };
+  let storage = { version: 1, iv: 'iv', ciphertext: 'sealed', providerAccountId: 'owner-id', ownerPermissionId: 'owner-permission' };
   const hierarchy = { status: 'ready', ownerId: 'owner', providerAccountId: 'owner-id', ownerPermissionId: 'owner-permission', parentId: 'parent', imagesId: 'images' };
   const captures = new Map();
   const tx = { organization: async () => org, membership: async (_, uid) => members.get(uid),
-    googleDriveCredential: async () => storage, googleDriveHierarchy: async () => hierarchy,
+    googleDriveCredential: async () => storage, setGoogleDriveCredential: async (_, value) => { storage = value; }, googleDriveHierarchy: async () => hierarchy,
     googleMemberStorage: async (_, uid) => uid === 'ana' ? memberStorage : null,
-    capture: async (_, id) => captures.get(id), createCapture: async value => captures.set(value.recordId, value) };
+    capture: async (_, id) => captures.get(id), createCapture: async value => captures.set(value.recordId, value),
+    beginCaptureUpload: async (_, id, session, expiresAt) => Object.assign(captures.get(id), { state: 'uploading', nextOffset: 0,
+      sessionVersion: session.version, sessionIv: session.iv, sessionCiphertext: session.ciphertext, sessionExpiresAt: expiresAt }) };
   const service = new BusinessService({ verifyToken: async identity => identity, transaction: action => action(tx), clock: () => 100 });
   return { service, captures, members, memberStorage };
 }
@@ -32,6 +34,31 @@ test('reserves Google originals and stamped photos separately and idempotently',
   assert.equal(captures.size, 2);
   assert.notEqual(captures.get(`${captureId}-stamped`).googleMarker, captures.get(`${captureId}-original`).googleMarker);
   assert.equal(captures.get(`${captureId}-stamped`).folderId, 'ana-folder');
+});
+
+test('starts an encrypted Google session only for the bound active member', async () => {
+  const { service, captures, members } = fixture();
+  const identity = { uid: 'ana', emailVerified: true };
+  await service.reserveGoogleCapture(identity, orgId, captureId, name, 123, sha);
+  let calls = 0;
+  service.prepareGoogleUpload = async ({ storage }) => { calls++; return { session: { version: 1, iv: 'session-iv', ciphertext: 'encrypted' },
+    expiresAt: 1000, ownerCredential: storage }; };
+  assert.deepEqual(await service.startGoogleCaptureUpload(identity, orgId, captureId, 'stamped'), { state: 'uploading', nextOffset: 0 });
+  assert.deepEqual(await service.startGoogleCaptureUpload(identity, orgId, captureId, 'stamped'), { state: 'uploading', nextOffset: 0 });
+  assert.equal(calls, 1);
+  assert.equal(captures.get(`${captureId}-stamped`).sessionCiphertext, 'encrypted');
+  members.get('ana').active = false;
+  await assert.rejects(service.startGoogleCaptureUpload(identity, orgId, captureId, 'stamped'), /forbidden/);
+});
+
+test('does not commit a Google session if membership changes while preparing it', async () => {
+  const { service, captures, members } = fixture();
+  const identity = { uid: 'ana', emailVerified: true };
+  await service.reserveGoogleCapture(identity, orgId, captureId, name, 123, sha);
+  service.prepareGoogleUpload = async ({ storage }) => { members.get('ana').active = false; return {
+    session: { version: 1, iv: 'session-iv', ciphertext: 'encrypted' }, expiresAt: 1000, ownerCredential: storage }; };
+  await assert.rejects(service.startGoogleCaptureUpload(identity, orgId, captureId, 'stamped'), /forbidden/);
+  assert.equal(captures.get(`${captureId}-stamped`).state, 'reserved');
 });
 
 test('never overwrites an existing OneDrive record and fails closed after removal', async () => {
