@@ -20,9 +20,9 @@ jobs:
           }
           const accounts = await get('/accounts?per_page=50');
           if (accounts.length !== 1) throw Error('Expected one account');
-          const root = `/accounts/${accounts[0].id}/workers/scripts/photomark-business`;
+          const root = `/accounts/${accounts[0].id}/workers/scripts/photomark-business-staging`;
           const scripts = await get(`/accounts/${accounts[0].id}/workers/scripts?per_page=100`);
-          const script = scripts.find(x => x.id === 'photomark-business');
+          const script = scripts.find(x => x.id === 'photomark-business-staging');
           if (!script) throw Error('Business Worker not found');
           console.log(JSON.stringify({name: script.id, modified_on: script.modified_on, etag: script.etag}));
           const settings = await get(`${root}/settings`);
