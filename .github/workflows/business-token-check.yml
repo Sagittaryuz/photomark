@@ -1,6 +1,11 @@
 name: Verify Business deployment credential
 on:
   workflow_dispatch:
+    inputs:
+      metadata_only:
+        description: Only inspect existing Worker binding names
+        type: boolean
+        default: false
   push:
     branches: [feat/business-organizations-foundation]
     paths: [.github/workflows/business-token-check.yml]
@@ -11,6 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Verify token without displaying it
+        if: ${{ !inputs.metadata_only }}
         env:
           CF_TOKEN: ${{ secrets.PHOTOMARK_BUSINESS_WORKER_TOKEN }}
         run: |
@@ -18,6 +24,7 @@ jobs:
           curl --fail --silent --show-error -H "Authorization: Bearer $CF_TOKEN" https://api.cloudflare.com/client/v4/user/tokens/verify | jq -e '.success == true and .result.status == "active"' > /dev/null
           echo 'Cloudflare token is active.'
       - name: Check target account and existing Business Worker
+        if: ${{ !inputs.metadata_only }}
         env:
           CF_TOKEN: ${{ secrets.PHOTOMARK_BUSINESS_WORKER_TOKEN }}
         run: |
@@ -43,11 +50,12 @@ jobs:
           if (accounts.length !== 1) throw new Error('Expected one accessible account');
           const settings = await get(`/accounts/${accounts[0].id}/workers/scripts/photomark-business-staging/settings`);
           const names = new Set((settings.bindings ?? []).map(binding => binding.name));
-          for (const name of ['BUSINESS_MICROSOFT_CLIENT_ID', 'BUSINESS_CREDENTIAL_KEY', 'BUSINESS_SERVER_EMAIL', 'BUSINESS_SERVER_PRIVATE_KEY']) {
+          for (const name of ['BUSINESS_MICROSOFT_CLIENT_ID', 'BUSINESS_GOOGLE_CLIENT_ID', 'BUSINESS_CREDENTIAL_KEY', 'BUSINESS_SERVER_EMAIL', 'BUSINESS_SERVER_PRIVATE_KEY']) {
             console.log(`${name}: ${names.has(name) ? 'configured' : 'missing'}`);
           }
           NODE
       - name: Verify isolated Firestore service identity
+        if: ${{ !inputs.metadata_only }}
         env:
           SERVICE_ACCOUNT_JSON: ${{ secrets.PHOTOMARK_BUSINESS_GOOGLE_SERVICE_ACCOUNT_JSON }}
         run: |
@@ -67,12 +75,15 @@ jobs:
           console.log('Isolated service identity can access Firestore.');
           NODE
       - name: Check staging access control
+        if: ${{ !inputs.metadata_only }}
         run: |
           status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -X POST https://photomark-business-staging.mrpires72.workers.dev/v1/organizations/mine)
           echo "Staging anonymous request HTTP $status"
           test "$status" = 401
       - uses: actions/checkout@v4
+        if: ${{ !inputs.metadata_only }}
       - name: Test isolated identities against staging
+        if: ${{ !inputs.metadata_only }}
         env:
           FIREBASE_CONFIG: ${{ secrets.PHOTOMARK_FIREBASE_IOS_CONFIG }}
         run: |
