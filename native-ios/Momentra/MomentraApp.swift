@@ -1,5 +1,6 @@
 import SwiftUI
 import GoogleSignIn
+import LockedCameraCapture
 
 @main
 struct MomentraApp: App {
@@ -25,7 +26,8 @@ struct MomentraApp: App {
             AppWelcomeGate().task {
                 BusinessIdentity.shared.start()
                 if #available(iOS 18.0, *) { await LockedCaptureImporter.watch() }
-            }.sheet(item: $invitations.pending) { BusinessInvitationView(invitation: $0) }
+            }.modifier(LockedCameraReturnHandler())
+            .sheet(item: $invitations.pending) { BusinessInvitationView(invitation: $0) }
             .onOpenURL { url in
                 if BusinessGoogleOAuth.shared.handle(url) {
                     return
@@ -35,5 +37,15 @@ struct MomentraApp: App {
                     Task { await DirectUpdateAccess.shared.activate(url) }
                 } else if NativeGoogleAuth.configured { _ = GIDSignIn.sharedInstance.handle(url) }
             }
+    }
+}
+
+private struct LockedCameraReturnHandler: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onContinueUserActivity(NSUserActivityTypeLockedCameraCapture) { _ in
+                NotificationCenter.default.post(name: .momentraOpenCamera, object: nil)
+            }
+        } else { content }
     }
 }
