@@ -122,6 +122,8 @@ export function firestoreTransactions({ projectId, accessToken, fetchImpl = fetc
       googleDriveCredential: org => read(path(org, 'private', 'google-drive')),
       googleDriveHierarchy: org => read(path(org, 'state', 'google-drive-hierarchy')),
       setGoogleDriveHierarchy: async (org, value) => put(path(org, 'state', 'google-drive-hierarchy'), value),
+      googleMemberStorage: (org, uid) => read(path(org, 'googleMemberStorage', uid)),
+      setGoogleMemberStorage: async (org, uid, value) => put(path(org, 'googleMemberStorage', uid), value),
       latestProfile: async org => {
         const head = await read(path(org, 'state', 'profile'));
         if (!head) return null;

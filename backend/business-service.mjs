@@ -9,7 +9,7 @@ import { storageFingerprint } from './business-storage-identity.mjs';
  * increment that same counter atomically in the enclosing transaction.
  */
 export class BusinessService {
-  constructor({ verifyToken, transaction, newId, clock, canCreateOrganization, prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture, verifyMicrosoftMember, verifyGoogleDriveMember, prepareGoogleMail, prepareMicrosoftMail, prepareMailDelivery, revokeMemberStorage, prepareUpload, processUploadChunk, verifyUpload, reconcileUpload }) {
+  constructor({ verifyToken, transaction, newId, clock, canCreateOrganization, prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareGoogleMemberStorage, grantGoogleMemberStorage, prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture, verifyMicrosoftMember, verifyGoogleDriveMember, prepareGoogleMail, prepareMicrosoftMail, prepareMailDelivery, revokeMemberStorage, prepareUpload, processUploadChunk, verifyUpload, reconcileUpload }) {
     this.verifyToken = verifyToken;
     this.transaction = transaction;
     this.newId = newId;
@@ -18,6 +18,8 @@ export class BusinessService {
     this.prepareOneDrive = prepareOneDrive;
     this.prepareGoogleDrive = prepareGoogleDrive;
     this.prepareGoogleOwnerHierarchy = prepareGoogleOwnerHierarchy;
+    this.prepareGoogleMemberStorage = prepareGoogleMemberStorage;
+    this.grantGoogleMemberStorage = grantGoogleMemberStorage;
     this.prepareOwnerFolder = prepareOwnerFolder;
     this.prepareMemberFolder = prepareMemberFolder;
     this.grantMemberFolder = grantMemberFolder;
@@ -483,6 +485,95 @@ export class BusinessService {
       await tx.setGoogleDriveMemberIdentity(organizationId, identity.uid, provider.providerAccountId, provider.permissionId, provider.email);
       if (!binding) await tx.setProviderBinding(organizationId, bindingKey, identity.uid);
       return { linked: true };
+    });
+  }
+
+  /** Internal until revocation and upload support for Google are wired. */
+  async provisionGoogleMemberStorage(token, organizationId, providerToken) {
+    const identity = await this.verifyToken(token);
+    if (!identity?.uid || identity.emailVerified !== true || typeof organizationId !== 'string' || !organizationId ||
+        typeof providerToken !== 'string' || !providerToken || providerToken.length > 16384 ||
+        typeof this.verifyGoogleDriveMember !== 'function' || typeof this.prepareGoogleMemberStorage !== 'function' ||
+        typeof this.grantGoogleMemberStorage !== 'function') throw new Error('invalid-request');
+    const provider = await this.verifyGoogleDriveMember(providerToken);
+    if (!provider?.providerAccountId || !provider?.permissionId || !provider?.email) throw new Error('provider-identity-mismatch');
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const proposedMarker = this.newId(), leaseId = this.newId();
+    if (!uuid.test(proposedMarker) || !uuid.test(leaseId) || proposedMarker.toLowerCase() === leaseId.toLowerCase()) throw new Error('invalid-id');
+    const getContext = async tx => {
+      const org = await tx.organization(organizationId);
+      const member = await tx.membership(organizationId, identity.uid);
+      const storage = await tx.googleDriveCredential(organizationId);
+      const hierarchy = await tx.googleDriveHierarchy(organizationId);
+      const memberStorage = await tx.googleMemberStorage(organizationId, identity.uid);
+      if (!mayReadPublishedProfile(identity, org, member) || member.role !== 'member') throw new Error('forbidden');
+      if (!storage?.providerAccountId || !storage?.ownerPermissionId || hierarchy?.status !== 'ready' ||
+          hierarchy.providerAccountId !== storage.providerAccountId || hierarchy.ownerPermissionId !== storage.ownerPermissionId ||
+          typeof hierarchy.parentId !== 'string' || !hierarchy.parentId || typeof hierarchy.imagesId !== 'string' || !hierarchy.imagesId)
+        throw new Error('storage-unavailable');
+      if (member.googleDrivePendingIdentityId !== provider.providerAccountId || member.googleDrivePendingPermissionId !== provider.permissionId ||
+          member.googleDrivePendingEmail !== provider.email || provider.providerAccountId === storage.providerAccountId ||
+          provider.permissionId === storage.ownerPermissionId) throw new Error('provider-identity-mismatch');
+      return { org, member, storage, hierarchy, memberStorage };
+    };
+    const acquired = await this.transaction(async tx => {
+      const current = await getContext(tx), saved = current.memberStorage;
+      if (saved && (saved.providerAccountId !== provider.providerAccountId || saved.memberPermissionId !== provider.permissionId ||
+          saved.ownerAccountId !== current.storage.providerAccountId || saved.ownerPermissionId !== current.storage.ownerPermissionId ||
+          saved.parentId !== current.hierarchy.parentId || saved.email !== provider.email))
+        throw new Error('storage-configuration-changed');
+      if (saved?.status === 'granted') {
+        if (typeof saved.folderId !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(saved.folderId)) throw new Error('invalid-storage-configuration');
+        return { ready: true };
+      }
+      if (saved && saved.status !== 'provisioning') throw new Error('invalid-storage-configuration');
+      if (saved?.leaseExpiresAt > this.clock()) return { pending: true };
+      const name = saved?.name ?? `${current.member.displayName?.trim() || provider.email.split('@')[0]} (${provider.email})`;
+      const marker = saved?.marker ?? proposedMarker;
+      if (typeof name !== 'string' || !name.trim() || name.length > 200 || /[\x00-\x1f\x7f/\\]/.test(name) || !uuid.test(marker))
+        throw new Error('invalid-storage-configuration');
+      const next = { status: 'provisioning', providerAccountId: provider.providerAccountId, memberPermissionId: provider.permissionId,
+        ownerAccountId: current.storage.providerAccountId, ownerPermissionId: current.storage.ownerPermissionId, email: provider.email, parentId: current.hierarchy.parentId,
+        name, marker, leaseId, leaseExpiresAt: this.clock() + 600000, ...(saved?.folderId ? { folderId: saved.folderId } : {}) };
+      await tx.setGoogleMemberStorage(organizationId, identity.uid, next);
+      return { ...current, memberStorage: next };
+    });
+    if (acquired.ready) return { ready: true };
+    if (acquired.pending) return { ready: false };
+    const prepared = await this.prepareGoogleMemberStorage({ organizationId, identity, ...acquired, provider });
+    if (!prepared || typeof prepared.folderId !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(prepared.folderId) ||
+        typeof prepared.shared !== 'boolean' || prepared.providerAccountId !== acquired.storage.providerAccountId ||
+        prepared.ownerPermissionId !== acquired.storage.ownerPermissionId ||
+        !prepared.ownerCredential || prepared.ownerCredential.version !== 1 || !prepared.ownerCredential.iv || !prepared.ownerCredential.ciphertext ||
+        prepared.ownerCredential.providerAccountId !== acquired.storage.providerAccountId || prepared.ownerCredential.ownerPermissionId !== acquired.storage.ownerPermissionId ||
+        Object.keys(prepared.ownerCredential).sort().join(',') !== 'ciphertext,iv,ownerPermissionId,providerAccountId,version' ||
+        (acquired.memberStorage.folderId && prepared.folderId !== acquired.memberStorage.folderId)) throw new Error('invalid-storage-configuration');
+    const committed = await this.transaction(async tx => {
+      const current = await getContext(tx), state = current.memberStorage;
+      if (!state || state.status !== 'provisioning' || state.leaseId !== leaseId || state.leaseExpiresAt <= this.clock() ||
+          state.marker !== acquired.memberStorage.marker || state.parentId !== acquired.hierarchy.parentId ||
+          (state.folderId && state.folderId !== prepared.folderId)) throw new Error('storage-configuration-changed');
+      if (current.storage.ciphertext === acquired.storage.ciphertext && current.storage.iv === acquired.storage.iv)
+        await tx.setGoogleDriveCredential(organizationId, prepared.ownerCredential);
+      await tx.setGoogleMemberStorage(organizationId, identity.uid, { ...state, folderId: prepared.folderId });
+      return { ...current, memberStorage: { ...state, folderId: prepared.folderId } };
+    });
+    const verified = await this.verifyGoogleDriveMember(providerToken);
+    if (verified?.providerAccountId !== provider.providerAccountId || verified?.permissionId !== provider.permissionId || verified?.email !== provider.email)
+      throw new Error('provider-identity-mismatch');
+    await this.transaction(async tx => {
+      const current = await getContext(tx), state = current.memberStorage;
+      if (!state || state.status !== 'provisioning' || state.leaseId !== leaseId || state.leaseExpiresAt <= this.clock() || state.folderId !== prepared.folderId)
+        throw new Error('storage-configuration-changed');
+    });
+    if (await this.grantGoogleMemberStorage({ organizationId, identity, ...committed, provider, prepared }) !== true)
+      throw new Error('storage-grant-unconfirmed');
+    return this.transaction(async tx => {
+      const current = await getContext(tx), state = current.memberStorage;
+      if (!state || state.status !== 'provisioning' || state.leaseId !== leaseId || state.leaseExpiresAt <= this.clock() || state.folderId !== prepared.folderId)
+        throw new Error('storage-configuration-changed');
+      await tx.setGoogleMemberStorage(organizationId, identity.uid, { ...state, status: 'granted', leaseId: '', leaseExpiresAt: 0 });
+      return { ready: true };
     });
   }
 

@@ -16,6 +16,7 @@ function fixture(withMail = true) {
   let storedMicrosoftMail;
   let storedGoogleDrive;
   let storedGoogleHierarchy;
+  const googleMemberStorage = new Map();
   const sent = [];
   const tx = {
     organization: async id => id === 'org' ? organization : null,
@@ -42,13 +43,16 @@ function fixture(withMail = true) {
     setGoogleDriveCredential: async (_, value) => { storedGoogleDrive = value; },
     googleDriveHierarchy: async () => storedGoogleHierarchy,
     setGoogleDriveHierarchy: async (_, value) => { storedGoogleHierarchy = value; },
+    googleMemberStorage: async (_, uid) => googleMemberStorage.get(uid),
+    setGoogleMemberStorage: async (_, uid, value) => { googleMemberStorage.set(uid, value); },
   };
   const service = new BusinessService({ verifyToken: async token => token, transaction: fn => fn(tx), newId: () => 'invite', clock: () => 100,
     prepareMailDelivery: async ({ mail }) => ({ record: mail, send: async values => { sent.push(values); } }) });
   return { service, records, invites, sent, storedCredential: () => storedCredential, storedMail: () => storedMail,
     seedProfile: value => { profile = value; },
     storedMicrosoftMail: () => storedMicrosoftMail,
-    storedGoogleDrive: () => storedGoogleDrive, storedGoogleHierarchy: () => storedGoogleHierarchy,
+    storedGoogleDrive: () => storedGoogleDrive, storedGoogleHierarchy: () => storedGoogleHierarchy, googleMemberStorage,
+    seedGoogleHierarchy: value => { storedGoogleHierarchy = value; },
     replaceMail: value => { storedMail = value; } };
 }
 
@@ -118,6 +122,57 @@ test('Google owner provisioning cannot commit after ownership or lease changes',
   };
   await assert.rejects(service.provisionGoogleOwnerHierarchy(owner, 'org'), /storage-configuration-changed/);
   assert.equal(storedGoogleHierarchy().status, 'provisioning');
+});
+
+test('Google member provisioning persists its folder before grant and recovers after interruption', async () => {
+  const { service, records, googleMemberStorage, seedGoogleHierarchy } = fixture();
+  const google = { version: 1, iv: 'iv', ciphertext: 'sealed', providerAccountId: 'google-owner', ownerPermissionId: 'owner-permission' };
+  service.prepareGoogleDrive = async () => google;
+  service.newId = () => crypto.randomUUID();
+  let now = 100;
+  service.clock = () => now;
+  await service.connectGoogleDrive({ uid: 'owner' }, 'org', 'refresh');
+  seedGoogleHierarchy({ status: 'ready', providerAccountId: 'google-owner', ownerPermissionId: 'owner-permission', parentId: 'parent', imagesId: 'images' });
+  const provider = { providerAccountId: 'google-member', permissionId: 'member-permission', email: 'ana@example.com' };
+  records.set('ana', { organizationId: 'org', userId: 'ana', role: 'member', active: true, displayName: 'Ana',
+    googleDrivePendingIdentityId: provider.providerAccountId, googleDrivePendingPermissionId: provider.permissionId, googleDrivePendingEmail: provider.email });
+  service.verifyGoogleDriveMember = async () => provider;
+  const seen = [];
+  service.prepareGoogleMemberStorage = async ({ memberStorage }) => {
+    seen.push(memberStorage);
+    return { folderId: 'folder', shared: seen.length > 1, providerAccountId: 'google-owner', ownerPermissionId: 'owner-permission', ownerCredential: google };
+  };
+  let grants = 0;
+  service.grantGoogleMemberStorage = async () => {
+    assert.equal(googleMemberStorage.get('ana').folderId, 'folder');
+    if (++grants === 1) throw new Error('network-interrupted');
+    return true;
+  };
+  const member = { uid: 'ana', emailVerified: true };
+  await assert.rejects(service.provisionGoogleMemberStorage(member, 'org', 'provider-token'), /network-interrupted/);
+  assert.equal(googleMemberStorage.get('ana').status, 'provisioning');
+  assert.deepEqual(await service.provisionGoogleMemberStorage(member, 'org', 'provider-token'), { ready: false });
+  now += 600001;
+  assert.deepEqual(await service.provisionGoogleMemberStorage(member, 'org', 'provider-token'), { ready: true });
+  assert.equal(seen[0].marker, seen[1].marker);
+  assert.equal(seen[1].folderId, 'folder');
+  assert.equal(googleMemberStorage.get('ana').status, 'granted');
+  assert.equal(grants, 2);
+});
+
+test('Google member provisioning does not proceed if the account binding changes', async () => {
+  const { service, records, seedGoogleHierarchy } = fixture();
+  const google = { version: 1, iv: 'iv', ciphertext: 'sealed', providerAccountId: 'google-owner', ownerPermissionId: 'owner-permission' };
+  service.prepareGoogleDrive = async () => google;
+  await service.connectGoogleDrive({ uid: 'owner' }, 'org', 'refresh');
+  seedGoogleHierarchy({ status: 'ready', providerAccountId: 'google-owner', ownerPermissionId: 'owner-permission', parentId: 'parent', imagesId: 'images' });
+  records.set('ana', { organizationId: 'org', userId: 'ana', role: 'member', active: true,
+    googleDrivePendingIdentityId: 'google-member', googleDrivePendingPermissionId: 'member-permission', googleDrivePendingEmail: 'ana@example.com' });
+  service.verifyGoogleDriveMember = async () => ({ providerAccountId: 'other', permissionId: 'other-permission', email: 'other@example.com' });
+  service.prepareGoogleMemberStorage = async () => { throw new Error('unexpected-provider-call'); };
+  service.grantGoogleMemberStorage = async () => true;
+  service.newId = () => crypto.randomUUID();
+  await assert.rejects(service.provisionGoogleMemberStorage({ uid: 'ana', emailVerified: true }, 'org', 'provider-token'), /provider-identity-mismatch/);
 });
 
 test('only owner can bind a matching verified Microsoft mailbox and failures preserve existing credentials', async () => {
