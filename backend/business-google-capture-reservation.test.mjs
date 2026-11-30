@@ -25,7 +25,10 @@ function fixture() {
     completeCaptureChunk: async (_, id, result, size) => Object.assign(captures.get(id), result.state === 'pending' ?
       { state: 'uploading', nextOffset: result.nextOffset, leaseId: '', leaseExpiresAt: 0 } :
       { state: 'verifying', nextOffset: size, remoteItemId: result.itemId, leaseId: '', leaseExpiresAt: 0 }),
-    markCaptureVerified: async (_, id, verifiedAt) => Object.assign(captures.get(id), { state: 'verified', verifiedAt }) };
+    markCaptureVerified: async (_, id, verifiedAt) => Object.assign(captures.get(id), { state: 'verified', verifiedAt }),
+    reconcileCapture: async (_, id, result, size, verifiedAt) => Object.assign(captures.get(id), result.state === 'verified' ?
+      { state: 'verified', nextOffset: size, remoteItemId: result.itemId, verifiedAt, leaseId: '', leaseExpiresAt: 0 } :
+      { state: 'uploading', nextOffset: result.nextOffset, leaseId: '', leaseExpiresAt: 0 }) };
   const service = new BusinessService({ verifyToken: async identity => identity, transaction: action => action(tx), newId: () => 'lease', clock: () => 100 });
   return { service, captures, members, memberStorage };
 }
@@ -74,6 +77,22 @@ test('Google capture is marked verified only after integrity and membership chec
   service.verifyGoogleUpload = async ({ storage }) => ({ verified: true, ownerCredential: storage });
   assert.deepEqual(await service.verifyGoogleCapture(identity, orgId, captureId, 'stamped'), { state: 'verified', nextOffset: 1 });
   assert.equal(record.state, 'verified');
+});
+
+test('Google reconciliation never restarts an uncertain upload and only accepts a verified file', async () => {
+  const { service, captures } = fixture();
+  const identity = { uid: 'ana', emailVerified: true };
+  await service.reserveGoogleCapture(identity, orgId, captureId, name, 1, sha);
+  service.prepareGoogleUpload = async ({ storage }) => ({ session: { version: 1, iv: 'iv', ciphertext: 'encrypted' }, expiresAt: 1000, ownerCredential: storage });
+  await service.startGoogleCaptureUpload(identity, orgId, captureId, 'stamped');
+  service.reconcileGoogleUpload = async ({ storage }) => ({ state: 'restart', ownerCredential: storage });
+  await assert.rejects(service.reconcileGoogleCapture(identity, orgId, captureId, 'stamped'), /upload-result-uncertain/);
+  const record = captures.get(`${captureId}-stamped`);
+  assert.equal(record.state, 'uploading');
+  service.clock = () => 120101;
+  service.reconcileGoogleUpload = async ({ storage }) => ({ state: 'verified', itemId: 'file', ownerCredential: storage });
+  assert.deepEqual(await service.reconcileGoogleCapture(identity, orgId, captureId, 'stamped'), { state: 'verified', nextOffset: 1 });
+  assert.equal(record.remoteItemId, 'file');
 });
 
 test('Google non-final chunks must meet provider alignment and cannot overrun', async () => {
