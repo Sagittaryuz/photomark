@@ -159,10 +159,11 @@ struct BusinessAPIClient {
     }
 
     func reserveCapture(organizationID: String, captureID: UUID, filename: String,
-                        fingerprint: CloudFileFingerprint, token: String, provider: CloudDeliveryPlan.Provider = .oneDrive) async throws -> CaptureReservation {
-        struct Payload: Encodable { let captureId: String; let filename: String; let byteCount: Int64; let sha256: String }
+                        fingerprint: CloudFileFingerprint, token: String, provider: CloudDeliveryPlan.Provider = .oneDrive,
+                        storageIdentity: String? = nil) async throws -> CaptureReservation {
+        struct Payload: Encodable { let captureId: String; let filename: String; let byteCount: Int64; let sha256: String; let storageIdentity: String? }
         let body = try JSONEncoder().encode(Payload(captureId: captureID.uuidString, filename: filename,
-                                                   byteCount: fingerprint.byteCount, sha256: fingerprint.sha256))
+                                                   byteCount: fingerprint.byteCount, sha256: fingerprint.sha256, storageIdentity: storageIdentity))
         return try await postBody(path: ["v1", "organizations", try Self.id(organizationID), Self.capturePath(provider), "reserve"], body: body, token: token)
     }
 

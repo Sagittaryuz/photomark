@@ -153,7 +153,7 @@ test('Google capture routes stay authenticated and dispatch to the Google servic
       return service;
     } });
   const base = '/v1/organizations/org/google-captures';
-  const body = JSON.stringify({ captureId: 'capture', filename: 'photo', byteCount: 1, sha256: 'a' });
+  const body = JSON.stringify({ captureId: 'capture', filename: 'photo', byteCount: 1, sha256: 'a', storageIdentity: 'identity' });
   assert.equal((await handler(request(`${base}/reserve`, body, 'bad'))).status, 401);
   assert.equal((await handler(request(`${base}/reserve`, body))).status, 200);
   for (const operation of ['start', 'verify', 'reconcile']) {
@@ -165,6 +165,7 @@ test('Google capture routes stay authenticated and dispatch to the Google servic
     headers: { authorization: 'Bearer valid.token', 'content-type': 'application/octet-stream', 'content-length': '3', 'x-upload-offset': '0' }, body: bytes });
   assert.equal((await handler(chunk)).status, 200);
   assert.deepEqual(calls.map(call => call[0]), ['reserveGoogleCapture', 'startGoogleCaptureUpload', 'verifyGoogleCapture', 'reconcileGoogleCapture', 'sendGoogleCaptureChunk']);
+  assert.equal(calls[0][7], 'identity');
   assert.equal(calls.at(-1)[5], 0);
   assert.deepEqual(calls.at(-1)[6], bytes);
 });

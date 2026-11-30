@@ -768,16 +768,19 @@ export class BusinessService {
 
   /** Google reservations share the capture index but cannot overwrite a
    * pre-existing OneDrive record, including during a future migration. */
-  async reserveGoogleCapture(token, organizationId, captureId, filename, byteCount, sha256) {
+  async reserveGoogleCapture(token, organizationId, captureId, filename, byteCount, sha256, expectedStorageIdentity) {
     const identity = await this.verifyToken(token);
     if (!identity?.uid || identity.emailVerified !== true || !validBusinessPhotoName(filename, captureId, organizationId, 'google-drive') ||
         !Number.isSafeInteger(byteCount) || byteCount < 1 || byteCount > 200 * 1024 * 1024 ||
-        typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) throw new Error('invalid-request');
+        typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256) ||
+        (expectedStorageIdentity !== undefined && (typeof expectedStorageIdentity !== 'string' || !/^[0-9a-f]{64}$/.test(expectedStorageIdentity)))) throw new Error('invalid-request');
     const variant = /-stamped\.jpg$/i.test(filename) ? 'stamped' : 'original';
     const recordId = `${captureId.toLowerCase()}-${variant}`;
     const marker = await googleCaptureMarker({ organizationId, authorId: identity.uid, captureId, variant });
     return this.transaction(async tx => {
       const destination = await googleCaptureDestination(tx, identity, organizationId);
+      if (expectedStorageIdentity !== undefined && await storageFingerprint('googleDrive', destination.storage.providerAccountId, identity.uid) !== expectedStorageIdentity)
+        throw new Error('storage-configuration-changed');
       const existing = await tx.capture(organizationId, recordId);
       if (existing) {
         if (existing.provider !== 'google-drive' || existing.authorId !== identity.uid || existing.filename !== filename ||
@@ -785,7 +788,8 @@ export class BusinessService {
             existing.parentId !== destination.parentId || existing.memberProviderId !== destination.memberProviderId ||
             existing.memberPermissionId !== (destination.memberPermissionId ?? '') ||
             existing.ownerProviderId !== destination.storage.providerAccountId || existing.ownerPermissionId !== destination.storage.ownerPermissionId ||
-            existing.googleMarker !== marker || !['reserved', 'uploading', 'verifying', 'verified', 'uncertain'].includes(existing.state))
+            existing.googleMarker !== marker || (existing.storageIdentity ?? '') !== (expectedStorageIdentity ?? '') ||
+            !['reserved', 'uploading', 'verifying', 'verified', 'uncertain'].includes(existing.state))
           throw new Error('capture-conflict');
         return { captureId, variant, state: existing.state };
       }
@@ -793,7 +797,7 @@ export class BusinessService {
         provider: 'google-drive', folderId: destination.folderId, parentId: destination.parentId,
         memberProviderId: destination.memberProviderId, memberPermissionId: destination.memberPermissionId ?? '',
         ownerProviderId: destination.storage.providerAccountId, ownerPermissionId: destination.storage.ownerPermissionId,
-        googleMarker: marker, state: 'reserved', createdAt: this.clock() });
+        googleMarker: marker, ...(expectedStorageIdentity ? { storageIdentity: expectedStorageIdentity } : {}), state: 'reserved', createdAt: this.clock() });
       return { captureId, variant, state: 'reserved' };
     });
   }
@@ -808,7 +812,8 @@ export class BusinessService {
         capture.folderId !== destination.folderId || capture.parentId !== destination.parentId ||
         capture.memberProviderId !== destination.memberProviderId || capture.memberPermissionId !== (destination.memberPermissionId ?? '') ||
         capture.ownerProviderId !== destination.storage.providerAccountId || capture.ownerPermissionId !== destination.storage.ownerPermissionId ||
-        capture.googleMarker !== marker || !validBusinessPhotoName(capture.filename, captureId, organizationId, 'google-drive')) throw new Error('forbidden');
+        capture.googleMarker !== marker || !validBusinessPhotoName(capture.filename, captureId, organizationId, 'google-drive') ||
+        (capture.storageIdentity !== undefined && capture.storageIdentity !== await storageFingerprint('googleDrive', destination.storage.providerAccountId, identity.uid))) throw new Error('forbidden');
     return { ...destination, capture };
   }
 
@@ -964,11 +969,12 @@ export class BusinessService {
     });
   }
 
-  async reserveCapture(token, organizationId, captureId, filename, byteCount, sha256) {
+  async reserveCapture(token, organizationId, captureId, filename, byteCount, sha256, expectedStorageIdentity) {
     const identity = await this.verifyToken(token);
     if (!identity?.uid || identity.emailVerified !== true || !validBusinessPhotoName(filename, captureId, organizationId) ||
         !Number.isSafeInteger(byteCount) || byteCount < 1 || byteCount > 200 * 1024 * 1024 ||
-        typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) throw new Error('invalid-request');
+        typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256) ||
+        (expectedStorageIdentity !== undefined && (typeof expectedStorageIdentity !== 'string' || !/^[0-9a-f]{64}$/.test(expectedStorageIdentity)))) throw new Error('invalid-request');
     const variant = /-stamped\.jpg$/i.test(filename) ? 'stamped' : 'original';
     const recordId = `${captureId.toLowerCase()}-${variant}`;
     return this.transaction(async tx => {
@@ -980,16 +986,20 @@ export class BusinessService {
           typeof member.oneDriveMemberIdentityId !== 'string' || !member.oneDriveMemberIdentityId) throw new Error('forbidden');
       const ownerStorage = await tx.oneDriveCredential(organizationId);
       if (!ownerStorage?.driveId || !ownerStorage?.providerAccountId) throw new Error('storage-unavailable');
+      if (expectedStorageIdentity !== undefined && await storageFingerprint('oneDrive', ownerStorage.driveId, identity.uid) !== expectedStorageIdentity)
+        throw new Error('storage-configuration-changed');
       const existing = await tx.capture(organizationId, recordId);
       if (existing) {
         if (existing.authorId !== identity.uid || existing.filename !== filename || existing.byteCount !== byteCount ||
             existing.sha256 !== sha256 || existing.folderId !== member.oneDriveFolderId || existing.driveId !== ownerStorage.driveId ||
+            (existing.storageIdentity ?? '') !== (expectedStorageIdentity ?? '') ||
             !['reserved', 'uploading', 'verifying', 'verified', 'uncertain'].includes(existing.state)) throw new Error('capture-conflict');
         return { captureId, variant, state: existing.state };
       }
       await tx.createCapture({ organizationId, captureId, recordId, variant, authorId: identity.uid, filename, byteCount, sha256,
         folderId: member.oneDriveFolderId, parentId: member.oneDriveParentId, memberProviderId: member.oneDriveMemberIdentityId,
-        driveId: ownerStorage.driveId, ownerProviderId: ownerStorage.providerAccountId, state: 'reserved', createdAt: this.clock() });
+        driveId: ownerStorage.driveId, ownerProviderId: ownerStorage.providerAccountId,
+        ...(expectedStorageIdentity ? { storageIdentity: expectedStorageIdentity } : {}), state: 'reserved', createdAt: this.clock() });
       return { captureId, variant, state: 'reserved' };
     });
   }
@@ -1003,7 +1013,8 @@ export class BusinessService {
         !capture || capture.organizationId !== organizationId || capture.recordId !== recordId || capture.authorId !== identity.uid ||
         capture.folderId !== member.oneDriveFolderId || capture.parentId !== member.oneDriveParentId ||
         capture.memberProviderId !== member.oneDriveMemberIdentityId || capture.driveId !== storage?.driveId ||
-        capture.ownerProviderId !== storage?.providerAccountId) throw new Error('forbidden');
+        capture.ownerProviderId !== storage?.providerAccountId ||
+        (capture.storageIdentity !== undefined && capture.storageIdentity !== await storageFingerprint('oneDrive', storage.driveId, identity.uid))) throw new Error('forbidden');
     return { org, member, capture, storage };
   }
 

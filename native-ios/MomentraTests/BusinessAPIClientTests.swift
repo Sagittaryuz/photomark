@@ -8,12 +8,16 @@ final class BusinessAPIClientTests: XCTestCase {
             let path = try XCTUnwrap(request.url?.path)
             XCTAssertTrue(path.contains("/google-captures/"))
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer token")
+            if path.hasSuffix("/reserve") {
+                let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+                XCTAssertEqual(payload["storageIdentity"] as? String, String(repeating: "b", count: 64))
+            }
             let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil))
             let body = path.hasSuffix("/reserve") ? "{\"captureId\":\"\(id.uuidString)\",\"variant\":\"stamped\",\"state\":\"reserved\"}" : #"{"state":"uploading","nextOffset":0}"#
             return (Data(body.utf8), response)
         }
         let fingerprint = CloudFileFingerprint(byteCount: 1, sha256: String(repeating: "a", count: 64))
-        _ = try await client.reserveCapture(organizationID: "org", captureID: id, filename: "photo.jpg", fingerprint: fingerprint, token: "token", provider: .googleDrive)
+        _ = try await client.reserveCapture(organizationID: "org", captureID: id, filename: "photo.jpg", fingerprint: fingerprint, token: "token", provider: .googleDrive, storageIdentity: String(repeating: "b", count: 64))
         _ = try await client.startCaptureUpload(organizationID: "org", captureID: id, variant: "stamped", token: "token", provider: .googleDrive)
         _ = try await client.sendCaptureChunk(organizationID: "org", captureID: id, variant: "stamped", offset: 0, bytes: Data([1]), token: "token", provider: .googleDrive)
         _ = try await client.verifyCapture(organizationID: "org", captureID: id, variant: "stamped", token: "token", provider: .googleDrive)

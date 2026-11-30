@@ -87,7 +87,8 @@ actor BusinessArchiveDelivery {
         let org = item.organizationID.uuidString.lowercased()
         try await requireUser(item.userID)
         let reservation = try await api.reserveCapture(organizationID: org, captureID: item.id, filename: filename,
-                                                       fingerprint: fingerprint, token: token, provider: item.effectiveProvider)
+                                                       fingerprint: fingerprint, token: token, provider: item.effectiveProvider,
+                                                       storageIdentity: item.storageIdentity)
         guard reservation.captureId.lowercased() == item.id.uuidString.lowercased(), reservation.variant == variant else { throw BusinessAPIClient.Failure.invalidResponse }
         if reservation.state == "verified" { return }
         var status: BusinessAPIClient.UploadStart

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BusinessService } from './business-service.mjs';
+import { storageFingerprint } from './business-storage-identity.mjs';
 
 const orgId = '11111111-1111-4111-8111-111111111111';
 const captureId = '22222222-2222-4222-8222-222222222222';
@@ -30,8 +31,19 @@ function fixture() {
       { state: 'verified', nextOffset: size, remoteItemId: result.itemId, verifiedAt, leaseId: '', leaseExpiresAt: 0 } :
       { state: 'uploading', nextOffset: result.nextOffset, leaseId: '', leaseExpiresAt: 0 }) };
   const service = new BusinessService({ verifyToken: async identity => identity, transaction: action => action(tx), newId: () => 'lease', clock: () => 100 });
-  return { service, captures, members, memberStorage };
+  return { service, captures, members, memberStorage, storage: () => storage, setStorage: value => { storage = value; }, hierarchy };
 }
+
+test('Google upload cannot move to a different owner account after capture', async () => {
+  const { service, captures, setStorage, hierarchy } = fixture();
+  const identity = { uid: 'ana', emailVerified: true };
+  const expected = await storageFingerprint('googleDrive', 'owner-id', 'ana');
+  await service.reserveGoogleCapture(identity, orgId, captureId, name, 123, sha, expected);
+  assert.equal(captures.get(`${captureId}-stamped`).storageIdentity, expected);
+  setStorage({ version: 1, iv: 'iv', ciphertext: 'sealed', providerAccountId: 'other-owner', ownerPermissionId: 'owner-permission' });
+  hierarchy.providerAccountId = 'other-owner';
+  await assert.rejects(service.reserveGoogleCapture(identity, orgId, captureId, name, 123, sha, expected), /forbidden|storage-configuration-changed/);
+});
 
 test('reserves Google originals and stamped photos separately and idempotently', async () => {
   const { service, captures } = fixture();

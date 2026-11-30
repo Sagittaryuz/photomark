@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BusinessService } from './business-service.mjs';
+import { storageFingerprint } from './business-storage-identity.mjs';
 
 const orgId = '11111111-1111-4111-8111-111111111111';
 const captureId = '22222222-2222-4222-8222-222222222222';
@@ -29,8 +30,20 @@ function fixture() {
       { state: result.state === 'restart' ? 'reserved' : 'uploading', nextOffset: result.state === 'restart' ? 0 : result.nextOffset, leaseId: '', leaseExpiresAt: 0 }); } };
   const service = new BusinessService({ verifyToken: async identity => identity, transaction: action => action(tx),
     newId: () => 'unused', clock: () => 100 });
-  return { service, captures, members };
+  return { service, captures, members, setStorage: value => { ownerStorage = value; } };
 }
+
+test('OneDrive upload cannot change the account bound at capture time', async () => {
+  const { service, captures, setStorage } = fixture();
+  const user = { uid: 'member', emailVerified: true };
+  const expected = await storageFingerprint('oneDrive', 'drive', 'member');
+  await service.reserveCapture(user, orgId, captureId, name, 123, sha, expected);
+  assert.equal(captures.get(`${captureId}-stamped`).storageIdentity, expected);
+  setStorage({ driveId: 'different-drive', providerAccountId: 'other-owner', version: 1, iv: 'iv', ciphertext: 'cipher' });
+  await assert.rejects(service.reserveCapture(user, orgId, captureId, name, 123, sha, expected), /storage-configuration-changed/);
+  service.prepareUpload = async () => { throw new Error('must-not-contact-provider'); };
+  await assert.rejects(service.startCaptureUpload(user, orgId, captureId, 'stamped'), /forbidden/);
+});
 
 test('reconciles a lost final response only after the provider verifies the file and membership', async () => {
   const { service, captures, members } = fixture();

@@ -133,9 +133,10 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, s
           return reply(200, await (googleStart ? service.startGoogleCaptureUpload(null, startUpload[1], startUpload[2], startUpload[3]) : service.startCaptureUpload(null, startUpload[1], startUpload[2], startUpload[3])));
         }
         if (reserveCapture) {
-          if (Object.keys(payload).length !== 4 || typeof payload.captureId !== 'string' || typeof payload.filename !== 'string' ||
-              typeof payload.byteCount !== 'number' || typeof payload.sha256 !== 'string') return reply(400, { error: 'invalid-body' });
-          return reply(200, await (googleReserve ? service.reserveGoogleCapture(null, reserveCapture[1], payload.captureId, payload.filename, payload.byteCount, payload.sha256) : service.reserveCapture(null, reserveCapture[1], payload.captureId, payload.filename, payload.byteCount, payload.sha256)));
+          if (Object.keys(payload).some(key => !['captureId', 'filename', 'byteCount', 'sha256', 'storageIdentity'].includes(key)) ||
+              typeof payload.captureId !== 'string' || typeof payload.filename !== 'string' || typeof payload.byteCount !== 'number' ||
+              typeof payload.sha256 !== 'string' || (payload.storageIdentity !== undefined && typeof payload.storageIdentity !== 'string')) return reply(400, { error: 'invalid-body' });
+          return reply(200, await (googleReserve ? service.reserveGoogleCapture(null, reserveCapture[1], payload.captureId, payload.filename, payload.byteCount, payload.sha256, payload.storageIdentity) : service.reserveCapture(null, reserveCapture[1], payload.captureId, payload.filename, payload.byteCount, payload.sha256, payload.storageIdentity)));
         }
         if (removeMember) {
           if (Object.keys(payload).length) return reply(400, { error: 'invalid-body' });
