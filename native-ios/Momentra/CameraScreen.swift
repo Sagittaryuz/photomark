@@ -1718,7 +1718,8 @@ struct CameraScreen: View {
                 businessCaptureNotice = "Entre novamente na sua conta para capturar pela organização."
                 return
             }
-            target = BusinessCaptureTarget(organizationID: stampProfiles.selectedID, userID: userID, keepsOriginal: keepArchiveOriginal)
+            target = BusinessCaptureTarget(organizationID: stampProfiles.selectedID, userID: userID, keepsOriginal: keepArchiveOriginal,
+                                           storageIdentity: stampProfiles.organizationStorageIdentities[stampProfiles.selectedID])
         } else { target = nil }
         let snapshot = stampEnabled ? makeSnapshot(at: Date()) : nil
         let archivePlan: CloudDeliveryPlan?

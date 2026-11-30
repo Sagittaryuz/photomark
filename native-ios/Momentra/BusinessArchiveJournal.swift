@@ -4,6 +4,8 @@ struct BusinessCaptureTarget: Equatable, Sendable {
     let organizationID: UUID
     let userID: String
     let keepsOriginal: Bool
+    var provider: CloudDeliveryPlan.Provider = .oneDrive
+    var storageIdentity: String? = nil
 }
 
 /// Separate durable copies prevent personal-gallery cleanup from deleting unsent team photos.
@@ -17,6 +19,9 @@ struct BusinessArchiveJournal {
         let originalName: String
         let stampedName: String
         let keepsOriginal: Bool
+        var provider: CloudDeliveryPlan.Provider? = nil
+        var storageIdentity: String? = nil
+        var effectiveProvider: CloudDeliveryPlan.Provider { provider ?? .oneDrive }
         let original: CloudFileFingerprint?
         var stamped: CloudFileFingerprint?
         var originalVerified = false
@@ -49,13 +54,14 @@ struct BusinessArchiveJournal {
             let existing = try read(id)
             guard existing.organizationID == target.organizationID, existing.userID == target.userID,
                   existing.createdAt == date, existing.originalExtension == originalExtension,
-                  existing.keepsOriginal == target.keepsOriginal else { throw CocoaError(.fileWriteFileExists) }
+                  existing.keepsOriginal == target.keepsOriginal, existing.effectiveProvider == target.provider,
+                  existing.storageIdentity == target.storageIdentity else { throw CocoaError(.fileWriteFileExists) }
             return
         }
         guard let originalName = CloudArchiveFilename.renamed(CloudArchiveFilename.make(captureID: id, capturedAt: date,
-                    profile: profile, originalExtension: originalExtension), provider: .oneDrive, timeZone: .current),
+                    profile: profile, originalExtension: originalExtension), provider: target.provider, timeZone: .current),
               let stampedName = CloudArchiveFilename.renamed(CloudArchiveFilename.make(captureID: id, capturedAt: date,
-                    profile: profile, originalExtension: nil), provider: .oneDrive, timeZone: .current) else { throw CocoaError(.fileWriteInvalidFileName) }
+                    profile: profile, originalExtension: nil), provider: target.provider, timeZone: .current) else { throw CocoaError(.fileWriteInvalidFileName) }
         var fingerprint: CloudFileFingerprint?
         if target.keepsOriginal {
             let sourceHash = try CloudFileFingerprint.read(source)
@@ -67,7 +73,7 @@ struct BusinessArchiveJournal {
         }
         let capture = Capture(id: id, organizationID: target.organizationID, userID: target.userID, createdAt: date,
             originalExtension: originalExtension, originalName: originalName, stampedName: stampedName,
-            keepsOriginal: target.keepsOriginal, original: fingerprint)
+            keepsOriginal: target.keepsOriginal, provider: target.provider, storageIdentity: target.storageIdentity, original: fingerprint)
         try write(capture)
     }
 
@@ -100,9 +106,11 @@ struct BusinessArchiveJournal {
     /// A duplicate personal upload may be skipped only after the matching team
     /// copy has a verified receipt for the exact files and organization.
     func confirmsDelivery(id: UUID, organizationID: UUID, userID: String,
-                          stamped: CloudFileFingerprint, original: CloudFileFingerprint?, keepsOriginal: Bool) -> Bool {
+                          stamped: CloudFileFingerprint, original: CloudFileFingerprint?, keepsOriginal: Bool,
+                          provider: CloudDeliveryPlan.Provider = .oneDrive, storageIdentity: String? = nil) -> Bool {
         guard let item = try? read(id), item.organizationID == organizationID, item.userID == userID,
-              item.finished, item.stamped == stamped, item.keepsOriginal == keepsOriginal else { return false }
+              item.finished, item.stamped == stamped, item.keepsOriginal == keepsOriginal, item.effectiveProvider == provider else { return false }
+        if let storageIdentity, CloudStorageIdentity.compare(item.storageIdentity, storageIdentity) != .same { return false }
         return keepsOriginal ? item.original == original && original != nil : item.original == nil
     }
 

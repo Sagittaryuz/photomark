@@ -133,7 +133,8 @@ actor CloudArchiveDelivery {
                         guard BusinessArchiveJournal(root: journal.root).confirmsDelivery(id: item.id,
                             organizationID: context.organizationID, userID: context.userID,
                             stamped: stamped, original: item.plan.keepsOriginal ? original : nil,
-                            keepsOriginal: item.plan.keepsOriginal) else { throw CocoaError(.fileReadUnknown) }
+                            keepsOriginal: item.plan.keepsOriginal, provider: destination.provider,
+                            storageIdentity: organizationStorageIdentity) else { throw CocoaError(.fileReadUnknown) }
                         item.plan.markDuplicate(destination: destination)
                         try journal.write(item)
                         completedBytes += bytesPerDestination

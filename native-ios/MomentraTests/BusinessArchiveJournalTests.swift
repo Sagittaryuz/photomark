@@ -2,6 +2,39 @@ import XCTest
 @testable import Momentra
 
 final class BusinessArchiveJournalTests: XCTestCase {
+    func testGoogleDestinationIsDurableAndLegacyQueuesRemainOneDrive() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("source.jpg"), stamped = root.appendingPathComponent("stamped.jpg")
+        try Data([1, 2, 3]).write(to: source)
+        try Data([4, 5, 6]).write(to: stamped)
+        let id = UUID(), organization = UUID()
+        let journal = BusinessArchiveJournal(root: root)
+        let identity = String(repeating: "a", count: 64)
+        let target = BusinessCaptureTarget(organizationID: organization, userID: "member", keepsOriginal: false, provider: .googleDrive, storageIdentity: identity)
+        try journal.enqueue(id: id, date: Date(), originalExtension: "jpg", source: source, target: target,
+                            profile: .init(id: organization, name: "Equipe"))
+        try journal.markReady(id: id, stampedSource: stamped)
+        try journal.markVerified(id, variant: "stamped")
+        let saved = try BusinessArchiveJournal(root: root).read(id)
+        XCTAssertEqual(saved.effectiveProvider, .googleDrive)
+        XCTAssertTrue(saved.stampedName.contains("Google Drive"))
+        let fingerprint = try CloudFileFingerprint.read(stamped)
+        XCTAssertTrue(journal.confirmsDelivery(id: id, organizationID: organization, userID: "member", stamped: fingerprint,
+                                              original: nil, keepsOriginal: false, provider: .googleDrive))
+        XCTAssertFalse(journal.confirmsDelivery(id: id, organizationID: organization, userID: "member", stamped: fingerprint,
+                                               original: nil, keepsOriginal: false, provider: .oneDrive))
+        XCTAssertTrue(journal.confirmsDelivery(id: id, organizationID: organization, userID: "member", stamped: fingerprint,
+                                              original: nil, keepsOriginal: false, provider: .googleDrive, storageIdentity: identity))
+        XCTAssertFalse(journal.confirmsDelivery(id: id, organizationID: organization, userID: "member", stamped: fingerprint,
+                                               original: nil, keepsOriginal: false, provider: .googleDrive, storageIdentity: String(repeating: "b", count: 64)))
+        let metadata = root.appendingPathComponent("BusinessArchivePending").appendingPathComponent(id.uuidString + ".json")
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: metadata)) as? [String: Any])
+        object.removeValue(forKey: "provider")
+        try JSONSerialization.data(withJSONObject: object).write(to: metadata)
+        XCTAssertEqual(try journal.read(id).effectiveProvider, .oneDrive)
+    }
     func testProcessedOnlyTeamCaptureCanConfirmDuplicateWithoutOriginal() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

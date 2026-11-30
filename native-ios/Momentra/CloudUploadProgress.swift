@@ -74,8 +74,9 @@ final class CloudUploadProgress: ObservableObject {
             let key = "business/" + capture.organizationID.uuidString
             next[capture.id, default: []].insert(key)
             if destinations[capture.id]?[key] == nil {
-                destinations[capture.id, default: [:]][key] = .init(id: key, origin: .oneDrive,
-                    label: "OneDrive · organização", fraction: 0)
+                let origin: GalleryOrigin = capture.effectiveProvider == .googleDrive ? .google : .oneDrive
+                destinations[capture.id, default: [:]][key] = .init(id: key, origin: origin,
+                    label: "\(origin.title) · organização", fraction: 0)
             }
         }
         for (id, keys) in businessDestinationIDs {

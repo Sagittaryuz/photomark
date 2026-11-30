@@ -87,23 +87,23 @@ actor BusinessArchiveDelivery {
         let org = item.organizationID.uuidString.lowercased()
         try await requireUser(item.userID)
         let reservation = try await api.reserveCapture(organizationID: org, captureID: item.id, filename: filename,
-                                                       fingerprint: fingerprint, token: token)
+                                                       fingerprint: fingerprint, token: token, provider: item.effectiveProvider)
         guard reservation.captureId.lowercased() == item.id.uuidString.lowercased(), reservation.variant == variant else { throw BusinessAPIClient.Failure.invalidResponse }
         if reservation.state == "verified" { return }
         var status: BusinessAPIClient.UploadStart
         switch reservation.state {
         case "reserved", "uploading":
             try await requireUser(item.userID)
-            status = try await api.startCaptureUpload(organizationID: org, captureID: item.id, variant: variant, token: token)
+            status = try await api.startCaptureUpload(organizationID: org, captureID: item.id, variant: variant, token: token, provider: item.effectiveProvider)
         case "verifying": status = .init(state: "verifying", nextOffset: fingerprint.byteCount)
         default: throw BusinessAPIClient.Failure.unavailable
         }
         if status.state == "uncertain" {
             try await requireUser(item.userID)
-            status = try await api.reconcileCapture(organizationID: org, captureID: item.id, variant: variant, token: token)
+            status = try await api.reconcileCapture(organizationID: org, captureID: item.id, variant: variant, token: token, provider: item.effectiveProvider)
             if status.state == "reserved" {
                 try await requireUser(item.userID)
-                status = try await api.startCaptureUpload(organizationID: org, captureID: item.id, variant: variant, token: token)
+                status = try await api.startCaptureUpload(organizationID: org, captureID: item.id, variant: variant, token: token, provider: item.effectiveProvider)
             }
         }
         let fileHandle = try FileHandle(forReadingFrom: file)
@@ -122,7 +122,7 @@ actor BusinessArchiveDelivery {
             }
             try await requireUser(item.userID)
             status = try await api.sendCaptureChunk(organizationID: org, captureID: item.id, variant: variant,
-                                                     offset: offset, bytes: data, token: token)
+                                                     offset: offset, bytes: data, token: token, provider: item.effectiveProvider)
             guard status.nextOffset > offset, status.nextOffset <= fingerprint.byteCount else { throw BusinessAPIClient.Failure.invalidResponse }
             let fraction = Double(base + status.nextOffset) / Double(total)
             await MainActor.run {
@@ -132,7 +132,7 @@ actor BusinessArchiveDelivery {
         }
         if status.state == "verifying" {
             try await requireUser(item.userID)
-            status = try await api.verifyCapture(organizationID: org, captureID: item.id, variant: variant, token: token)
+            status = try await api.verifyCapture(organizationID: org, captureID: item.id, variant: variant, token: token, provider: item.effectiveProvider)
         }
         guard status.state == "verified", try CloudFileFingerprint.read(file) == fingerprint else { throw BusinessAPIClient.Failure.unavailable }
     }
