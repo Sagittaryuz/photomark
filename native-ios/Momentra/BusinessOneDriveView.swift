@@ -4,19 +4,17 @@ import UIKit
 struct BusinessStorageSelectionView: View {
     let api: BusinessAPIClient
     let organizationID: String
+    var didChange: () -> Void = {}
 
     var body: some View {
         StorageProviderPicker {
             NavigationLink {
-                BusinessOneDriveView(api: api, organizationID: organizationID)
+                BusinessOneDriveView(api: api, organizationID: organizationID, didChange: didChange)
             } label: {
                 StorageProviderLabel(name: "OneDrive", asset: "OneDriveMark")
             }
             NavigationLink {
-                ContentUnavailableView("Google Drive", systemImage: "externaldrive.badge.icloud", description:
-                    Text("O armazenamento compartilhado pelo Google Drive está em desenvolvimento."))
-                    .navigationTitle("Google Drive")
-                    .navigationBarTitleDisplayMode(.inline)
+                BusinessGoogleDriveView(api: api, organizationID: organizationID, didChange: didChange)
             } label: {
                 StorageProviderLabel(name: "Google Drive", asset: "GoogleDriveMark")
             }
@@ -27,6 +25,7 @@ struct BusinessStorageSelectionView: View {
 struct BusinessOneDriveView: View {
     let api: BusinessAPIClient
     let organizationID: String
+    var didChange: () -> Void = {}
     @State private var oauth = CloudArchiveOAuth()
     @State private var busy = false
     @State private var connected = false
@@ -105,6 +104,10 @@ struct BusinessOneDriveView: View {
             if connected {
                 let folder = try await api.provisionOwnerFolder(organizationID: organizationID, token: token)
                 folderReady = folder.ready
+                if folderReady {
+                    _ = try await api.selectOrganizationStorage(organizationID: organizationID, provider: .oneDrive, token: token)
+                    didChange()
+                }
                 if !folderReady { message = "Conta conectada. Não foi possível confirmar a pasta." }
             } else { message = "Não foi possível confirmar a conexão." }
         } catch BusinessAPIClient.Failure.storageAccountChangeRequiresMigration {
@@ -139,6 +142,7 @@ struct BusinessOneDriveView: View {
         do {
             let token = try await BusinessIdentity.shared.verifiedToken()
             folderReady = try await api.provisionOwnerFolder(organizationID: organizationID, token: token).ready
+            if folderReady { _ = try await api.selectOrganizationStorage(organizationID: organizationID, provider: .oneDrive, token: token); didChange() }
             if !folderReady { message = "Não foi possível confirmar a pasta." }
         } catch {
             message = "Não foi possível preparar a pasta. Conecte o OneDrive e confira suas permissões."

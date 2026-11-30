@@ -4,6 +4,7 @@ import UIKit
 struct BusinessMemberOneDriveView: View {
     let api: BusinessAPIClient
     let organizationID: String
+    var didChange: () -> Void = {}
     @State private var oauth = CloudArchiveOAuth()
     @State private var busy = false
     @State private var message: String?
@@ -62,6 +63,7 @@ struct BusinessMemberOneDriveView: View {
             if result.linked {
                 let folder = try await api.provisionMemberOneDrive(organizationID: organizationID,
                     accessToken: account.credential.accessToken, token: token)
+                if folder.ready { didChange() }
                 message = folder.ready ? "Conta conectada e pasta da organização preparada." : "Conta confirmada. A pasta ainda não está pronta."
             } else {
                 message = "Não foi possível confirmar a conta."

@@ -63,7 +63,7 @@ struct BusinessOrganizationsView: View {
             List {
                 if org.role == "owner" {
                     NavigationLink("Armazenamento em nuvem") {
-                        BusinessStorageSelectionView(api: client, organizationID: org.id)
+                        BusinessStorageSelectionView(api: client, organizationID: org.id, didChange: { Task { await load() } })
                     }
                 }
                 NavigationLink("Fotos da organização") {
@@ -88,8 +88,12 @@ struct BusinessOrganizationsView: View {
                     }
                 }
                 if org.role == "member" {
-                    NavigationLink("Conectar conta Microsoft") {
-                        BusinessMemberOneDriveView(api: client, organizationID: org.id)
+                    NavigationLink(org.storageProvider == .googleDrive ? "Conectar conta Google" : "Conectar conta Microsoft") {
+                        if org.storageProvider == .googleDrive {
+                            BusinessMemberGoogleDriveView(api: client, organizationID: org.id, didChange: { Task { await load() } })
+                        } else {
+                            BusinessMemberOneDriveView(api: client, organizationID: org.id, didChange: { Task { await load() } })
+                        }
                     }
                 }
                 Text(org.captureReady == true ? "O carimbo da equipe pode ser selecionado na câmera." :
