@@ -2,6 +2,18 @@ import XCTest
 @testable import Momentra
 
 final class BusinessAPIClientTests: XCTestCase {
+    func testGoogleBusinessMemberBindingSendsOnlyProviderToken() async throws {
+        let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
+            XCTAssertEqual(request.url?.path, "/v1/organizations/org/storage/google-drive/bind-member")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer app-token")
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
+            XCTAssertEqual(payload, ["accessToken": "provider-token"])
+            let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil))
+            return (Data(#"{"linked":true}"#.utf8), response)
+        }
+        let receipt = try await client.bindMemberGoogleDrive(organizationID: "org", accessToken: "provider-token", token: "app-token")
+        XCTAssertTrue(receipt.linked)
+    }
     func testGoogleBusinessCredentialUsesAuthenticatedConnectionRoute() async throws {
         let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
             XCTAssertEqual(request.url?.path, "/v1/organizations/org/storage/google-drive/connect")

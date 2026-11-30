@@ -104,6 +104,14 @@ struct BusinessAPIClient {
                               values: ["accessToken": accessToken], token: token, maxBodySize: 20000)
     }
 
+    /// Bind the member's separately authorized Google identity; this does not
+    /// provision a folder or grant access by itself.
+    func bindMemberGoogleDrive(organizationID: String, accessToken: String, token: String) async throws -> MemberProviderBinding {
+        guard !accessToken.isEmpty, accessToken.utf8.count <= 16384 else { throw Failure.invalidRequest }
+        return try await post(path: ["v1", "organizations", try Self.id(organizationID), "storage", "google-drive", "bind-member"],
+                              values: ["accessToken": accessToken], token: token, maxBodySize: 20000)
+    }
+
     func provisionMemberOneDrive(organizationID: String, accessToken: String, token: String) async throws -> FolderProvisioning {
         guard !accessToken.isEmpty, accessToken.utf8.count <= 16384 else { throw Failure.invalidRequest }
         return try await post(path: ["v1", "organizations", try Self.id(organizationID), "storage", "onedrive", "provision-member"],
