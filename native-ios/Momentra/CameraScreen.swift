@@ -1028,6 +1028,7 @@ struct CameraScreen: View {
         .onChange(of: gpsEnabled) { _, enabled in location.setEnabled(enabled || profileLocations.hasEnabledAreas); resolveLocationProfile(); refreshAddress() }
         .onChange(of: profileLocations.areas) { _, _ in
             if scenePhase == .active { profileLocations.beginSession(); profileLocationReady = false; location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas); resolveLocationProfile() }
+            publishCaptureContext()
         }
         .onChange(of: stampProfiles.organizationProfiles) { _, _ in
             if scenePhase == .active { location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas); resolveLocationProfile() }
@@ -1947,7 +1948,8 @@ struct CameraScreen: View {
             cloudOwnerHash: nil,
             layoutData: (try? JSONEncoder().encode(stampProfiles.selected.layout.lockedCaptureLayout())).flatMap { $0.count <= 2000 ? $0 : nil },
             hasLogo: !stampProfiles.selected.effectiveLogoName.isEmpty || stampProfiles.selected.additionalLogoNames.contains(where: { !$0.isEmpty }),
-            archivePlan: plan, hapticFocusIntensity: FotomarcoHaptics.intensity(.focus))
+            archivePlan: plan, hapticFocusIntensity: FotomarcoHaptics.intensity(.focus),
+            requiresUnlockedProfileResolution: profileLocations.hasEnabledAreas || stampProfiles.isOrganizationSelected)
         let previous = captureContextTask
         let publish = Task { @MainActor in
             if let previous { _ = await previous.value }

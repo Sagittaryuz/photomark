@@ -32,6 +32,7 @@ final class LockedCaptureMetadataTests: XCTestCase {
         XCTAssertNil(legacy.cloudOwnerHash)
         XCTAssertNil(legacy.layoutData)
         XCTAssertNil(legacy.hasLogo)
+        XCTAssertNil(legacy.requiresUnlockedProfileResolution)
     }
 
     func testLayoutFitsAndRoundTripsThroughCaptureContext() throws {
@@ -43,10 +44,12 @@ final class LockedCaptureMetadataTests: XCTestCase {
         let context = MomentraCaptureContext(stampEnabled: true, gpsEnabled: false, title: "", note: "",
             compact: false, position: "bottom", horizontal: "auto", longDate: false, fontStyle: "system",
             aspect: "4:3", saveToPhotos: false, profileID: UUID(), profileName: "Padrão",
-            cloudOwnerHash: CloudCaptureQueue.ownerHash("person-a"), layoutData: layoutData)
+            cloudOwnerHash: CloudCaptureQueue.ownerHash("person-a"), layoutData: layoutData,
+            requiresUnlockedProfileResolution: true)
         let encoded = try JSONEncoder().encode(context)
         XCTAssertLessThan(encoded.count, 4096)
         let decoded = try JSONDecoder().decode(MomentraCaptureContext.self, from: encoded)
+        XCTAssertEqual(decoded.requiresUnlockedProfileResolution, true)
         let recovered = try JSONDecoder().decode(StampLayout.self, from: XCTUnwrap(decoded.layoutData))
         XCTAssertEqual(recovered.mode, .separate)
         XCTAssertEqual(recovered.informationSize, 1.5)

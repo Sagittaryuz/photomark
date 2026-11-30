@@ -20,6 +20,9 @@ struct MomentraCaptureContext: Codable, Equatable, Sendable {
     var hasLogo: Bool? = nil
     var archivePlan: CloudDeliveryPlan? = nil
     var hapticFocusIntensity: Double? = nil
+    // Older contexts decode as nil: the extension must treat an unknown state
+    // conservatively until the newly updated app has published fresh context.
+    var requiresUnlockedProfileResolution: Bool? = nil
 }
 
 /// Shared by the app, capture extension, and control widget targets.
