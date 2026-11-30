@@ -1,0 +1,32 @@
+name: Inspect Business production metadata
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check deployment and binding names without exposing values
+        env:
+          CF_TOKEN: ${{ secrets.PHOTOMARK_BUSINESS_WORKER_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          const headers = { authorization: `Bearer ${process.env.CF_TOKEN}` };
+          async function get(path) {
+            const r = await fetch(`https://api.cloudflare.com/client/v4${path}`, {headers});
+            if (!r.ok) throw Error(`Cloudflare metadata HTTP ${r.status}`);
+            const b = await r.json(); if (!b.success) throw Error('Metadata unavailable'); return b.result;
+          }
+          const accounts = await get('/accounts?per_page=50');
+          if (accounts.length !== 1) throw Error('Expected one account');
+          const root = `/accounts/${accounts[0].id}/workers/scripts/photomark-business`;
+          const scripts = await get(`/accounts/${accounts[0].id}/workers/scripts?per_page=100`);
+          const script = scripts.find(x => x.id === 'photomark-business');
+          if (!script) throw Error('Business Worker not found');
+          console.log(JSON.stringify({name: script.id, modified_on: script.modified_on, etag: script.etag}));
+          const settings = await get(`${root}/settings`);
+          console.log('Binding names:', (settings.bindings ?? []).map(x => `${x.name}:${x.type}`).sort().join(', '));
+          const deployments = await get(`${root}/deployments`);
+          console.log('Latest deployment:', JSON.stringify(deployments.deployments?.[0] ?? deployments[0] ?? null));
+          NODE
