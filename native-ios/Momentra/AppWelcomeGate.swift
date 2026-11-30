@@ -3,12 +3,11 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.83"
+    static let version = "0.1.84"
     static let items = [
-        "Perfil por localização é reavaliado ao abrir a câmera.",
-        "Híbrido, mapa e satélite também disponíveis no carimbo.",
-        "A câmera bloqueada pede desbloqueio quando precisa confirmar o perfil.",
-        "Captura sem aviso de endereço indisponível."
+        "Google Drive disponível para o armazenamento da organização.",
+        "A verificação do destino evita duplicar envios para a mesma conta.",
+        "Fotos pendentes permanecem vinculadas ao destino confirmado na captura."
     ]
 
     static func items(for version: String) -> [String] {
