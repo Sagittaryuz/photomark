@@ -36,6 +36,7 @@ jobs:
       - name: Check staging binding names without displaying values
         env:
           CF_TOKEN: ${{ secrets.PHOTOMARK_BUSINESS_WORKER_TOKEN }}
+          IOS_CLIENT_ID: ${{ vars.MOMENTRA_GOOGLE_IOS_CLIENT_ID }}
         run: |
           node --input-type=module <<'NODE'
           const headers = { authorization: `Bearer ${process.env.CF_TOKEN}` };
@@ -53,6 +54,9 @@ jobs:
           for (const name of ['BUSINESS_MICROSOFT_CLIENT_ID', 'BUSINESS_GOOGLE_CLIENT_ID', 'BUSINESS_CREDENTIAL_KEY', 'BUSINESS_SERVER_EMAIL', 'BUSINESS_SERVER_PRIVATE_KEY']) {
             console.log(`${name}: ${names.has(name) ? 'configured' : 'missing'}`);
           }
+          const google = (settings.bindings ?? []).find(binding => binding.name === 'BUSINESS_GOOGLE_CLIENT_ID');
+          const configuredValue = google?.type === 'plain_text' ? google.text : undefined;
+          console.log(`Google client matches iOS: ${!process.env.IOS_CLIENT_ID || !configuredValue ? 'not verifiable' : configuredValue === process.env.IOS_CLIENT_ID ? 'yes' : 'no'}`);
           NODE
       - name: Verify isolated Firestore service identity
         if: ${{ !inputs.metadata_only }}
