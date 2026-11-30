@@ -7,6 +7,7 @@ enum ReleaseNews {
     static let items = [
         "Perfil por localização é reavaliado ao abrir a câmera.",
         "Híbrido, mapa e satélite também disponíveis no carimbo.",
+        "A câmera bloqueada pede desbloqueio quando precisa confirmar o perfil.",
         "Captura sem aviso de endereço indisponível."
     ]
 
