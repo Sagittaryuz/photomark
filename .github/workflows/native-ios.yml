@@ -81,7 +81,7 @@ jobs:
         run: |
           python3 -m unittest discover -s native-ios/scripts -p test_configure_business_api.py
           INFO="$RUNNER_TEMP/momentra-device/Build/Products/Release-iphoneos/Momentra.app/Info.plist"
-          if [ "$SIGNING_CANDIDATE" = "true" ] && [ "$GITHUB_REF_NAME" = "feat/business-organizations-foundation" ]; then
+          if [ "$SIGNING_CANDIDATE" = "true" ]; then
             python3 native-ios/scripts/configure-business-api.py "$INFO" --required
           else
             python3 native-ios/scripts/configure-business-api.py "$INFO"
