@@ -37,6 +37,31 @@ test('Google Drive binding preserves an existing OneDrive credential', { skip: !
   assert.deepEqual(saved.google, googleDrive);
 });
 
+test('Google capture reservation and verification commit through Firestore transactions', { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
+  const origin = `http://${process.env.FIRESTORE_EMULATOR_HOST}`, projectId = 'demo-photomark-business';
+  const transaction = firestoreTransactions({ projectId, accessToken: async () => 'owner', emulatorOrigin: origin });
+  const owner = `owner-${randomUUID()}`, org = randomUUID(), capture = randomUUID();
+  const credential = { version: 1, iv: 'iv', ciphertext: 'sealed', providerAccountId: 'google-owner', ownerPermissionId: 'owner-permission' };
+  await transaction(tx => tx.initializeOrganization({ id: org, ownerId: owner, name: 'Equipe', contactEmail: 'owner@example.com' }, 'owner@example.com'));
+  await transaction(tx => tx.setGoogleDriveCredential(org, credential));
+  await transaction(tx => tx.setGoogleDriveHierarchy(org, { status: 'ready', ownerId: owner, providerAccountId: 'google-owner',
+    ownerPermissionId: 'owner-permission', parentId: 'parent', imagesId: 'images', folderId: 'owner-folder' }));
+  const identity = { uid: owner, emailVerified: true };
+  const service = new BusinessService({ transaction, verifyToken: async token => token, clock: Date.now, newId: randomUUID,
+    prepareGoogleUpload: async ({ storage }) => ({ session: { version: 1, iv: 'iv', ciphertext: 'session' }, expiresAt: Date.now() + 60000, ownerCredential: storage }),
+    processGoogleUploadChunk: async ({ bytes, storage }) => ({ state: 'uploaded-unverified', itemId: bytes.length === 123 ? 'remote-item' : '', ownerCredential: storage }),
+    verifyGoogleUpload: async ({ storage }) => ({ verified: true, ownerCredential: storage }) });
+  const name = `23-11-2026 - Google Drive - 18-35-02 - ${capture}.1795470002.${org}.VGVzdGU-stamped.jpg`;
+  const fingerprint = await storageFingerprint('googleDrive', 'google-owner', owner);
+  assert.equal((await service.reserveGoogleCapture(identity, org, capture, name, 123, 'a'.repeat(64), fingerprint)).state, 'reserved');
+  assert.equal((await service.startGoogleCaptureUpload(identity, org, capture, 'stamped')).state, 'uploading');
+  assert.equal((await service.sendGoogleCaptureChunk(identity, org, capture, 'stamped', 0, new Uint8Array(123))).state, 'verifying');
+  assert.equal((await service.verifyGoogleCapture(identity, org, capture, 'stamped')).state, 'verified');
+  const saved = await transaction(tx => tx.capture(org, `${capture}-stamped`));
+  assert.equal(saved.storageIdentity, fingerprint);
+  assert.equal(saved.remoteItemId, 'remote-item');
+});
+
 test('verified Google account cannot be bound to two members of an organization', { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
   const origin = `http://${process.env.FIRESTORE_EMULATOR_HOST}`, projectId = 'demo-photomark-business';
   const transaction = firestoreTransactions({ projectId, accessToken: async () => 'owner', emulatorOrigin: origin });
