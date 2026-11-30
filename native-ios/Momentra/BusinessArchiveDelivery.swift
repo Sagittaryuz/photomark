@@ -5,7 +5,9 @@ actor BusinessArchiveDelivery {
     static let shared = BusinessArchiveDelivery()
     struct Summary { var pending = 0; var needsAttention = false }
     private var running = false
-    private let chunkSize = 320 * 1024 * 10
+    // 1,280 KiB is divisible by both OneDrive's 320 KiB and Google Drive's
+    // 256 KiB upload alignment, including after an interrupted upload.
+    static let chunkSize = 1280 * 1024
     private let requireUser: (String) async throws -> Void
 
     init(requireUser: @escaping (String) async throws -> Void = { userID in
@@ -111,7 +113,7 @@ actor BusinessArchiveDelivery {
             let offset = status.nextOffset
             guard offset >= 0, offset < fingerprint.byteCount else { throw BusinessAPIClient.Failure.invalidResponse }
             try fileHandle.seek(toOffset: UInt64(offset))
-            let amount = Int(min(Int64(chunkSize), fingerprint.byteCount - offset))
+            let amount = Int(min(Int64(Self.chunkSize), fingerprint.byteCount - offset))
             var data = Data()
             while data.count < amount {
                 let part = try fileHandle.read(upToCount: amount - data.count) ?? Data()

@@ -2,6 +2,11 @@ import XCTest
 @testable import Momentra
 
 final class BusinessArchiveDeliveryTests: XCTestCase {
+    func testChunkSizeMeetsBothCloudProviderAlignmentRequirements() {
+        XCTAssertEqual(BusinessArchiveDelivery.chunkSize % (320 * 1024), 0)
+        XCTAssertEqual(BusinessArchiveDelivery.chunkSize % (256 * 1024), 0)
+        XCTAssertLessThanOrEqual(BusinessArchiveDelivery.chunkSize, 320 * 1024 * 10)
+    }
     func testDeliveryWaitsForVerificationAndKeepsLocalCopyOnFailure() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
