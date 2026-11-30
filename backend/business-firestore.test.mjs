@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { firestoreTransactions } from './business-firestore.mjs';
+import { BusinessService } from './business-service.mjs';
 
 const encoded = value => Object.fromEntries(Object.entries(value).map(([k, v]) => [k,
   typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : { integerValue: String(v) }]));
@@ -39,4 +40,31 @@ test('invalid paths and interrupted actions roll back without committing', async
   await assert.rejects(transact(tx => tx.organization('../escape')), /invalid-document-id/);
   assert.equal(calls.some(x => x.endsWith(':commit')), false);
   assert.equal(calls.some(x => x.endsWith(':rollback')), true);
+});
+
+test('a concurrent profile update aborts hybrid migration without overwriting it', async () => {
+  const calls = [];
+  const legacy = { organizationId: 'org', versionId: 'old', layoutJSON: JSON.stringify({
+    layout: { mapStyle: 'satellite' }, note: 'Preservada' }), publishedAt: 1 };
+  const mock = async (url, options) => {
+    const body = JSON.parse(options.body); calls.push({ url, body });
+    if (url.endsWith(':beginTransaction')) return { ok: true, json: async () => ({ transaction: 'tx' }) };
+    if (url.endsWith(':batchGet')) {
+      const name = body.documents[0];
+      const doc = name.endsWith('/organizations/org') ? { id: 'org', ownerId: 'owner' } :
+        name.endsWith('/members/owner') ? { organizationId: 'org', userId: 'owner', role: 'owner', active: true } :
+        name.endsWith('/state/profile') ? { versionId: 'old' } : name.endsWith('/profiles/old') ? legacy : null;
+      return { ok: true, json: async () => [doc ? { found: { name, fields: encoded(doc) } } : { missing: name }] };
+    }
+    if (url.endsWith(':commit')) return { ok: false, status: 409 };
+    return { ok: true, json: async () => ({}) };
+  };
+  const transaction = firestoreTransactions({ projectId: 'project-123', accessToken: async () => 'server-token', fetchImpl: mock });
+  const service = new BusinessService({ transaction, verifyToken: async token => token, newId: () => 'new', clock: () => 100 });
+  await assert.rejects(service.migrateHybridMapDefault({ uid: 'owner' }, 'org'), /firestore-http-409/);
+  const attempted = calls.find(x => x.url.endsWith(':commit')).body;
+  assert.equal(attempted.transaction, 'tx');
+  assert.equal(attempted.writes.length, 2);
+  assert.ok(calls.some(x => x.url.endsWith(':rollback')));
+  assert.equal(JSON.parse(legacy.layoutJSON).layout.mapStyle, 'satellite');
 });
