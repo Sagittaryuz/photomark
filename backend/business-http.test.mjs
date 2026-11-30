@@ -127,6 +127,34 @@ test('reconciliation requires an authenticated caller and an empty request', asy
   assert.equal(calls, 1);
 });
 
+test('Google capture routes stay authenticated and dispatch to the Google service only', async () => {
+  const calls = [];
+  const handler = createBusinessHandler({ preAuthLimit: async () => true,
+    authenticate: async token => token === 'valid.token' ? { uid: 'member' } : null, rateLimit: async () => true,
+    serviceForIdentity: identity => {
+      assert.equal(identity.uid, 'member');
+      const service = {};
+      for (const method of ['reserveGoogleCapture', 'startGoogleCaptureUpload', 'sendGoogleCaptureChunk', 'verifyGoogleCapture', 'reconcileGoogleCapture'])
+        service[method] = async (...args) => { calls.push([method, ...args]); return { state: 'ok' }; };
+      return service;
+    } });
+  const base = '/v1/organizations/org/google-captures';
+  const body = JSON.stringify({ captureId: 'capture', filename: 'photo', byteCount: 1, sha256: 'a' });
+  assert.equal((await handler(request(`${base}/reserve`, body, 'bad'))).status, 401);
+  assert.equal((await handler(request(`${base}/reserve`, body))).status, 200);
+  for (const operation of ['start', 'verify', 'reconcile']) {
+    assert.equal((await handler(request(`${base}/capture/stamped/${operation}`, '{"folderId":"foreign"}'))).status, 400);
+    assert.equal((await handler(request(`${base}/capture/stamped/${operation}`, '{}'))).status, 200);
+  }
+  const bytes = new Uint8Array([1, 2, 3]);
+  const chunk = new Request(`https://example.test${base}/capture/stamped/chunk`, { method: 'POST',
+    headers: { authorization: 'Bearer valid.token', 'content-type': 'application/octet-stream', 'content-length': '3', 'x-upload-offset': '0' }, body: bytes });
+  assert.equal((await handler(chunk)).status, 200);
+  assert.deepEqual(calls.map(call => call[0]), ['reserveGoogleCapture', 'startGoogleCaptureUpload', 'verifyGoogleCapture', 'reconcileGoogleCapture', 'sendGoogleCaptureChunk']);
+  assert.equal(calls.at(-1)[5], 0);
+  assert.deepEqual(calls.at(-1)[6], bytes);
+});
+
 test('owner folder provisioning refuses client supplied identities or folder paths', async () => {
   let calls = 0;
   const handler = createBusinessHandler({ preAuthLimit: async () => true,

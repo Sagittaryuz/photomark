@@ -2,6 +2,23 @@ import XCTest
 @testable import Momentra
 
 final class BusinessAPIClientTests: XCTestCase {
+    func testGoogleCaptureOperationsUseGoogleRoutesAndAppAuthorization() async throws {
+        let id = UUID()
+        let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
+            let path = try XCTUnwrap(request.url?.path)
+            XCTAssertTrue(path.contains("/google-captures/"))
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer token")
+            let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil))
+            let body = path.hasSuffix("/reserve") ? "{\"captureId\":\"\(id.uuidString)\",\"variant\":\"stamped\",\"state\":\"reserved\"}" : #"{"state":"uploading","nextOffset":0}"#
+            return (Data(body.utf8), response)
+        }
+        let fingerprint = CloudFileFingerprint(byteCount: 1, sha256: String(repeating: "a", count: 64))
+        _ = try await client.reserveCapture(organizationID: "org", captureID: id, filename: "photo.jpg", fingerprint: fingerprint, token: "token", provider: .googleDrive)
+        _ = try await client.startCaptureUpload(organizationID: "org", captureID: id, variant: "stamped", token: "token", provider: .googleDrive)
+        _ = try await client.sendCaptureChunk(organizationID: "org", captureID: id, variant: "stamped", offset: 0, bytes: Data([1]), token: "token", provider: .googleDrive)
+        _ = try await client.verifyCapture(organizationID: "org", captureID: id, variant: "stamped", token: "token", provider: .googleDrive)
+        _ = try await client.reconcileCapture(organizationID: "org", captureID: id, variant: "stamped", token: "token", provider: .googleDrive)
+    }
     func testGoogleMemberProvisioningUsesAuthenticatedIdentityAndProviderToken() async throws {
         let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
             XCTAssertEqual(request.url?.path, "/v1/organizations/org/storage/google-drive/provision-member")

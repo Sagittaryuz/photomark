@@ -153,34 +153,38 @@ struct BusinessAPIClient {
     }
 
     func reserveCapture(organizationID: String, captureID: UUID, filename: String,
-                        fingerprint: CloudFileFingerprint, token: String) async throws -> CaptureReservation {
+                        fingerprint: CloudFileFingerprint, token: String, provider: CloudDeliveryPlan.Provider = .oneDrive) async throws -> CaptureReservation {
         struct Payload: Encodable { let captureId: String; let filename: String; let byteCount: Int64; let sha256: String }
         let body = try JSONEncoder().encode(Payload(captureId: captureID.uuidString, filename: filename,
                                                    byteCount: fingerprint.byteCount, sha256: fingerprint.sha256))
-        return try await postBody(path: ["v1", "organizations", try Self.id(organizationID), "captures", "reserve"], body: body, token: token)
+        return try await postBody(path: ["v1", "organizations", try Self.id(organizationID), Self.capturePath(provider), "reserve"], body: body, token: token)
     }
 
-    func startCaptureUpload(organizationID: String, captureID: UUID, variant: String, token: String) async throws -> UploadStart {
+    func startCaptureUpload(organizationID: String, captureID: UUID, variant: String, token: String, provider: CloudDeliveryPlan.Provider = .oneDrive) async throws -> UploadStart {
         guard ["original", "stamped"].contains(variant) else { throw Failure.invalidRequest }
-        return try await post(path: ["v1", "organizations", try Self.id(organizationID), "captures", captureID.uuidString, variant, "start"], values: [:], token: token)
+        return try await post(path: ["v1", "organizations", try Self.id(organizationID), Self.capturePath(provider), captureID.uuidString, variant, "start"], values: [:], token: token)
     }
 
     func sendCaptureChunk(organizationID: String, captureID: UUID, variant: String, offset: Int64,
-                          bytes: Data, token: String) async throws -> UploadStart {
+                          bytes: Data, token: String, provider: CloudDeliveryPlan.Provider = .oneDrive) async throws -> UploadStart {
         guard ["original", "stamped"].contains(variant), offset >= 0, !bytes.isEmpty, bytes.count <= 320 * 1024 * 10 else { throw Failure.invalidRequest }
-        return try await postBody(path: ["v1", "organizations", try Self.id(organizationID), "captures", captureID.uuidString, variant, "chunk"],
+        return try await postBody(path: ["v1", "organizations", try Self.id(organizationID), Self.capturePath(provider), captureID.uuidString, variant, "chunk"],
                                   body: bytes, token: token, maxBodySize: 320 * 1024 * 10,
                                   contentType: "application/octet-stream", uploadOffset: offset)
     }
 
-    func verifyCapture(organizationID: String, captureID: UUID, variant: String, token: String) async throws -> UploadStart {
+    func verifyCapture(organizationID: String, captureID: UUID, variant: String, token: String, provider: CloudDeliveryPlan.Provider = .oneDrive) async throws -> UploadStart {
         guard ["original", "stamped"].contains(variant) else { throw Failure.invalidRequest }
-        return try await post(path: ["v1", "organizations", try Self.id(organizationID), "captures", captureID.uuidString, variant, "verify"], values: [:], token: token)
+        return try await post(path: ["v1", "organizations", try Self.id(organizationID), Self.capturePath(provider), captureID.uuidString, variant, "verify"], values: [:], token: token)
     }
 
-    func reconcileCapture(organizationID: String, captureID: UUID, variant: String, token: String) async throws -> UploadStart {
+    func reconcileCapture(organizationID: String, captureID: UUID, variant: String, token: String, provider: CloudDeliveryPlan.Provider = .oneDrive) async throws -> UploadStart {
         guard ["original", "stamped"].contains(variant) else { throw Failure.invalidRequest }
-        return try await post(path: ["v1", "organizations", try Self.id(organizationID), "captures", captureID.uuidString, variant, "reconcile"], values: [:], token: token)
+        return try await post(path: ["v1", "organizations", try Self.id(organizationID), Self.capturePath(provider), captureID.uuidString, variant, "reconcile"], values: [:], token: token)
+    }
+
+    private static func capturePath(_ provider: CloudDeliveryPlan.Provider) -> String {
+        provider == .googleDrive ? "google-captures" : "captures"
     }
 
     func listTeamPhotos(organizationID: String, cursor: String = "", token: String) async throws -> TeamPhotoPage {

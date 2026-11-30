@@ -20,13 +20,18 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, s
       const provisionMemberFolder = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/storage\/onedrive\/provision-member$/.exec(new URL(request.url).pathname);
       const connectGoogleMail = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/mail\/gmail\/connect$/.exec(new URL(request.url).pathname);
       const connectMicrosoftMail = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/mail\/microsoft\/connect$/.exec(new URL(request.url).pathname);
-      const reserveCapture = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/reserve$/.exec(new URL(request.url).pathname);
+      const googleReserve = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/google-captures\/reserve$/.exec(new URL(request.url).pathname);
+      const reserveCapture = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/reserve$/.exec(new URL(request.url).pathname) || googleReserve;
       const listCaptures = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/list$/.exec(new URL(request.url).pathname);
       const readCapture = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/([A-Za-z0-9_-]{1,128})\/(thumbnail|image)$/.exec(new URL(request.url).pathname);
-      const startUpload = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/([A-Za-z0-9_-]{1,128})\/(original|stamped)\/start$/.exec(new URL(request.url).pathname);
-      const uploadChunk = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/([A-Za-z0-9_-]{1,128})\/(original|stamped)\/chunk$/.exec(new URL(request.url).pathname);
-      const verifyCapture = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/([A-Za-z0-9_-]{1,128})\/(original|stamped)\/verify$/.exec(new URL(request.url).pathname);
-      const reconcileCapture = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/([A-Za-z0-9_-]{1,128})\/(original|stamped)\/reconcile$/.exec(new URL(request.url).pathname);
+      const googleStart = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/google-captures\/([A-Za-z0-9_-]{1,128})\/(original|stamped)\/start$/.exec(new URL(request.url).pathname);
+      const googleChunk = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/google-captures\/([A-Za-z0-9_-]{1,128})\/(original|stamped)\/chunk$/.exec(new URL(request.url).pathname);
+      const googleVerify = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/google-captures\/([A-Za-z0-9_-]{1,128})\/(original|stamped)\/verify$/.exec(new URL(request.url).pathname);
+      const googleReconcile = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/google-captures\/([A-Za-z0-9_-]{1,128})\/(original|stamped)\/reconcile$/.exec(new URL(request.url).pathname);
+      const startUpload = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/([A-Za-z0-9_-]{1,128})\/(original|stamped)\/start$/.exec(new URL(request.url).pathname) || googleStart;
+      const uploadChunk = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/([A-Za-z0-9_-]{1,128})\/(original|stamped)\/chunk$/.exec(new URL(request.url).pathname) || googleChunk;
+      const verifyCapture = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/([A-Za-z0-9_-]{1,128})\/(original|stamped)\/verify$/.exec(new URL(request.url).pathname) || googleVerify;
+      const reconcileCapture = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/([A-Za-z0-9_-]{1,128})\/(original|stamped)\/reconcile$/.exec(new URL(request.url).pathname) || googleReconcile;
       const asset = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/assets\/(upload|[A-Za-z0-9_-]{1,128}\/read)$/.exec(new URL(request.url).pathname);
       const createOrganization = new URL(request.url).pathname === '/v1/organizations';
       const mine = new URL(request.url).pathname === '/v1/organizations/mine';
@@ -111,25 +116,25 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, s
         }
         if (reconcileCapture) {
           if (Object.keys(payload).length) return reply(400, { error: 'invalid-body' });
-          return reply(200, await service.reconcileCapture(null, reconcileCapture[1], reconcileCapture[2], reconcileCapture[3]));
+          return reply(200, await (googleReconcile ? service.reconcileGoogleCapture(null, reconcileCapture[1], reconcileCapture[2], reconcileCapture[3]) : service.reconcileCapture(null, reconcileCapture[1], reconcileCapture[2], reconcileCapture[3])));
         }
         if (verifyCapture) {
           if (Object.keys(payload).length) return reply(400, { error: 'invalid-body' });
-          return reply(200, await service.verifyCapture(null, verifyCapture[1], verifyCapture[2], verifyCapture[3]));
+          return reply(200, await (googleVerify ? service.verifyGoogleCapture(null, verifyCapture[1], verifyCapture[2], verifyCapture[3]) : service.verifyCapture(null, verifyCapture[1], verifyCapture[2], verifyCapture[3])));
         }
         if (uploadChunk) {
           const position = request.headers.get('x-upload-offset');
           if (!position || !/^\d{1,12}$/.test(position) || !Number.isSafeInteger(Number(position))) return reply(400, { error: 'invalid-offset' });
-          return reply(200, await service.sendCaptureChunk(null, uploadChunk[1], uploadChunk[2], uploadChunk[3], Number(position), bytes));
+          return reply(200, await (googleChunk ? service.sendGoogleCaptureChunk(null, uploadChunk[1], uploadChunk[2], uploadChunk[3], Number(position), bytes) : service.sendCaptureChunk(null, uploadChunk[1], uploadChunk[2], uploadChunk[3], Number(position), bytes)));
         }
         if (startUpload) {
           if (Object.keys(payload).length) return reply(400, { error: 'invalid-body' });
-          return reply(200, await service.startCaptureUpload(null, startUpload[1], startUpload[2], startUpload[3]));
+          return reply(200, await (googleStart ? service.startGoogleCaptureUpload(null, startUpload[1], startUpload[2], startUpload[3]) : service.startCaptureUpload(null, startUpload[1], startUpload[2], startUpload[3])));
         }
         if (reserveCapture) {
           if (Object.keys(payload).length !== 4 || typeof payload.captureId !== 'string' || typeof payload.filename !== 'string' ||
               typeof payload.byteCount !== 'number' || typeof payload.sha256 !== 'string') return reply(400, { error: 'invalid-body' });
-          return reply(200, await service.reserveCapture(null, reserveCapture[1], payload.captureId, payload.filename, payload.byteCount, payload.sha256));
+          return reply(200, await (googleReserve ? service.reserveGoogleCapture(null, reserveCapture[1], payload.captureId, payload.filename, payload.byteCount, payload.sha256) : service.reserveCapture(null, reserveCapture[1], payload.captureId, payload.filename, payload.byteCount, payload.sha256)));
         }
         if (removeMember) {
           if (Object.keys(payload).length) return reply(400, { error: 'invalid-body' });
