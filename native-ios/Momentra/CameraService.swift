@@ -473,8 +473,6 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                             }
                             if snapshot.mapEnabled && snapshot.location != nil && map == nil {
                                 self.report("O vídeo foi salvo sem mapa porque ele estava indisponível. O original foi preservado.")
-                            } else if snapshot.addressEnabled && snapshot.location != nil && address == nil {
-                                self.report("O vídeo foi salvo sem endereço porque ele estava indisponível. O original foi preservado.")
                             }
                         } catch {
                             self.report("Não foi possível aplicar o carimbo ao vídeo. O original permanece em Capturas.")
