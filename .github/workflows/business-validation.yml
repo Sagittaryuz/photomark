@@ -1,0 +1,29 @@
+name: Validate Business transactions
+on:
+  push:
+    branches: [fix/business-dual-delivery-integration, feat/business-organizations-foundation]
+    paths: ['backend/**', '.github/workflows/business-validation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  firestore-emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --ignore-scripts
+      - name: Test backend contracts
+        run: find backend -maxdepth 1 -name 'business-*.test.mjs' ! -name '*emulator*' -print0 | xargs -0 node --test
+      - name: Test isolated Firestore transactions
+        run: npx --yes firebase-tools@15.37.0 emulators:exec --project demo-photomark-business --only firestore --config backend/firebase.json 'node --test backend/business-firestore.emulator.test.mjs'
