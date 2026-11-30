@@ -25,6 +25,13 @@ struct MomentraCaptureContext: Codable, Equatable, Sendable {
     var requiresUnlockedProfileResolution: Bool? = nil
 }
 
+enum LockedProfileResolutionPolicy {
+    static func requiresUnlock(_ context: MomentraCaptureContext?) -> Bool {
+        // Old or unavailable contexts do not prove that a profile is safe.
+        context?.requiresUnlockedProfileResolution != false
+    }
+}
+
 /// Shared by the app, capture extension, and control widget targets.
 @available(iOS 18.0, *)
 struct MomentraCaptureIntent: CameraCaptureIntent {

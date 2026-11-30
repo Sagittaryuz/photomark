@@ -33,6 +33,8 @@ final class LockedCaptureMetadataTests: XCTestCase {
         XCTAssertNil(legacy.layoutData)
         XCTAssertNil(legacy.hasLogo)
         XCTAssertNil(legacy.requiresUnlockedProfileResolution)
+        XCTAssertTrue(LockedProfileResolutionPolicy.requiresUnlock(legacy))
+        XCTAssertTrue(LockedProfileResolutionPolicy.requiresUnlock(nil))
     }
 
     func testLayoutFitsAndRoundTripsThroughCaptureContext() throws {
@@ -50,9 +52,20 @@ final class LockedCaptureMetadataTests: XCTestCase {
         XCTAssertLessThan(encoded.count, 4096)
         let decoded = try JSONDecoder().decode(MomentraCaptureContext.self, from: encoded)
         XCTAssertEqual(decoded.requiresUnlockedProfileResolution, true)
+        XCTAssertTrue(LockedProfileResolutionPolicy.requiresUnlock(decoded))
         let recovered = try JSONDecoder().decode(StampLayout.self, from: XCTUnwrap(decoded.layoutData))
         XCTAssertEqual(recovered.mode, .separate)
         XCTAssertEqual(recovered.informationSize, 1.5)
+    }
+
+    func testExplicitlySafeLockedProfileCanCapture() {
+        var context = MomentraCaptureContext(stampEnabled: true, gpsEnabled: false, title: "", note: "",
+            compact: false, position: "bottom", horizontal: "auto", longDate: false,
+            fontStyle: "system", aspect: "4:3", saveToPhotos: true)
+        context.requiresUnlockedProfileResolution = false
+        XCTAssertFalse(LockedProfileResolutionPolicy.requiresUnlock(context))
+        context.requiresUnlockedProfileResolution = true
+        XCTAssertTrue(LockedProfileResolutionPolicy.requiresUnlock(context))
     }
 
     func testMetadataRejectsInvalidAccountAndBoundsProfileName() {
