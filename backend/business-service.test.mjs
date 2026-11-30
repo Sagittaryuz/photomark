@@ -283,6 +283,22 @@ test('only managers publish layouts; active members can read but not change them
   await assert.rejects(service.publishProfile({ uid: 'owner' }, 'org', 'invalid'), /invalid-request/);
 });
 
+test('ready verified members receive a user-scoped storage pseudonym', async () => {
+  const { service, records } = fixture();
+  service.prepareOneDrive = async () => ({ version: 1, iv: 'iv', ciphertext: 'sealed', driveId: 'drive-A', providerAccountId: 'provider-A' });
+  await service.connectOneDrive({ uid: 'owner' }, 'org', 'token');
+  const active = { organizationId: 'org', role: 'member', active: true, storageStatus: 'granted',
+    oneDriveFolderId: 'folder', oneDriveParentId: 'parent', oneDriveMemberIdentityId: 'member-graph' };
+  records.set('user-A', { ...active, userId: 'user-A' });
+  records.set('user-B', { ...active, userId: 'user-B' });
+  const first = (await service.myOrganizations({ uid: 'user-A', emailVerified: true })).organizations[0];
+  const second = (await service.myOrganizations({ uid: 'user-B', emailVerified: true })).organizations[0];
+  assert.equal(first.storageIdentity, 'dec8d46104fcfc5f754c8e94a8afcc5e7d029f413995c47e924270686f8a0234');
+  assert.notEqual(first.storageIdentity, second.storageIdentity);
+  assert.ok(!JSON.stringify(first).includes('drive-A'));
+  assert.equal((await service.myOrganizations({ uid: 'user-A', emailVerified: false })).organizations[0].storageIdentity, undefined);
+});
+
 test('initializing a layout never overwrites an existing organization layout', async () => {
   const { service, records } = fixture();
   records.set('admin', { organizationId: 'org', userId: 'admin', role: 'administrator', active: true });
