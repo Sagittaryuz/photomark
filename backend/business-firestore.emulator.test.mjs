@@ -60,6 +60,15 @@ test('Google capture reservation and verification commit through Firestore trans
   const saved = await transaction(tx => tx.capture(org, `${capture}-stamped`));
   assert.equal(saved.storageIdentity, fingerprint);
   assert.equal(saved.remoteItemId, 'remote-item');
+  const member = `member-${randomUUID()}`;
+  await transaction(async tx => {
+    await tx.occupiedSeats(org);
+    await tx.addMember({ organizationId: org, userId: member, role: 'member', active: true, storageStatus: 'not-started' });
+  });
+  const otherIdentity = { uid: member, emailVerified: true };
+  assert.deepEqual((await service.listCaptures(otherIdentity, org)).photos, []);
+  assert.deepEqual((await service.listCaptures(identity, org)).photos.map(photo => photo.captureId), [capture]);
+  await assert.rejects(service.readCapture(otherIdentity, org, capture, false), /forbidden/);
 });
 
 test('verified Google account cannot be bound to two members of an organization', { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
