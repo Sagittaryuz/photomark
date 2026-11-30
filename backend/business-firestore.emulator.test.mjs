@@ -65,6 +65,14 @@ test('Google capture reservation and verification commit through Firestore trans
   const saved = await transaction(tx => tx.capture(org, `${capture}-stamped`));
   assert.equal(saved.storageIdentity, fingerprint);
   assert.equal(saved.remoteItemId, 'remote-item');
+  assert.deepEqual(await service.selectOrganizationStorage(identity, org, 'googleDrive'), { storageProvider: 'googleDrive' });
+  await transaction(tx => tx.setOneDriveCredential(org, { version: 1, iv: 'iv', ciphertext: 'sealed-one', providerAccountId: 'ms-owner', driveId: 'one-drive' }));
+  await transaction(tx => tx.setOwnerFolderReady(org, owner, { folderId: 'one-folder', parentId: 'one-parent', memberIdentityId: 'ms-owner' }));
+  assert.deepEqual(await service.selectOrganizationStorage(identity, org, 'oneDrive'), { storageProvider: 'oneDrive' });
+  service.openGoogleCapture = async ({ capture: record }) => new ReadableStream({ start(controller) {
+    controller.enqueue(new TextEncoder().encode(record.remoteItemId)); controller.close();
+  } });
+  assert.equal(await new Response(await service.readCapture(identity, org, capture, false)).text(), 'remote-item');
   const member = `member-${randomUUID()}`;
   await transaction(async tx => {
     await tx.occupiedSeats(org);
