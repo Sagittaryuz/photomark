@@ -140,6 +140,20 @@ test('owner folder provisioning refuses client supplied identities or folder pat
   assert.equal(calls, 1);
 });
 
+test('Google owner hierarchy accepts no client identities or folder paths', async () => {
+  let calls = 0;
+  const handler = createBusinessHandler({ preAuthLimit: async () => true,
+    authenticate: async token => token === 'valid.token' ? { uid: 'owner' } : null, rateLimit: async () => true,
+    serviceForIdentity: identity => ({ provisionGoogleOwnerHierarchy: async (_, org) => {
+      assert.equal(identity.uid, 'owner'); assert.equal(org, 'org'); calls++; return { ready: true };
+    } }) });
+  const path = '/v1/organizations/org/storage/google-drive/provision-owner';
+  assert.equal((await handler(request(path, '{}', 'bad'))).status, 401);
+  assert.equal((await handler(request(path, '{"folderId":"foreign"}'))).status, 400);
+  assert.equal((await handler(request(path, '{}'))).status, 200);
+  assert.equal(calls, 1);
+});
+
 test('member account binding accepts only the provider token, never a supplied identity', async () => {
   let calls = 0;
   const handler = createBusinessHandler({ preAuthLimit: async () => true,

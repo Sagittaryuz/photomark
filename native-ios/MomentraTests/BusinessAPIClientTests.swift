@@ -2,6 +2,17 @@ import XCTest
 @testable import Momentra
 
 final class BusinessAPIClientTests: XCTestCase {
+    func testGoogleOwnerHierarchyUsesAuthenticatedEndpointWithoutClientPaths() async throws {
+        let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
+            XCTAssertEqual(request.url?.path, "/v1/organizations/org/storage/google-drive/provision-owner")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer token")
+            XCTAssertEqual(try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String], [:])
+            let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil))
+            return (Data(#"{"ready":true}"#.utf8), response)
+        }
+        let result = try await client.provisionGoogleOwnerHierarchy(organizationID: "org", token: "token")
+        XCTAssertTrue(result.ready)
+    }
     func testGoogleBusinessMemberBindingSendsOnlyProviderToken() async throws {
         let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
             XCTAssertEqual(request.url?.path, "/v1/organizations/org/storage/google-drive/bind-member")
