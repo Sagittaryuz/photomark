@@ -86,6 +86,14 @@ struct BusinessAPIClient {
                               values: ["refreshToken": refreshToken], token: token, maxBodySize: 20000)
     }
 
+    /// This only stores an owner-authorized credential; folder provisioning and
+    /// sharing must be verified before Google Drive is offered as usable storage.
+    func connectGoogleDrive(organizationID: String, refreshToken: String, token: String) async throws -> StorageConnection {
+        guard !refreshToken.isEmpty, refreshToken.utf8.count <= 16384 else { throw Failure.invalidRequest }
+        return try await post(path: ["v1", "organizations", try Self.id(organizationID), "storage", "google-drive", "connect"],
+                              values: ["refreshToken": refreshToken], token: token, maxBodySize: 20000)
+    }
+
     func provisionOwnerFolder(organizationID: String, token: String) async throws -> FolderProvisioning {
         try await post(path: ["v1", "organizations", try Self.id(organizationID), "storage", "onedrive", "provision-owner"], values: [:], token: token)
     }

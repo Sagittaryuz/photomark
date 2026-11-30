@@ -2,6 +2,22 @@ import XCTest
 @testable import Momentra
 
 final class BusinessAPIClientTests: XCTestCase {
+    func testGoogleBusinessCredentialUsesAuthenticatedConnectionRoute() async throws {
+        let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
+            XCTAssertEqual(request.url?.path, "/v1/organizations/org/storage/google-drive/connect")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer token")
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
+            XCTAssertEqual(payload, ["refreshToken": "credential"])
+            let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil))
+            return (Data(#"{"connected":true}"#.utf8), response)
+        }
+        let receipt = try await client.connectGoogleDrive(organizationID: "org", refreshToken: "credential", token: "token")
+        XCTAssertTrue(receipt.connected)
+        do {
+            _ = try await client.connectGoogleDrive(organizationID: "org", refreshToken: "", token: "token")
+            XCTFail("Empty credential accepted")
+        } catch BusinessAPIClient.Failure.invalidRequest { } catch { XCTFail("Unexpected error") }
+    }
     func testHybridDefaultMigrationUsesAuthenticatedOrganizationEndpoint() async throws {
         let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
             XCTAssertEqual(request.url?.path, "/v1/organizations/org/profile/hybrid-default")
