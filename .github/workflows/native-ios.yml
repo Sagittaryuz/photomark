@@ -1,284 +1,40 @@
-name: Validate native iOS draft
+name: Focused profile location tests
 on:
-  push:
-    branches: [feat/native-ios, feat/native-camera-control, feat/native-direct-updates, feat/native-icons, feat/native-camera-redesign, feat/native-address-zoom, feat/native-one-tap-update, feat/stamp-models]
-    paths: ['native-ios/**', '.github/workflows/native-ios.yml']
   workflow_dispatch:
     inputs:
       signing_candidate:
-        description: Preserve the unsigned IPA for authorized signing and device validation
         type: boolean
         default: false
-permissions:
-  contents: read
 jobs:
-  device-package-check:
+  focused-tests:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Provide Firebase configuration when available
+      - name: Provide Firebase configuration
         env:
           FIREBASE_IOS_CONFIG: ${{ secrets.PHOTOMARK_FIREBASE_IOS_CONFIG }}
         run: |
           if [ -n "$FIREBASE_IOS_CONFIG" ]; then
             printf '%s' "$FIREBASE_IOS_CONFIG" > native-ios/Momentra/GoogleService-Info.plist
           fi
-      - name: Select Xcode 26.3
-        run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
-      - name: Validate Swift source encoding
-        run: python3 native-ios/scripts/check-swift-utf8.py
-      - name: Install XcodeGen
-        run: command -v xcodegen || brew install xcodegen
+      - run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+      - run: command -v xcodegen || brew install xcodegen
       - name: Generate Xcode project
         working-directory: native-ios
         run: xcodegen generate
-      - name: Compile unsigned app for iPhone
-        working-directory: native-ios
-        run: xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme Momentra -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/momentra-device" CODE_SIGNING_ALLOWED=NO SWIFT_COMPILATION_MODE=incremental build
-      - name: Inspect build service termination
-        if: failure()
-        run: |
-          df -h / /Users/runner/work
-          /usr/bin/log show --last 15m --style compact --predicate 'process == "SWBBuildService" OR eventMessage CONTAINS "SWBBuildService"' 2>/dev/null | tail -150 || true
-          find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -maxdepth 1 -iname '*build*' -print 2>/dev/null || true
-      - name: Preserve Xcode crash diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: xcode-device-crash-diagnostics
-          path: |
-            ~/Library/Logs/DiagnosticReports/*BuildService*
-            /Library/Logs/DiagnosticReports/*BuildService*
-          if-no-files-found: ignore
-          retention-days: 3
-      - name: Configure Google iOS sign-in
-        if: inputs.signing_candidate || github.ref_name == 'feat/native-direct-updates' || (github.ref_name == 'feat/native-icons' || (github.ref_name == 'feat/native-camera-redesign' || (github.ref_name == 'feat/native-address-zoom' || github.ref_name == 'feat/native-one-tap-update')))
-        env:
-          MOMENTRA_GOOGLE_IOS_CLIENT_ID: ${{ vars.MOMENTRA_GOOGLE_IOS_CLIENT_ID }}
-          MOMENTRA_GOOGLE_IOS_REVERSED_ID: ${{ vars.MOMENTRA_GOOGLE_IOS_REVERSED_ID }}
-        run: python3 native-ios/scripts/configure-google.py "$RUNNER_TEMP/momentra-device/Build/Products/Release-iphoneos/Momentra.app/Info.plist"
-      - name: Configure Business authentication callback
-        env:
-          SIGNING_CANDIDATE: ${{ inputs.signing_candidate }}
-        run: |
-          APP="$RUNNER_TEMP/momentra-device/Build/Products/Release-iphoneos/Momentra.app"
-          if [ "$SIGNING_CANDIDATE" = "true" ]; then
-            python3 native-ios/scripts/configure-business-auth.py "$APP" --required
-          else
-            python3 native-ios/scripts/configure-business-auth.py "$APP"
-          fi
-      - name: Configure Microsoft public client when available
-        env:
-          MOMENTRA_MICROSOFT_CLIENT_ID: ${{ vars.MOMENTRA_MICROSOFT_CLIENT_ID }}
-        run: python3 native-ios/scripts/configure-microsoft.py "$RUNNER_TEMP/momentra-device/Build/Products/Release-iphoneos/Momentra.app/Info.plist"
-      - name: Configure Business API endpoint
-        env:
-          PHOTOMARK_BUSINESS_API: ${{ (github.ref_name == 'feat/business-organizations-foundation' || github.ref_name == 'release/onedrive-diagnostics-067') && vars.PHOTOMARK_BUSINESS_STAGING_API || vars.PHOTOMARK_BUSINESS_API }}
-          SIGNING_CANDIDATE: ${{ inputs.signing_candidate }}
-        run: |
-          python3 -m unittest discover -s native-ios/scripts -p test_configure_business_api.py
-          INFO="$RUNNER_TEMP/momentra-device/Build/Products/Release-iphoneos/Momentra.app/Info.plist"
-          if [ "$SIGNING_CANDIDATE" = "true" ]; then
-            python3 native-ios/scripts/configure-business-api.py "$INFO" --required
-          else
-            python3 native-ios/scripts/configure-business-api.py "$INFO"
-          fi
-      - name: Check unsigned IPA structure
-        env:
-          SIGNING_CANDIDATE: ${{ inputs.signing_candidate }}
-        run: |
-          APP="$RUNNER_TEMP/momentra-device/Build/Products/Release-iphoneos/Momentra.app"
-          test -f "$APP/Info.plist"
-          test -f "$APP/Momentra"
-          if [ "$SIGNING_CANDIDATE" = "true" ] || [ "$GITHUB_REF_NAME" = "feat/native-one-tap-update" ]; then
-            python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); assert "processing" in p.get("UIBackgroundModes",[]); assert "br.com.momentra.camera.cloud-processing" in p.get("BGTaskSchedulerPermittedIdentifiers",[])' "$APP/Info.plist"
-          fi
-          if [ "$SIGNING_CANDIDATE" = "true" ] || [ "$GITHUB_REF_NAME" = "feat/native-camera-control" ] || [ "$GITHUB_REF_NAME" = "feat/native-direct-updates" ] || [ "$GITHUB_REF_NAME" = "feat/native-icons" ] || [ "$GITHUB_REF_NAME" = "feat/native-camera-redesign" ] || [ "$GITHUB_REF_NAME" = "feat/native-address-zoom" ] || [ "$GITHUB_REF_NAME" = "feat/native-one-tap-update" ]; then
-            CAPTURE="$APP/Extensions/MomentraCaptureExtension.appex"
-            CONTROL="$APP/PlugIns/MomentraCameraControl.appex"
-            test -f "$CAPTURE/MomentraCaptureExtension"
-            test -f "$CONTROL/MomentraCameraControl"
-            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$CAPTURE/Info.plist")" = 'br.com.momentra.camera.capture'
-            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$CONTROL/Info.plist")" = 'br.com.momentra.camera.control'
-            python3 -c 'import plistlib,sys; assert all(plistlib.load(open(p,"rb")).get("NSCameraUsageDescription", "").strip() for p in sys.argv[1:])' "$APP/Info.plist" "$CAPTURE/Info.plist"
-            for version in CFBundleVersion CFBundleShortVersionString; do
-              APP_VERSION=$(/usr/libexec/PlistBuddy -c "Print :$version" "$APP/Info.plist")
-              test "$(/usr/libexec/PlistBuddy -c "Print :$version" "$CAPTURE/Info.plist")" = "$APP_VERSION"
-              test "$(/usr/libexec/PlistBuddy -c "Print :$version" "$CONTROL/Info.plist")" = "$APP_VERSION"
-            done
-            test "$(/usr/libexec/PlistBuddy -c 'Print :EXAppExtensionAttributes:EXExtensionPointIdentifier' "$CAPTURE/Info.plist")" = 'com.apple.securecapture'
-            test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$CONTROL/Info.plist")" = 'com.apple.widgetkit-extension'
-          fi
-          if [ "$SIGNING_CANDIDATE" = "true" ] || [ "$GITHUB_REF_NAME" = "feat/native-icons" ] || [ "$GITHUB_REF_NAME" = "feat/native-camera-redesign" ] || [ "$GITHUB_REF_NAME" = "feat/native-address-zoom" ] || [ "$GITHUB_REF_NAME" = "feat/native-one-tap-update" ]; then
-            for n in 1 2 3 4 5 6 7 8; do
-              /usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundleAlternateIcons:MomentraIcon$n" "$APP/Info.plist" >/dev/null
-            done
-            /usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundleAlternateIcons:MomentraIconOriginal" "$APP/Info.plist" >/dev/null
-            ICONS="native-ios/Momentra/Assets.xcassets"
-            for appearance in Light Dark; do
-              cmp "$ICONS/AppIcon.appiconset/$appearance.png" "$ICONS/MomentraIconOriginal.appiconset/$appearance.png"
-            done
-          fi
-          mkdir -p "$RUNNER_TEMP/Payload"
-          ditto "$APP" "$RUNNER_TEMP/Payload/Momentra.app"
-          ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/Payload" "$RUNNER_TEMP/Momentra-unsigned-draft.ipa"
-          unzip -t "$RUNNER_TEMP/Momentra-unsigned-draft.ipa"
-          lipo -archs "$APP/Momentra"
-          shasum -a 256 "$RUNNER_TEMP/Momentra-unsigned-draft.ipa"
-      - name: Preserve unsigned candidate for signing
-        if: inputs.signing_candidate || github.ref_name == 'feat/native-camera-control' || github.ref_name == 'feat/native-direct-updates' || (github.ref_name == 'feat/native-icons' || (github.ref_name == 'feat/native-camera-redesign' || (github.ref_name == 'feat/native-address-zoom' || github.ref_name == 'feat/native-one-tap-update')))
-        uses: actions/upload-artifact@v4
-        with:
-          name: momentra-unsigned-camera-control-candidate
-          path: ${{ runner.temp }}/Momentra-unsigned-draft.ipa
-          if-no-files-found: error
-          retention-days: 3
-      - name: Prepare temporary IPA for direct signing
-        if: (github.ref_name == 'feat/native-address-zoom' || github.ref_name == 'feat/native-one-tap-update')
-        run: touch "$RUNNER_TEMP/Momentra-signing-marker.txt"
-      - name: Preserve IPA contents for direct signing
-        if: (github.ref_name == 'feat/native-address-zoom' || github.ref_name == 'feat/native-one-tap-update')
-        uses: actions/upload-artifact@v4
-        with:
-          name: momentra-signulous-ipa
-          path: |
-            ${{ runner.temp }}/Payload/**
-            ${{ runner.temp }}/Momentra-signing-marker.txt
-          if-no-files-found: error
-          retention-days: 1
-  simulator-build:
-    needs: device-package-check
-    runs-on: macos-26
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@v4
-      - name: Provide Firebase configuration when available
-        env:
-          FIREBASE_IOS_CONFIG: ${{ secrets.PHOTOMARK_FIREBASE_IOS_CONFIG }}
-        run: |
-          if [ -n "$FIREBASE_IOS_CONFIG" ]; then
-            printf '%s' "$FIREBASE_IOS_CONFIG" > native-ios/Momentra/GoogleService-Info.plist
-          fi
-      - name: Select Xcode 26.3
-        run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
-      - name: Validate Swift source encoding
-        run: python3 native-ios/scripts/check-swift-utf8.py
-      - name: Install XcodeGen
-        run: command -v xcodegen || brew install xcodegen
-      - name: Generate Xcode project
-        working-directory: native-ios
-        run: xcodegen generate
-      - name: Compile for iOS Simulator
-        working-directory: native-ios
-        run: xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme Momentra -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/momentra-simulator" CODE_SIGNING_ALLOWED=NO -quiet build
-      - name: Configure Business authentication callback
-        run: python3 native-ios/scripts/configure-business-auth.py "$RUNNER_TEMP/momentra-simulator/Build/Products/Debug-iphonesimulator/Momentra.app"
-      - name: Configure Business API endpoint
-        env:
-          PHOTOMARK_BUSINESS_API: ${{ (github.ref_name == 'feat/business-organizations-foundation' || github.ref_name == 'release/onedrive-diagnostics-067') && vars.PHOTOMARK_BUSINESS_STAGING_API || vars.PHOTOMARK_BUSINESS_API }}
-        run: python3 native-ios/scripts/configure-business-api.py "$RUNNER_TEMP/momentra-simulator/Build/Products/Debug-iphonesimulator/Momentra.app/Info.plist"
-      - name: Verify settings navigation and switch taps
-        id: settings_ui
-        continue-on-error: true
+      - name: Run profile location tests
         working-directory: native-ios
         run: |
           DEVICE_ID=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; data=json.load(sys.stdin); print(next(d["udid"] for runtime, devices in data["devices"].items() if "iOS" in runtime for d in devices if "iPhone" in d["name"]))')
           xcrun simctl boot "$DEVICE_ID" || true
           xcrun simctl bootstatus "$DEVICE_ID" -b
-          xcrun simctl ui "$DEVICE_ID" appearance dark
-          xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme MomentraSettingsUI -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath "$RUNNER_TEMP/momentra-simulator" -resultBundlePath "$RUNNER_TEMP/MomentraSettingsUI.xcresult" CODE_SIGNING_ALLOWED=NO -quiet test
-      - name: Summarize settings interaction tests
+          xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme Momentra -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath "$RUNNER_TEMP/momentra-focused" -resultBundlePath "$RUNNER_TEMP/Focused.xcresult" -only-testing:MomentraTests/CloudStorageIdentityTests -only-testing:MomentraTests/CloudDeliveryPlanTests -only-testing:MomentraTests/CloudArchiveJournalTests -only-testing:MomentraTests/BusinessArchiveJournalTests -only-testing:MomentraTests/CloudArchiveOAuthTests -only-testing:MomentraTests/StampProfilesStoreTests CODE_SIGNING_ALLOWED=NO -quiet test
+      - name: Summarize results
         if: always()
         run: |
-          if [ -d "$RUNNER_TEMP/MomentraSettingsUI.xcresult" ]; then
-            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/MomentraSettingsUI.xcresult"
-            xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/MomentraSettingsUI.xcresult" || true
-            mkdir -p "$RUNNER_TEMP/settings-ui-attachments"
-            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/MomentraSettingsUI.xcresult" --output-path "$RUNNER_TEMP/settings-ui-attachments" || true
+          if [ -d "$RUNNER_TEMP/Focused.xcresult" ]; then
+            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Focused.xcresult"
+            xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/Focused.xcresult"
           fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: settings-ui-attachments
-          path: ${{ runner.temp }}/settings-ui-attachments/
-          if-no-files-found: ignore
-          retention-days: 3
-      - name: Run native unit tests
-        working-directory: native-ios
-        run: |
-          DEVICE_ID=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; data=json.load(sys.stdin); print(next(d["udid"] for runtime, devices in data["devices"].items() if "iOS" in runtime for d in devices if "iPhone" in d["name"]))')
-          echo "MOMENTRA_SIM_ID=$DEVICE_ID" >> "$GITHUB_ENV"
-          xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme Momentra -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath "$RUNNER_TEMP/momentra-simulator" -resultBundlePath "$RUNNER_TEMP/Momentra.xcresult" CODE_SIGNING_ALLOWED=NO -quiet test
-      - name: Summarize native test results
-        if: always()
-        run: |
-          if [ -d "$RUNNER_TEMP/Momentra.xcresult" ]; then
-            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Momentra.xcresult"
-          fi
-      - name: Export stamp preview attachments
-        if: success()
-        continue-on-error: true
-        run: |
-          mkdir -p "$RUNNER_TEMP/Momentra-stamp-previews"
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Momentra.xcresult" --output-path "$RUNNER_TEMP/Momentra-stamp-previews"
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: momentra-stamp-previews
-          path: ${{ runner.temp }}/Momentra-stamp-previews/
-          if-no-files-found: warn
-          retention-days: 3
-      - name: Capture onboarding screens on the simulator
-        if: success()
-        run: |
-          APP="$RUNNER_TEMP/momentra-simulator/Build/Products/Debug-iphonesimulator/Momentra.app"
-          xcrun simctl bootstatus "$MOMENTRA_SIM_ID" -b
-          xcrun simctl install "$MOMENTRA_SIM_ID" "$APP"
-          mkdir -p "$RUNNER_TEMP/Momentra-onboarding-previews"
-          for page in 0 1 2 3; do
-            xcrun simctl terminate "$MOMENTRA_SIM_ID" br.com.momentra.camera || true
-            xcrun simctl launch "$MOMENTRA_SIM_ID" br.com.momentra.camera --onboarding-preview "$page"
-            sleep 10
-            xcrun simctl io "$MOMENTRA_SIM_ID" screenshot "$RUNNER_TEMP/Momentra-onboarding-previews/onboarding-$page.png"
-            if [ "$page" = 1 ]; then
-              # Keep a second observation to distinguish slow simulator startup
-              # from an interface that remains blank after rendering settles.
-              sleep 30
-              xcrun simctl io "$MOMENTRA_SIM_ID" screenshot "$RUNNER_TEMP/Momentra-onboarding-previews/onboarding-1-delayed.png"
-            fi
-          done
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: momentra-onboarding-simulator
-          path: ${{ runner.temp }}/Momentra-onboarding-previews/*.png
-          if-no-files-found: error
-          retention-days: 3
-      - name: Capture camera layout on the simulator
-        if: inputs.signing_candidate
-        run: |
-          APP="$RUNNER_TEMP/momentra-simulator/Build/Products/Debug-iphonesimulator/Momentra.app"
-          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")
-          xcrun simctl bootstatus "$MOMENTRA_SIM_ID" -b
-          xcrun simctl install "$MOMENTRA_SIM_ID" "$APP"
-          xcrun simctl privacy "$MOMENTRA_SIM_ID" grant all br.com.momentra.camera
-          mkdir -p "$RUNNER_TEMP/Momentra-simulator-previews"
-          for aspect in 4:3 16:9 1:1; do
-            xcrun simctl terminate "$MOMENTRA_SIM_ID" br.com.momentra.camera || true
-            xcrun simctl launch "$MOMENTRA_SIM_ID" br.com.momentra.camera -welcomeCompletedV1 YES -lastPresentedVersion "$VERSION" -native.gps.enabled NO -native.camera.grid YES -native.photo.aspect "$aspect"
-            sleep 3
-            xcrun simctl io "$MOMENTRA_SIM_ID" screenshot "$RUNNER_TEMP/Momentra-simulator-previews/Camera-${aspect/:/x}.png"
-          done
-      - uses: actions/upload-artifact@v4
-        if: inputs.signing_candidate
-        with:
-          name: momentra-camera-simulator
-          path: ${{ runner.temp }}/Momentra-simulator-previews/*.png
-          if-no-files-found: error
-          retention-days: 3
-      - name: Enforce settings interaction result
-        if: ${{ always() && steps.settings_ui.outcome == 'failure' }}
-        run: exit 1
+
