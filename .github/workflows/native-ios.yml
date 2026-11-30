@@ -29,7 +29,7 @@ jobs:
           DEVICE_ID=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; data=json.load(sys.stdin); print(next(d["udid"] for runtime, devices in data["devices"].items() if "iOS" in runtime for d in devices if "iPhone" in d["name"]))')
           xcrun simctl boot "$DEVICE_ID" || true
           xcrun simctl bootstatus "$DEVICE_ID" -b
-          xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme Momentra -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath "$RUNNER_TEMP/momentra-focused" -resultBundlePath "$RUNNER_TEMP/Focused.xcresult" -only-testing:MomentraTests/ProfileLocationRulesTests -only-testing:MomentraTests/StampProfilesStoreTests -only-testing:MomentraTests/StampTemplateTests -only-testing:MomentraTests/StampSnapshotTests CODE_SIGNING_ALLOWED=NO -quiet test
+          xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme Momentra -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath "$RUNNER_TEMP/momentra-focused" -resultBundlePath "$RUNNER_TEMP/Focused.xcresult" -only-testing:MomentraTests/ProfileLocationRulesTests -only-testing:MomentraTests/StampProfilesStoreTests -only-testing:MomentraTests/StampTemplateTests -only-testing:MomentraTests/StampSnapshotTests -only-testing:MomentraTests/LockedCaptureMetadataTests CODE_SIGNING_ALLOWED=NO -quiet test
       - name: Summarize results
         if: always()
         run: |
