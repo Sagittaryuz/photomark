@@ -35,6 +35,11 @@ test('Google Drive binding preserves an existing OneDrive credential', { skip: !
   const saved = await transaction(async tx => ({ one: await tx.oneDriveCredential(org), google: await tx.googleDriveCredential(org) }));
   assert.deepEqual(saved.one, oneDrive);
   assert.deepEqual(saved.google, googleDrive);
+  service.prepareGoogleDrive = async () => ({ ...googleDrive, providerAccountId: 'different-account', ownerPermissionId: 'different-permission' });
+  await assert.rejects(service.connectGoogleDrive({ uid: owner }, org, 'synthetic-refresh'), /storage-account-change-requires-migration/);
+  const preserved = await transaction(async tx => ({ one: await tx.oneDriveCredential(org), google: await tx.googleDriveCredential(org) }));
+  assert.deepEqual(preserved.one, oneDrive);
+  assert.deepEqual(preserved.google, googleDrive);
 });
 
 test('Google capture reservation and verification commit through Firestore transactions', { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
