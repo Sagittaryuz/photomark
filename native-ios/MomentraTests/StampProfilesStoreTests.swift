@@ -204,6 +204,26 @@ final class StampProfilesStoreTests: XCTestCase {
         XCTAssertEqual(restored.mode, .separate)
     }
 
+    func testExistingProfilesAdoptHybridOnceAndLaterChoicesPersist() throws {
+        var layout = StampLayout()
+        layout.mapStyle = .satellite
+        layout.templateValues["visit"] = ["_mapStyle": "map", "Título": "Obra"]
+        let original = StampProfile(name: "Obra", note: "Preservada", layout: layout)
+        let data = try JSONEncoder().encode([original])
+        defaults.set(data, forKey: "native.stamp.layoutProfiles.v1")
+        defaults.set(true, forKey: "native.stamp.personalDefaultCreated.v1")
+        let migrated = StampProfilesStore(defaults: defaults)
+        XCTAssertEqual(migrated.selected.layout.mapStyle, .hybrid)
+        XCTAssertEqual(migrated.selected.layout.templateValues["visit"]?["_mapStyle"], "hybrid")
+        XCTAssertEqual(migrated.selected.layout.templateValues["visit"]?["Título"], "Obra")
+        XCTAssertEqual(migrated.selected.note, "Preservada")
+        XCTAssertEqual(defaults.data(forKey: "native.stamp.layoutProfiles.v1.beforeHybridMapDefault"), data)
+        var changed = migrated.selected.layout
+        changed.mapStyle = .map
+        migrated.setLayout(changed)
+        XCTAssertEqual(StampProfilesStore(defaults: defaults).selected.layout.mapStyle, .map)
+    }
+
     func testStartupCanUseLastProfileOrAFixedProfile() {
         let store = StampProfilesStore(defaults: defaults)
         let first = store.selectedID

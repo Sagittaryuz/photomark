@@ -86,12 +86,29 @@ final class StampProfilesStore: ObservableObject {
             Self.importLegacyAppearance(into: &loaded[index].layout, defaults: defaults)
             defaults.set(true, forKey: migrationKey)
         }
+        // Apply the new default once to existing personal profiles, while keeping
+        // subsequent explicit choices and a recoverable copy of the old data.
+        let hybridMigrationKey = "native.stamp.hybridMapDefaultMigrated.v1"
+        if !defaults.bool(forKey: hybridMigrationKey) {
+            if let data, defaults.data(forKey: profileKey + ".beforeHybridMapDefault") == nil {
+                defaults.set(data, forKey: profileKey + ".beforeHybridMapDefault")
+            }
+            for index in loaded.indices {
+                loaded[index].layout.mapStyle = .hybrid
+                for template in Array(loaded[index].layout.templateValues.keys) {
+                    if loaded[index].layout.templateValues[template]?["_mapStyle"] != nil {
+                        loaded[index].layout.templateValues[template]?["_mapStyle"] = StampLayout.MapAppearance.hybrid.rawValue
+                    }
+                }
+            }
+        }
         let savedStartup = defaults.string(forKey: startupKey) ?? "last"
         let fixed = UUID(uuidString: savedStartup).flatMap { id in loaded.first(where: { $0.id == id })?.id }
         self.profiles = loaded
         self.startupSelection = fixed?.uuidString ?? "last"
         self.selectedID = fixed ?? lastID
         defaults.set(try? JSONEncoder().encode(loaded), forKey: profileKey)
+        defaults.set(true, forKey: hybridMigrationKey)
         defaults.set(true, forKey: personalDefaultKey)
         defaults.set(self.selectedID.uuidString, forKey: selectionKey)
         defaults.set(self.startupSelection, forKey: startupKey)
