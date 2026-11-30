@@ -1067,6 +1067,7 @@ struct CameraScreen: View {
         }
         .onChange(of: camera.isCapturing) { _, capturing in if !capturing { resolveLocationProfile() } }
         .onChange(of: camera.isFinishingRecording) { _, finishing in
+            if !finishing { resolveLocationProfile() }
             if !finishing && !camera.isRecording && quickRecording {
                 quickRecording = false; quickRecordingLocked = false; quickReleasePending = false
                 suppressQuickPhoto = false
