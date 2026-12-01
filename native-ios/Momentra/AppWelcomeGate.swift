@@ -7,7 +7,10 @@ enum ReleaseNews {
     static let items = [
         "Google Drive disponível para o armazenamento da organização.",
         "A verificação do destino evita duplicar envios para a mesma conta.",
-        "Fotos pendentes permanecem vinculadas ao destino confirmado na captura."
+        "Fotos pendentes permanecem vinculadas ao destino confirmado na captura.",
+        "No mapa, escolha fotos sobrepostas e explore as capturas próximas de todas as datas.",
+        "Arraste as fotos selecionadas para outros aplicativos.",
+        "As capturas deixam de ser copiadas automaticamente ao sair do aplicativo."
     ]
 
     static func items(for version: String) -> [String] {
