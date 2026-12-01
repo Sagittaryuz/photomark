@@ -3,6 +3,23 @@ import MapKit
 @testable import Momentra
 
 final class GalleryMapTests: XCTestCase {
+    func testAreaPhotosAreFilteredAndSortedFromOldestToNewest() {
+        let center = CLLocationCoordinate2D(latitude: -17.88, longitude: -51.71)
+        func marker(_ day: TimeInterval, latitude: Double) -> GalleryMapMarker {
+            let id = UUID()
+            let date = Date(timeIntervalSince1970: day)
+            let file = OriginalFile(url: URL(fileURLWithPath: "/Processed/\(id.uuidString).jpg"),
+                                    isVideo: false, isProcessed: true, date: date)
+            return GalleryMapMarker(id: id.uuidString, coordinate: .init(latitude: latitude, longitude: center.longitude),
+                                    item: GalleryItem(source: .capture(file), date: date, profile: nil))
+        }
+        let newest = marker(300, latitude: center.latitude)
+        let oldest = marker(100, latitude: center.latitude)
+        let outside = marker(200, latitude: center.latitude + 1)
+        let result = GalleryCaptureMap.photos(in: [newest, outside, oldest], center: center, radius: 100)
+        XCTAssertEqual(result.map(\.id), [oldest.item.id, newest.item.id])
+        XCTAssertTrue(GalleryCaptureMap.photos(in: [oldest], center: center, radius: 0).isEmpty)
+    }
     func testMarkerHitAreasDetectOverlappingThumbnails() {
         let origin = CGPoint(x: 100, y: 100)
         XCTAssertTrue(GalleryMapHitTesting.overlaps(origin, CGPoint(x: 171, y: 187)))

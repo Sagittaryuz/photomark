@@ -70,6 +70,7 @@ enum GalleryMapFraming {
 /// The source is the Fotomarco capture projection; unrelated Photos assets are never fetched.
 struct GalleryCaptureMap: View {
     let items: [GalleryItem]
+    var allItems: [GalleryItem]? = nil
     let open: (GalleryItem) -> Void
     @ObservedObject var store: GalleryMapStore
     var bottomInset: CGFloat = 0
@@ -84,6 +85,14 @@ struct GalleryCaptureMap: View {
     @State private var searchedLocation = false
     @State private var coincidentPhotos: GalleryMapCoincidentPhotos?
     @State private var pendingPhoto: GalleryItem?
+    @State private var nearbyPhotos: [GalleryItem]?
+    @State private var nearbyScrollID: GalleryItem.ID?
+    @GestureState private var timelineDragging = false
+    @State private var pressPoint: CGPoint?
+    @State private var pressTask: Task<Void, Never>?
+    @State private var pressExpanded = false
+    @State private var pressMoved = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var mapScope
 
     private var photos: [GalleryItem] {
@@ -103,6 +112,7 @@ struct GalleryCaptureMap: View {
         let markers = clusters
         return ZStack(alignment: .topTrailing) {
             MapReader { proxy in
+            ZStack(alignment: .topLeading) {
             Map(position: $position) {
                 ForEach(markers) { cluster in
                     Annotation("Foto", coordinate: cluster.coordinate, anchor: .bottom) {
@@ -132,6 +142,49 @@ struct GalleryCaptureMap: View {
                 if abs(mapHeading - context.camera.heading) >= 0.5 { mapHeading = context.camera.heading }
             }
             .accessibilityLabel("Mapa das capturas do Photomark")
+            .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { value in
+                if pressPoint == nil && !pressMoved {
+                    let point = value.startLocation
+                    // Let photo markers handle their own taps and long presses.
+                    let onMarker = markers.contains { marker in
+                        guard let p = proxy.convert(marker.coordinate, to: .local) else { return false }
+                        return abs(point.x - p.x) <= 40 && point.y >= p.y - 90 && point.y <= p.y + 4
+                    }
+                    guard !onMarker else { pressMoved = true; return }
+                    pressPoint = point
+                    FotomarcoHaptics.play(.gallery)
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 1.1)) { pressExpanded = true }
+                    let center = proxy.convert(point, from: .local)
+                    let edge = proxy.convert(CGPoint(x: point.x + 105, y: point.y), from: .local)
+                    pressTask = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(1100))
+                        guard !Task.isCancelled, let center, let edge else { return }
+                        FotomarcoHaptics.play(.galleryHold)
+                        let radius = CLLocation(latitude: center.latitude, longitude: center.longitude)
+                            .distance(from: CLLocation(latitude: edge.latitude, longitude: edge.longitude))
+                        let candidates = GalleryMapMarker.project(allItems ?? items, records: store.index.records)
+                        nearbyPhotos = Self.photos(in: candidates, center: center, radius: radius)
+                    }
+                } else if hypot(value.translation.width, value.translation.height) > 12 {
+                    pressTask?.cancel(); pressTask = nil
+                    pressPoint = nil; pressExpanded = false; pressMoved = true
+                }
+            }.onEnded { _ in
+                pressTask?.cancel(); pressTask = nil
+                pressMoved = false
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
+                    pressPoint = nil; pressExpanded = false
+                }
+            })
+            if let point = pressPoint {
+                Circle().stroke(.white.opacity(0.65), lineWidth: 1.5)
+                    .frame(width: pressExpanded ? 210 : 20, height: pressExpanded ? 210 : 20)
+                    .position(point).allowsHitTesting(false)
+                Circle().stroke(.yellow.opacity(0.55), lineWidth: 1)
+                    .frame(width: pressExpanded ? 150 : 12, height: pressExpanded ? 150 : 12)
+                    .position(point).allowsHitTesting(false)
+            }
+            }
             }
             VStack(spacing: 4) {
                 Menu {
@@ -179,6 +232,11 @@ struct GalleryCaptureMap: View {
                     .modifier(GalleryControlSurface(rounded: true))
             }.accessibilityLabel("Pesquisar lugar").padding(12)
         }
+        .overlay(alignment: .bottom) {
+            if let nearbyPhotos {
+                nearbyStrip(nearbyPhotos).padding(.horizontal, 12).padding(.bottom, bottomInset + 8)
+            }
+        }
         .onAppear {
             appearance = .hybrid
             searchedLocation = false
@@ -200,7 +258,7 @@ struct GalleryCaptureMap: View {
         .onChange(of: markers.map { "\($0.id):\($0.coordinate.latitude):\($0.coordinate.longitude)" }) { _, _ in
             if !searchedLocation && !position.positionedByUser { fit(clusters) }
         }
-        .onDisappear { currentLocation.setEnabled(false) }
+        .onDisappear { pressTask?.cancel(); currentLocation.setEnabled(false) }
         .sheet(isPresented: $searching) {
             ProfilePlaceSearch { coordinate in
                 searchedLocation = true
@@ -244,6 +302,65 @@ struct GalleryCaptureMap: View {
     private func fit(_ markers: [GalleryMapMarker]) {
         guard let region = GalleryMapFraming.region(for: markers.map(\.coordinate)) else { return }
         position = .region(region)
+    }
+
+    static func photos(in markers: [GalleryMapMarker], center: CLLocationCoordinate2D, radius: CLLocationDistance) -> [GalleryItem] {
+        guard radius.isFinite, radius > 0 else { return [] }
+        let location = CLLocation(latitude: center.latitude, longitude: center.longitude)
+        let sorted = markers.filter {
+            location.distance(from: CLLocation(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)) <= radius
+        }.map(\.item).sorted {
+            if $0.date == $1.date { return $0.id < $1.id }
+            return ($0.date ?? .distantPast) < ($1.date ?? .distantPast)
+        }
+        var seen = Set<String>()
+        return sorted.filter { seen.insert($0.captureIDForUpload?.uuidString ?? $0.id).inserted }
+    }
+
+    private func nearbyStrip(_ photos: [GalleryItem]) -> some View {
+        HStack(spacing: 8) {
+            if photos.isEmpty { Text("Nenhuma foto nesta região").font(.footnote).padding(8) }
+            else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 6) {
+                        ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
+                            HStack(spacing: 6) {
+                                if index > 0 && !Self.sameDay(photos[index - 1].date, photo.date) {
+                                    Rectangle().fill(.white.opacity(0.55)).frame(width: 1, height: 52)
+                                        .padding(.horizontal, 5).accessibilityHidden(true)
+                                }
+                                Button { FotomarcoHaptics.play(.gallery); open(photo) } label: {
+                                    photo.mapThumbnail().frame(width: 64, height: 64).clipped()
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                }.buttonStyle(.plain).accessibilityLabel("Abrir foto")
+                            }.id(photo.id)
+                        }
+                    }.scrollTargetLayout()
+                }
+                .scrollPosition(id: $nearbyScrollID, anchor: .center)
+                .simultaneousGesture(DragGesture(minimumDistance: 4).updating($timelineDragging) { _, state, _ in state = true })
+                .overlay(alignment: .top) {
+                    if timelineDragging, let date = photos.first(where: { $0.id == nearbyScrollID })?.date ?? photos.first?.date {
+                        VStack(spacing: 0) {
+                            Text(date, format: .dateTime.day().month(.abbreviated).year().locale(Locale(identifier: "pt_BR")))
+                                .font(.caption.weight(.semibold)).padding(.horizontal, 9).padding(.vertical, 5)
+                                .modifier(GalleryControlSurface(rounded: true, interactive: false))
+                            Image(systemName: "triangle.fill").font(.system(size: 9)).rotationEffect(.degrees(180))
+                        }
+                        .offset(y: -36).transition(.scale.combined(with: .opacity)).allowsHitTesting(false)
+                    }
+                }.animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: timelineDragging)
+            }
+            Button { nearbyPhotos = nil } label: {
+                Image(systemName: "xmark").frame(width: 36, height: 44)
+            }.accessibilityLabel("Fechar fotos da região")
+        }
+        .padding(8).modifier(GalleryControlSurface(interactive: false))
+    }
+
+    private static func sameDay(_ first: Date?, _ second: Date?) -> Bool {
+        guard let first, let second else { return first == nil && second == nil }
+        return Calendar.current.isDate(first, inSameDayAs: second)
     }
 
     private func recenter(on location: CLLocation) {

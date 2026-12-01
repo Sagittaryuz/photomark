@@ -1,5 +1,7 @@
 import SwiftUI
 import Photos
+import UniformTypeIdentifiers
+import UIKit
 
 struct OriginalsView: View {
     @ObservedObject var stampProfiles: StampProfilesStore
@@ -138,7 +140,9 @@ struct OriginalsView: View {
             }
             ZStack(alignment: .bottom) {
                 if tab == .map {
-                    GalleryCaptureMap(items: items, open: open, store: mapStore, bottomInset: galleryFooterHeight)
+                    GalleryCaptureMap(items: items,
+                                      allItems: GalleryItem.grouped(local + trackedPhotos + remote, origin: nil, profile: nil),
+                                      open: open, store: mapStore, bottomInset: galleryFooterHeight)
                 } else if items.isEmpty {
                     emptyState
                         .contentShape(Rectangle())
@@ -148,6 +152,7 @@ struct OriginalsView: View {
                                 contentVersion: projectionVersion, newestScrollRequest: scrollRequest,
                                 bottomInset: galleryFooterHeight,
                                 tile: tile, open: open, longPress: { _ in shareSelection(items) },
+                                dragItems: makeDragItems,
                                 reachedEnd: tab == .captures && !archive.accounts.isEmpty ? refreshFromEnd : nil,
                                 dragToCamera: { distance, ended in trackSwipe(distance, toward: .right, ended: ended) },
                                 userStartedScrolling: { openedAtNewest = false })
@@ -745,6 +750,40 @@ struct OriginalsView: View {
 
     private func shareSelection(_ items: [GalleryItem]) {
         shareItems(items.filter { selected.contains($0.id) })
+    }
+
+    private func makeDragItems(_ items: [GalleryItem]) -> [UIDragItem] {
+        guard !items.isEmpty else { return [] }
+        FotomarcoHaptics.play(.galleryHold)
+        return items.map { item in
+            let provider = NSItemProvider()
+            let type = item.isVideo ? UTType.movie.identifier : UTType.image.identifier
+            provider.registerFileRepresentation(forTypeIdentifier: type, fileOptions: [], visibility: .all) { completion in
+                let progress = Progress(totalUnitCount: 100)
+                let task = Task { @MainActor in
+                    let directory = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("PhotomarkDrag-\(UUID().uuidString)", isDirectory: true)
+                    do {
+                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                        let file = try await item.copy(to: directory) { fraction in
+                            progress.completedUnitCount = Int64(max(0, min(1, fraction)) * 100)
+                        }
+                        try Task.checkCancellation()
+                        progress.completedUnitCount = 100
+                        completion(file, false, nil)
+                        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 600) {
+                            try? FileManager.default.removeItem(at: directory)
+                        }
+                    } catch {
+                        try? FileManager.default.removeItem(at: directory)
+                        completion(nil, false, error)
+                    }
+                }
+                progress.cancellationHandler = { task.cancel() }
+                return progress
+            }
+            return UIDragItem(itemProvider: provider)
+        }
     }
 
     private func shareItems(_ chosen: [GalleryItem]) {

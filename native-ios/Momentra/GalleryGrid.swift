@@ -12,6 +12,13 @@ enum GallerySelectionRange {
     }
 }
 
+enum GalleryDragSelection {
+    static func items<Item: Identifiable>(_ items: [Item], selected: Set<Item.ID>, anchor: Item.ID, selecting: Bool) -> [Item] where Item.ID: Hashable {
+        guard selecting, selected.contains(anchor) else { return [] }
+        return items.filter { selected.contains($0.id) }
+    }
+}
+
 enum GalleryEndRefresh {
     static func reached(offset: CGFloat, maximum: CGFloat, initialDistance: CGFloat, fingerMovement: CGPoint) -> Bool {
         let upward = -fingerMovement.y
@@ -41,6 +48,7 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
     let tile: (Item) -> Tile
     let open: (Item) -> Void
     var longPress: ((Item) -> Void)? = nil
+    var dragItems: (([Item]) -> [UIDragItem])? = nil
     var reachedEnd: (() -> Void)? = nil
     var dragToCamera: ((CGFloat, Bool) -> Void)? = nil
     var userStartedScrolling: (() -> Void)? = nil
@@ -68,6 +76,10 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
         view.register(GallerySectionHeader.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "header")
         view.dataSource = context.coordinator
         view.delegate = context.coordinator
+        if dragItems != nil {
+            view.dragDelegate = context.coordinator
+            view.dragInteractionEnabled = true
+        }
         view.panGestureRecognizer.addTarget(context.coordinator, action: #selector(Coordinator.refreshAtEnd(_:)))
         let pinch = UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pinch(_:)))
         pinch.delegate = context.coordinator
@@ -117,7 +129,7 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
         coordinator.stopAutoScroll()
     }
 
-    final class Coordinator: NSObject, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UIGestureRecognizerDelegate {
+    final class Coordinator: NSObject, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UICollectionViewDragDelegate, UIGestureRecognizerDelegate {
         var parent: GalleryGrid
         weak var collection: UICollectionView?
         weak var cameraSwipeRecognizer: UIPanGestureRecognizer?
@@ -204,6 +216,15 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
             }
         }
         func numberOfSections(in collectionView: UICollectionView) -> Int { parent.groups.count }
+        func collectionView(_ collectionView: UICollectionView, itemsForBeginning session: UIDragSession, at indexPath: IndexPath) -> [UIDragItem] {
+            let item = parent.groups[indexPath.section].items[indexPath.item]
+            guard let makeItems = parent.dragItems else { return [] }
+            let selectedItems = GalleryDragSelection.items(parent.groups.flatMap(\.items), selected: parent.selected,
+                                                          anchor: item.id, selecting: parent.selecting)
+            guard !selectedItems.isEmpty else { return [] }
+            shareHold?.cancel(); shareHold = nil
+            return makeItems(selectedItems)
+        }
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             scrollGeneration += 1
             scrolledRequest = parent.newestScrollRequest
