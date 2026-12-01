@@ -90,7 +90,6 @@ private struct StampOrientationContainer<Content: View>: View {
 struct CameraScreen: View {
     private enum CaptureMode: String, CaseIterable { case photo = "FOTO", video = "VÍDEO" }
     @StateObject private var camera = CameraService()
-    @StateObject private var sessionClipboard = SessionClipboardCoordinator()
     @StateObject private var stampMotion = StampMotionOrientation()
     @StateObject private var location = LocationService()
     @StateObject private var addressPreview = AddressPreviewService()
@@ -961,9 +960,6 @@ struct CameraScreen: View {
             } else {
                 if phase == .background {
                     didEnterBackground = true
-                    sessionClipboard.close(sessionID: captureSessionID, files: sessionCaptureFiles, expectedCount: sessionStartedCount, workPending: { camera.isCapturing || camera.processingPhotos > 0 }, copy: { file, directory in
-                        try await copyCameraThumbnail(file, to: directory, progress: { _ in })
-                    })
                     captureSessionID = UUID()
                     sessionStartedCount = 0
                     sessionCaptureCount = 0
@@ -1136,9 +1132,6 @@ struct CameraScreen: View {
         } message: {
             Text("O carimbo da organização é definido pelo administrador.")
         }
-        .alert("Cópia das capturas", isPresented: Binding(get: { sessionClipboard.failure != nil }, set: { if !$0 { sessionClipboard.failure = nil } })) {
-            Button("OK", role: .cancel) { sessionClipboard.failure = nil }
-        } message: { Text(sessionClipboard.failure ?? "") }
         .alert("Captura da equipe", isPresented: Binding(get: { businessCaptureNotice != nil }, set: { if !$0 { businessCaptureNotice = nil } })) {
             Button("OK", role: .cancel) { businessCaptureNotice = nil }
         } message: { Text(businessCaptureNotice ?? "") }
@@ -1848,7 +1841,6 @@ struct CameraScreen: View {
 
     private func showCapturedPhoto(_ capture: CameraService.CapturePreview) {
         finishPhotoFlight()
-        sessionClipboard.record(capture.file, sessionID: capture.sessionID)
         if capture.sessionID == captureSessionID {
             sessionCaptureFiles.append(capture.file)
             sessionCaptureCount = sessionCaptureFiles.count
