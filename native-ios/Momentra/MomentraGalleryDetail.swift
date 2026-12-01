@@ -34,7 +34,7 @@ struct MomentraGalleryDetail: View {
         self.favorite = favorite
         self.onTrash = onTrash
         self.onSavedCopy = onSavedCopy
-        _items = State(initialValue: items)
+        _items = State(initialValue: GalleryTimelineOrder.indices(for: items.map(\.date)).map { items[$0] })
         _selection = State(initialValue: initial.id)
     }
 
@@ -78,7 +78,7 @@ struct MomentraGalleryDetail: View {
                 }
             }
             if !fullscreen {
-                GalleryFilmstrip(items: items, selection: $selection, overlayBackground: true) { $0.thumbnail() }
+                GalleryFilmstrip(items: items, selection: $selection, overlayBackground: true, date: { $0.date }) { $0.thumbnail() }
                 if let current { footer(current) }
             }
         }

@@ -9,7 +9,7 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertTrue(marker.waitForExistence(timeout: 10))
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.70, dy: 0.50)).press(forDuration: 1.4)
         XCTAssertTrue(app.buttons["Fechar fotos da região"].waitForExistence(timeout: 8))
-        let photo = app.buttons.matching(identifier: "Abrir foto").firstMatch
+        let photo = app.buttons.matching(identifier: "Abrir item").firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 8))
         photo.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Selecionada ")).firstMatch.waitForExistence(timeout: 8))

@@ -1,6 +1,33 @@
 import SwiftUI
 import MapKit
 
+struct PhotomarkMapStylePicker: View {
+    @Binding var appearance: PhotomarkMapAppearance
+
+    var body: some View {
+        Menu {
+            Picker("Visualização", selection: $appearance) {
+                ForEach(PhotomarkMapAppearance.allCases) { item in Text(item.rawValue).tag(item) }
+            }
+        } label: {
+            Image(systemName: "map.fill").frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("Tipo de mapa").accessibilityValue(appearance.rawValue)
+    }
+}
+
+struct PhotomarkMapSearchButton: View {
+    var haptic: HapticEvent = .buttons
+    let action: () -> Void
+
+    var body: some View {
+        Button { FotomarcoHaptics.play(haptic); action() } label: {
+            Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
+                .modifier(GalleryControlSurface(rounded: true))
+        }.accessibilityLabel("Pesquisar lugar")
+    }
+}
+
 /// The camera map is independent of the stamp's saved map appearance.
 struct CameraSearchableMap: View {
     let coordinate: CLLocationCoordinate2D?
@@ -18,20 +45,11 @@ struct CameraSearchableMap: View {
         }
         .mapStyle(appearance.style)
         .overlay(alignment: .topLeading) {
-            Button { FotomarcoHaptics.play(.buttons); searching = true } label: {
-                Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
-                    .modifier(GalleryControlSurface(rounded: true))
-            }.accessibilityLabel("Pesquisar lugar").padding(12)
+            PhotomarkMapSearchButton { searching = true }.padding(12)
         }
         .overlay(alignment: .topTrailing) {
-            Menu {
-                Picker("Visualização", selection: $appearance) {
-                    ForEach(PhotomarkMapAppearance.allCases) { item in Text(item.rawValue).tag(item) }
-                }
-            } label: {
-                Image(systemName: "map.fill").frame(width: 44, height: 44)
-                    .modifier(GalleryControlSurface(rounded: true))
-            }.accessibilityLabel("Tipo de mapa").accessibilityValue(appearance.rawValue).padding(12)
+            PhotomarkMapStylePicker(appearance: $appearance)
+                .modifier(GalleryControlSurface(rounded: true)).padding(12)
         }
         .onAppear {
             if let coordinate {

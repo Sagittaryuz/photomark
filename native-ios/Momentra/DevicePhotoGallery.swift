@@ -237,7 +237,7 @@ private struct DevicePhotoPager: View {
         self.profile = profile
         self.stampProfiles = stampProfiles
         self.returnToCamera = returnToCamera
-        _items = State(initialValue: items)
+        _items = State(initialValue: GalleryTimelineOrder.indices(for: items.map { $0.asset.creationDate }).map { items[$0] })
         _selection = State(initialValue: initialID)
     }
 
@@ -268,7 +268,7 @@ private struct DevicePhotoPager: View {
                     }.tag(item.id)
                 }
             }.tabViewStyle(.page(indexDisplayMode: .never))
-            GalleryFilmstrip(items: items, selection: $selection) { item in
+            GalleryFilmstrip(items: items, selection: $selection, date: { $0.asset.creationDate }) { item in
                 DeviceThumbnail(asset: item.asset)
             }
             if let current { controls(current) }

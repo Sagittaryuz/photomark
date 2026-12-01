@@ -251,12 +251,7 @@ private struct ProfileAreaEditor: View {
                 }
                 .overlay { Image(systemName: "plus").foregroundStyle(.yellow).allowsHitTesting(false) }
                 VStack(spacing: 4) {
-                    Menu {
-                        Picker("Visualização", selection: $appearance) {
-                            ForEach(PhotomarkMapAppearance.allCases) { item in Text(item.rawValue).tag(item) }
-                        }
-                    } label: { Image(systemName: "map.fill").frame(width: 44, height: 44) }
-                        .accessibilityLabel("Tipo de mapa").accessibilityValue(appearance.rawValue)
+                    PhotomarkMapStylePicker(appearance: $appearance)
                     Button {
                         FotomarcoHaptics.play(.buttons)
                         position = .camera(MapCamera(centerCoordinate: mapCenter, distance: mapDistance, heading: 0, pitch: 0))
@@ -274,10 +269,7 @@ private struct ProfileAreaEditor: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 20))
             .overlay(alignment: .topLeading) {
-                Button { FotomarcoHaptics.play(.buttons); searching = true } label: {
-                    Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
-                        .modifier(GalleryControlSurface(rounded: true))
-                }.accessibilityLabel("Pesquisar lugar").padding(12)
+                PhotomarkMapSearchButton { searching = true }.padding(12)
             }
             if !locationKnown { Text("Aguardando localização. Você também pode pesquisar ou escolher um lugar no mapa.").font(.caption).foregroundStyle(.secondary) }
             TextField("Nome do local", text: $area.name).textFieldStyle(.roundedBorder)

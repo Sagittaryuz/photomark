@@ -20,6 +20,9 @@ funções, os gestos e a semântica acessível de cada controle ao reaplicar o e
 | Carimbo e perfis | `StampProfilesStore.swift`, `StampLayoutEditor.swift`, `PhotoProfileIndex.swift` e arquivos de renderização do carimbo em `Momentra/`. |
 | Elementos visuais | `Momentra/Assets.xcassets` mantém ícones, marcas dos provedores, cores e imagens locais. O repositório do site mantém ilustrações, logos e estilos da landing page. |
 
+As faixas horizontais de fotos no mapa e nos visualizadores usam `GalleryFilmstrip`: miniaturas de 40 × 44 pt, ordem cronológica, separadores por dia e data temporária durante o deslizamento. O mapa usa `PhotomarkMapStylePicker` e `PhotomarkMapSearchButton` também compartilhados com o mapa da câmera e o editor de localização. As funções de cada mapa e seus filtros continuam independentes.
+O inventário de responsabilidades e os pontos que exigem verificação antes de consolidar código ficam em [INVENTARIO-COMPONENTES.md](INVENTARIO-COMPONENTES.md).
+
 No macOS, gere o projeto Fotomarco a partir da definição versionada. A mudança de nome não altera o esquema interno Momentra, o produto Momentra.app, o bundle ID, os callbacks ou o contrato de distribuição do instalador privado.
 
 ```sh

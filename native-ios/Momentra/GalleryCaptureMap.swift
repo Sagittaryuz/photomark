@@ -86,8 +86,7 @@ struct GalleryCaptureMap: View {
     @State private var coincidentPhotos: GalleryMapCoincidentPhotos?
     @State private var pendingPhoto: GalleryItem?
     @State private var nearbyPhotos: [GalleryItem]?
-    @State private var nearbyScrollID: GalleryItem.ID?
-    @GestureState private var timelineDragging = false
+    @State private var nearbySelection: GalleryItem.ID = ""
     @State private var pressPoint: CGPoint?
     @State private var pressTask: Task<Void, Never>?
     @State private var pressExpanded = false
@@ -187,12 +186,7 @@ struct GalleryCaptureMap: View {
             }
             }
             VStack(spacing: 4) {
-                Menu {
-                    Picker("Visualização", selection: $appearance) {
-                        ForEach(PhotomarkMapAppearance.allCases) { item in Text(item.rawValue).tag(item) }
-                    }
-                } label: { Image(systemName: "map.fill").frame(width: 44, height: 44) }
-                    .accessibilityLabel("Tipo de mapa").accessibilityValue(appearance.rawValue)
+                PhotomarkMapStylePicker(appearance: $appearance)
                 Button {
                     FotomarcoHaptics.play(.gallery)
                     if let location = currentLocation.location {
@@ -227,10 +221,7 @@ struct GalleryCaptureMap: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            Button { FotomarcoHaptics.play(.gallery); searching = true } label: {
-                Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
-                    .modifier(GalleryControlSurface(rounded: true))
-            }.accessibilityLabel("Pesquisar lugar").padding(12)
+            PhotomarkMapSearchButton(haptic: .gallery) { searching = true }.padding(12)
         }
         .overlay(alignment: .bottom) {
             if let nearbyPhotos {
@@ -327,46 +318,14 @@ struct GalleryCaptureMap: View {
         HStack(spacing: 8) {
             if photos.isEmpty { Text("Nenhuma foto nesta região").font(.footnote).padding(8) }
             else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 6) {
-                        ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
-                            HStack(spacing: 6) {
-                                if index > 0 && !Self.sameDay(photos[index - 1].date, photo.date) {
-                                    Rectangle().fill(.white.opacity(0.55)).frame(width: 1, height: 52)
-                                        .padding(.horizontal, 5).accessibilityHidden(true)
-                                }
-                                Button { FotomarcoHaptics.play(.gallery); open(photo) } label: {
-                                    photo.mapThumbnail().frame(width: 64, height: 64).clipped()
-                                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                                }.buttonStyle(.plain).accessibilityLabel("Abrir foto")
-                            }.id(photo.id)
-                        }
-                    }.scrollTargetLayout()
-                }
-                .scrollPosition(id: $nearbyScrollID, anchor: .center)
-                .simultaneousGesture(DragGesture(minimumDistance: 4).updating($timelineDragging) { _, state, _ in state = true })
-                .overlay(alignment: .top) {
-                    if timelineDragging, let date = photos.first(where: { $0.id == nearbyScrollID })?.date ?? photos.first?.date {
-                        VStack(spacing: 0) {
-                            Text(date, format: .dateTime.day().month(.abbreviated).year().locale(Locale(identifier: "pt_BR")))
-                                .font(.caption.weight(.semibold)).padding(.horizontal, 9).padding(.vertical, 5)
-                                .modifier(GalleryControlSurface(rounded: true, interactive: false))
-                            Image(systemName: "triangle.fill").font(.system(size: 9)).rotationEffect(.degrees(180))
-                        }
-                        .offset(y: -36).transition(.scale.combined(with: .opacity)).allowsHitTesting(false)
-                    }
-                }.animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: timelineDragging)
+                GalleryFilmstrip(items: photos, selection: $nearbySelection, overlayBackground: true,
+                                 date: { $0.date }, onSelect: { open($0) }) { $0.mapThumbnail() }
             }
             Button { nearbyPhotos = nil } label: {
                 Image(systemName: "xmark").frame(width: 36, height: 44)
             }.accessibilityLabel("Fechar fotos da região")
         }
         .padding(8).modifier(GalleryControlSurface(interactive: false))
-    }
-
-    private static func sameDay(_ first: Date?, _ second: Date?) -> Bool {
-        guard let first, let second else { return first == nil && second == nil }
-        return Calendar.current.isDate(first, inSameDayAs: second)
     }
 
     private func recenter(on location: CLLocation) {

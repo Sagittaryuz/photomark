@@ -2,6 +2,13 @@ import XCTest
 @testable import Momentra
 
 final class GallerySelectionRangeTests: XCTestCase {
+    func testTimelineOrdersDatesAndKeepsEqualDatesStable() {
+        let old = Date(timeIntervalSince1970: 100), recent = Date(timeIntervalSince1970: 200)
+        XCTAssertEqual(GalleryTimelineOrder.indices(for: [recent, old, recent, nil]), [3, 1, 0, 2])
+        XCTAssertTrue(GalleryTimelineOrder.sameDay(old, old))
+        XCTAssertTrue(GalleryTimelineOrder.sameDay(nil, nil))
+        XCTAssertFalse(GalleryTimelineOrder.sameDay(old, nil))
+    }
     func testExternalDragSuppliesEachSelectedPhotoOnlyOnce() {
         struct Item: Identifiable { let id: String }
         let photos = [Item(id: "a"), Item(id: "b"), Item(id: "c")]

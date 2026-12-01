@@ -122,37 +122,83 @@ struct GalleryDetailGrid<Item: Identifiable, Tile: View>: View {
     }
 }
 
+enum GalleryTimelineOrder {
+    static func indices(for dates: [Date?]) -> [Int] {
+        dates.indices.sorted { left, right in
+            let a = dates[left] ?? .distantPast, b = dates[right] ?? .distantPast
+            return a == b ? left < right : a < b
+        }
+    }
+    static func sameDay(_ first: Date?, _ second: Date?) -> Bool {
+        guard let first, let second else { return first == nil && second == nil }
+        return Calendar.current.isDate(first, inSameDayAs: second)
+    }
+}
+
 struct GalleryFilmstrip<Item: Identifiable, Tile: View>: View {
     let items: [Item]
     @Binding var selection: Item.ID
     var overlayBackground = false
+    var date: (Item) -> Date? = { _ in nil }
+    var onSelect: ((Item) -> Void)? = nil
     @ViewBuilder let tile: (Item) -> Tile
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var dragging = false
+    @State private var scrollID: Item.ID?
+    @State private var timelineOrder: [Int] = []
 
     var body: some View {
-        ScrollViewReader { reader in
+        let indices = timelineOrder.count == items.count ? timelineOrder : Array(items.indices)
+        let orderedItems = indices.map { items[$0] }
+        return ScrollViewReader { reader in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 5) {
-                    ForEach(items) { item in
-                        Button { FotomarcoHaptics.play(.gallery); selection = item.id } label: {
-                            tile(item)
-                                .frame(width: 40, height: 44).clipped()
-                                .clipShape(RoundedRectangle(cornerRadius: 5))
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 5).strokeBorder(
-                                        selection == item.id ? .yellow : .clear, lineWidth: 2)
-                                }
+                    ForEach(Array(orderedItems.enumerated()), id: \.element.id) { index, item in
+                        HStack(spacing: 5) {
+                            if index > 0 && !GalleryTimelineOrder.sameDay(date(orderedItems[index - 1]), date(item)) {
+                                Rectangle().fill(.white.opacity(0.55)).frame(width: 1, height: 40)
+                                    .padding(.horizontal, 4).accessibilityHidden(true)
+                            }
+                            Button { FotomarcoHaptics.play(.gallery); selection = item.id; onSelect?(item) } label: {
+                                tile(item)
+                                    .frame(width: 40, height: 44).clipped()
+                                    .clipShape(RoundedRectangle(cornerRadius: 5))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 5).strokeBorder(
+                                            selection == item.id ? .yellow : .clear, lineWidth: 2)
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Abrir item")
+                            .accessibilityAddTraits(selection == item.id ? .isSelected : [])
                         }
-                        .buttonStyle(.plain)
                         .id(item.id)
-                        .accessibilityLabel("Abrir item")
-                        .accessibilityAddTraits(selection == item.id ? .isSelected : [])
                     }
                 }
                 .padding(.horizontal, 12)
+                .scrollTargetLayout()
             }
             .scrollIndicators(.hidden)
-            .onAppear { reader.scrollTo(selection, anchor: .center) }
+            .scrollPosition(id: $scrollID, anchor: .center)
+            .simultaneousGesture(DragGesture(minimumDistance: 4).updating($dragging) { _, state, _ in state = true })
+            .overlay(alignment: .top) {
+                if dragging, let item = orderedItems.first(where: { $0.id == scrollID }) ?? orderedItems.first, let value = date(item) {
+                    VStack(spacing: 0) {
+                        Text(value, format: .dateTime.day().month(.abbreviated).year().locale(GalleryDateSelection.brazilianLocale))
+                            .font(.caption.weight(.semibold)).padding(.horizontal, 9).padding(.vertical, 5)
+                            .modifier(GalleryControlSurface(rounded: true, interactive: false))
+                        Image(systemName: "triangle.fill").font(.system(size: 9)).rotationEffect(.degrees(180))
+                    }
+                    .offset(y: -36).transition(.scale.combined(with: .opacity)).allowsHitTesting(false)
+                }
+            }.animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: dragging)
+            .onAppear {
+                timelineOrder = GalleryTimelineOrder.indices(for: items.map(date))
+                reader.scrollTo(selection, anchor: .center)
+            }
+            .onChange(of: items.map(\.id)) { _, _ in timelineOrder = GalleryTimelineOrder.indices(for: items.map(date)) }
+            .onChange(of: items.map(date)) { _, _ in timelineOrder = GalleryTimelineOrder.indices(for: items.map(date)) }
+            .onChange(of: timelineOrder) { _, _ in reader.scrollTo(selection, anchor: .center) }
             .onChange(of: selection) { _, id in
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { reader.scrollTo(id, anchor: .center) }
             }
@@ -160,4 +206,5 @@ struct GalleryFilmstrip<Item: Identifiable, Tile: View>: View {
         .frame(height: 54)
         .background(overlayBackground ? Color.clear : Color.black)
     }
+
 }

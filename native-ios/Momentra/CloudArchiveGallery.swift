@@ -878,7 +878,7 @@ private struct ArchiveGalleryPager: View {
         self.destination = destination
         self.returnToCamera = returnToCamera
         self.didTrash = didTrash
-        _items = State(initialValue: items)
+        _items = State(initialValue: GalleryTimelineOrder.indices(for: items.map(\.date)).map { items[$0] })
         _selection = State(initialValue: initialID)
     }
 
@@ -910,7 +910,7 @@ private struct ArchiveGalleryPager: View {
                     }.tag(photo.id)
                 }
             }.tabViewStyle(.page(indexDisplayMode: .never))
-            GalleryFilmstrip(items: items, selection: $selection) { photo in
+            GalleryFilmstrip(items: items, selection: $selection, date: { $0.date }) { photo in
                 ArchiveGalleryImage(photo: photo, images: images)
             }
             if let current { controls(current) }
