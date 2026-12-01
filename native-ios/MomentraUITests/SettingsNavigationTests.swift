@@ -1,6 +1,19 @@
 import XCTest
 
 final class SettingsNavigationTests: XCTestCase {
+    func testLongPressOnMapShowsNearbyPhotosThatCanBeOpened() {
+        let app = XCUIApplication()
+        app.launchArguments += ["--test-map-overlap"]
+        app.launch()
+        let marker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gallery.map.marker.")).firstMatch
+        XCTAssertTrue(marker.waitForExistence(timeout: 10))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.70, dy: 0.50)).press(forDuration: 1.4)
+        XCTAssertTrue(app.buttons["Fechar fotos da região"].waitForExistence(timeout: 8))
+        let photo = app.buttons.matching(identifier: "Abrir foto").firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 8))
+        photo.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Selecionada ")).firstMatch.waitForExistence(timeout: 8))
+    }
     func testLiveStyleRendersSyntheticFrameOnGPU() {
         let app = XCUIApplication()
         app.launchArguments += ["--test-style-preview"]
