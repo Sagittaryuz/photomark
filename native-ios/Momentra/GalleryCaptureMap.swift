@@ -31,6 +31,12 @@ private struct GalleryMapCoincidentPhotos: Identifiable {
     let markers: [GalleryMapMarker]
 }
 
+enum GalleryMapHitTesting {
+    static func overlaps(_ first: CGPoint, _ second: CGPoint) -> Bool {
+        abs(first.x - second.x) < 72 && abs(first.y - second.y) < 88
+    }
+}
+
 enum GalleryMapBinning {
     static func key(latitude: Double, longitude: Double, span: Double) -> String {
         let size = max(0.0001, min(90, span / 5))
@@ -96,13 +102,19 @@ struct GalleryCaptureMap: View {
     var body: some View {
         let markers = clusters
         return ZStack(alignment: .topTrailing) {
+            MapReader { proxy in
             Map(position: $position) {
                 ForEach(markers) { cluster in
                     Annotation("Foto", coordinate: cluster.coordinate, anchor: .bottom) {
                         Button {
                             FotomarcoHaptics.play(.gallery)
-                            let sameLocation = markers.filter {
-                                $0.coordinate.latitude == cluster.coordinate.latitude && $0.coordinate.longitude == cluster.coordinate.longitude
+                            let selectedPoint = proxy.convert(cluster.coordinate, to: .local)
+                            let sameLocation = markers.filter { marker in
+                                if marker.id == cluster.id { return true }
+                                if let selectedPoint, let point = proxy.convert(marker.coordinate, to: .local) {
+                                    return GalleryMapHitTesting.overlaps(selectedPoint, point)
+                                }
+                                return marker.coordinate.latitude == cluster.coordinate.latitude && marker.coordinate.longitude == cluster.coordinate.longitude
                             }
                             if sameLocation.count == 1 { open(cluster.item) }
                             else { coincidentPhotos = .init(id: cluster.id, markers: sameLocation) }
@@ -120,6 +132,7 @@ struct GalleryCaptureMap: View {
                 if abs(mapHeading - context.camera.heading) >= 0.5 { mapHeading = context.camera.heading }
             }
             .accessibilityLabel("Mapa das capturas do Photomark")
+            }
             VStack(spacing: 4) {
                 Menu {
                     Picker("Visualização", selection: $appearance) {
@@ -216,7 +229,7 @@ struct GalleryCaptureMap: View {
                         }
                     }.padding()
                 }
-                .navigationTitle("Fotos neste local")
+                .navigationTitle("Fotos próximas")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { coincidentPhotos = nil } } }
             }
@@ -262,7 +275,10 @@ struct GalleryMapOverlapFixture: View {
 
     init() {
         let date = Date(timeIntervalSince1970: 1_700_000_000)
-        let records = Self.ids.map { GalleryMapRecord(id: $0.uuidString, latitude: -17.88, longitude: -51.71) }
+        // Some points coincide and others are merely close enough to overlap on screen.
+        let records = Self.ids.enumerated().map { index, id in
+            GalleryMapRecord(id: id.uuidString, latitude: -17.88 + Double(index / 2) * 0.000005, longitude: -51.71)
+        }
         _store = StateObject(wrappedValue: GalleryMapStore(testRecords: records))
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("photomark-map-test", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

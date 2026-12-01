@@ -3,6 +3,13 @@ import MapKit
 @testable import Momentra
 
 final class GalleryMapTests: XCTestCase {
+    func testMarkerHitAreasDetectOverlappingThumbnails() {
+        let origin = CGPoint(x: 100, y: 100)
+        XCTAssertTrue(GalleryMapHitTesting.overlaps(origin, CGPoint(x: 171, y: 187)))
+        XCTAssertTrue(GalleryMapHitTesting.overlaps(origin, origin))
+        XCTAssertFalse(GalleryMapHitTesting.overlaps(origin, CGPoint(x: 172, y: 100)))
+        XCTAssertFalse(GalleryMapHitTesting.overlaps(origin, CGPoint(x: 100, y: 188)))
+    }
     func testFramingCoversPhotosAndUsesAUsefulZoomForOneLocation() throws {
         let points = [CLLocationCoordinate2D(latitude: -17.9, longitude: -51.8),
                       CLLocationCoordinate2D(latitude: -17.7, longitude: -51.4)]
