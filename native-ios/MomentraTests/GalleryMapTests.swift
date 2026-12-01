@@ -20,6 +20,21 @@ final class GalleryMapTests: XCTestCase {
         XCTAssertEqual(result.map(\.id), [oldest.item.id, newest.item.id])
         XCTAssertTrue(GalleryCaptureMap.photos(in: [oldest], center: center, radius: 0).isEmpty)
     }
+
+    func testAreaKeepsStampedCopyWhenOriginalAndProcessedShareCapture() {
+        let center = CLLocationCoordinate2D(latitude: -17.88, longitude: -51.71)
+        let id = UUID(), date = Date(timeIntervalSince1970: 100)
+        func marker(processed: Bool) -> GalleryMapMarker {
+            let folder = processed ? "/Processed/" : "/Originals/"
+            let file = OriginalFile(url: URL(fileURLWithPath: folder + id.uuidString + ".jpg"),
+                                    isVideo: false, isProcessed: processed, date: date)
+            return GalleryMapMarker(id: id.uuidString, coordinate: center,
+                                    item: GalleryItem(source: .capture(file), date: date, profile: nil))
+        }
+        let original = marker(processed: false), stamped = marker(processed: true)
+        let photos = GalleryCaptureMap.photos(in: [original, stamped], center: center, radius: 100)
+        XCTAssertEqual(photos.map(\.id), [stamped.item.id])
+    }
     func testMarkerHitAreasDetectOverlappingThumbnails() {
         let origin = CGPoint(x: 100, y: 100)
         XCTAssertTrue(GalleryMapHitTesting.overlaps(origin, CGPoint(x: 171, y: 187)))

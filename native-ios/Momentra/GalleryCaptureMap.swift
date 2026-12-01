@@ -307,14 +307,20 @@ struct GalleryCaptureMap: View {
     static func photos(in markers: [GalleryMapMarker], center: CLLocationCoordinate2D, radius: CLLocationDistance) -> [GalleryItem] {
         guard radius.isFinite, radius > 0 else { return [] }
         let location = CLLocation(latitude: center.latitude, longitude: center.longitude)
-        let sorted = markers.filter {
+        let matching = markers.filter {
             location.distance(from: CLLocation(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)) <= radius
-        }.map(\.item).sorted {
+        }.map(\.item)
+        var chosen: [String: GalleryItem] = [:]
+        for item in matching {
+            let key = item.captureIDForUpload?.uuidString ?? item.id
+            if chosen[key] == nil || (item.id.hasSuffix("/processed") && !(chosen[key]?.id.hasSuffix("/processed") ?? false)) {
+                chosen[key] = item
+            }
+        }
+        return chosen.values.sorted {
             if $0.date == $1.date { return $0.id < $1.id }
             return ($0.date ?? .distantPast) < ($1.date ?? .distantPast)
         }
-        var seen = Set<String>()
-        return sorted.filter { seen.insert($0.captureIDForUpload?.uuidString ?? $0.id).inserted }
     }
 
     private func nearbyStrip(_ photos: [GalleryItem]) -> some View {
