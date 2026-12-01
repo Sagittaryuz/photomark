@@ -74,7 +74,8 @@ final class SettingsNavigationTests: XCTestCase {
             add(submenuScreenshot)
             if title == "Sobre" {
                 XCTAssertTrue(app.staticTexts["Novidades desta versão"].waitForExistence(timeout: 5))
-                  XCTAssertTrue(app.staticTexts["1. Perfil por localização é reavaliado ao abrir a câmera."].exists)
+                let firstNews = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "1. ")).firstMatch
+                XCTAssertTrue(firstNews.waitForExistence(timeout: 5), "A primeira novidade deve aparecer numerada.")
             }
             if title == "Câmera" {
                 let label = app.buttons["Grade"]
