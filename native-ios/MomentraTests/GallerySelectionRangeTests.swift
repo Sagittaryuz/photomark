@@ -2,12 +2,13 @@ import XCTest
 @testable import Momentra
 
 final class GallerySelectionRangeTests: XCTestCase {
-    func testExternalDragIncludesOnlySelectedPhotosAndRequiresSelectedAnchor() {
+    func testExternalDragSuppliesEachSelectedPhotoOnlyOnce() {
         struct Item: Identifiable { let id: String }
         let photos = [Item(id: "a"), Item(id: "b"), Item(id: "c")]
-        XCTAssertEqual(GalleryDragSelection.items(photos, selected: ["a", "c"], anchor: "c", selecting: true).map(\.id), ["a", "c"])
-        XCTAssertTrue(GalleryDragSelection.items(photos, selected: ["a", "c"], anchor: "b", selecting: true).isEmpty)
-        XCTAssertTrue(GalleryDragSelection.items(photos, selected: ["a"], anchor: "a", selecting: false).isEmpty)
+        let selected = Set(["a", "c"])
+        let dragged = photos.flatMap { GalleryDragSelection.item($0, selected: selected, selecting: true) }
+        XCTAssertEqual(dragged.map(\.id), ["a", "c"])
+        XCTAssertTrue(GalleryDragSelection.item(photos[0], selected: selected, selecting: false).isEmpty)
     }
     func testDragSelectsContiguousRangeInEitherDirection() {
         let items = ["a", "b", "c", "d", "e"]

@@ -13,9 +13,9 @@ enum GallerySelectionRange {
 }
 
 enum GalleryDragSelection {
-    static func items<Item: Identifiable>(_ items: [Item], selected: Set<Item.ID>, anchor: Item.ID, selecting: Bool) -> [Item] where Item.ID: Hashable {
-        guard selecting, selected.contains(anchor) else { return [] }
-        return items.filter { selected.contains($0.id) }
+    static func item<Item: Identifiable>(_ item: Item, selected: Set<Item.ID>, selecting: Bool) -> [Item] where Item.ID: Hashable {
+        guard selecting, selected.contains(item.id) else { return [] }
+        return [item]
     }
 }
 
@@ -219,11 +219,14 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
         func collectionView(_ collectionView: UICollectionView, itemsForBeginning session: UIDragSession, at indexPath: IndexPath) -> [UIDragItem] {
             let item = parent.groups[indexPath.section].items[indexPath.item]
             guard let makeItems = parent.dragItems else { return [] }
-            let selectedItems = GalleryDragSelection.items(parent.groups.flatMap(\.items), selected: parent.selected,
-                                                          anchor: item.id, selecting: parent.selecting)
+            // UIKit invokes this delegate once for every selected index path.
+            let selectedItems = GalleryDragSelection.item(item, selected: parent.selected, selecting: parent.selecting)
             guard !selectedItems.isEmpty else { return [] }
             shareHold?.cancel(); shareHold = nil
             return makeItems(selectedItems)
+        }
+        func collectionView(_ collectionView: UICollectionView, dragSessionWillBegin session: UIDragSession) {
+            FotomarcoHaptics.play(.galleryHold)
         }
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             scrollGeneration += 1

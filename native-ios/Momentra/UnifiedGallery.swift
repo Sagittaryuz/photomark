@@ -754,7 +754,6 @@ struct OriginalsView: View {
 
     private func makeDragItems(_ items: [GalleryItem]) -> [UIDragItem] {
         guard !items.isEmpty else { return [] }
-        FotomarcoHaptics.play(.galleryHold)
         return items.map { item in
             let provider = NSItemProvider()
             let type = item.isVideo ? UTType.movie.identifier : UTType.image.identifier
