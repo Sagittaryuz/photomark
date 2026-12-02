@@ -16,4 +16,6 @@ Este documento registra evidências e pendências; não é uma aprovação de pu
 
 A execução [46791033315](https://github.com/Sagittaryuz/photomark/actions/runs/46791033315), anterior à mudança do nome e símbolo da ação, terminou com 344 testes nativos e 5 testes de interface aprovados no simulador. A execução [46792995684](https://github.com/Sagittaryuz/photomark/actions/runs/46792995684) teve 344 testes nativos aprovados, mas falhou no teste de interface de busca do mapa; a medição da fila foi extraída dessa execução. Não extrapolar os resultados de uma revisão para alterações posteriores sem nova validação.
 
+As capturas `Configurações principais` e `Configurações - Armazenamento` do artefato privado `settings-ui-attachments` da execução 46791033315 foram conferidas visualmente: as opções de sincronização e cache estão visíveis e legíveis no tamanho registrado. A captura usa dados de teste e não demonstra o estado de contas reais nem a aparência em todos os tamanhos de tela.
+
 Publicação depende de testes aplicáveis, assinatura verificável com a mesma identidade instalada e confirmação do atualizador. Permanecem pendentes validações físicas e de duas contas; não desinstalar o app nem alterar ou excluir fotos para testar.
