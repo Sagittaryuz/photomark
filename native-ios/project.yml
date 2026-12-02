@@ -46,13 +46,10 @@ targets:
         embed: true
       - target: MomentraCameraControl
         embed: true
-      - target: PhotomarkPhotoAction
-        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: br.com.momentra.camera
         PRODUCT_NAME: Momentra
-        CODE_SIGN_ENTITLEMENTS: Entitlements/PhotomarkShared.entitlements
         OTHER_LDFLAGS: '$(inherited) -ObjC'
         MOMENTRA_INSTALLER_HOST: momentra-atualizacoes.mrpires72.workers.dev
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
