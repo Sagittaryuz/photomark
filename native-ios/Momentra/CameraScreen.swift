@@ -1382,6 +1382,8 @@ struct CameraScreen: View {
         Section("Armazenamento") {
             NavigationLink {
                 CloudSyncOverview(retry: retryCloudCaptures, network: cloudNetwork,
+                                  organizationProfiles: stampProfiles.organizationProfiles,
+                                  organizationProfileUserID: stampProfiles.organizationIdentityUserID,
                                   personalNeedsAttention: archiveStatus.needsAttention,
                                   businessNeedsAttention: businessArchiveStatus.needsAttention,
                                   issues: archiveStatus.issues)

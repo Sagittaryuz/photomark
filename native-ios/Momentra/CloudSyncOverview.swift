@@ -22,6 +22,16 @@ struct CloudSyncSnapshot: Sendable {
     var unreadable = 0
     var unavailable = false
 
+    static func organizationTitle(id: UUID, provider: CloudDeliveryPlan.Provider, profiles: [StampProfile],
+                                  profileUserID: String?, currentUserID: String?, verified: Bool) -> String {
+        let name: String?
+        if verified, let userID = currentUserID, !userID.isEmpty, userID == profileUserID {
+            name = profiles.first(where: { $0.id == id })?.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else { name = nil }
+        let providerName = provider == .googleDrive ? "Google Drive" : "OneDrive"
+        return "\(providerName) · \(name.flatMap { $0.isEmpty ? nil : $0 } ?? "organização")"
+    }
+
     mutating func record(_ capture: CloudArchiveJournal.Capture) {
         for delivery in capture.plan.deliveries {
             let key = Row.Key.personal(delivery.destination)
@@ -67,6 +77,8 @@ struct CloudSyncSnapshot: Sendable {
 struct CloudSyncOverview: View {
     let retry: () -> Void
     @ObservedObject var network: CloudNetworkMonitor
+    let organizationProfiles: [StampProfile]
+    let organizationProfileUserID: String?
     let personalNeedsAttention: Bool
     let businessNeedsAttention: Bool
     let issues: [String]
@@ -127,8 +139,9 @@ struct CloudSyncOverview: View {
             let provider = destination.provider == .googleDrive ? "Google Drive" : "OneDrive"
             guard let account = accounts.accounts.first(where: { $0.id == destination }) else { return "\(provider) · conta indisponível" }
             return "\(provider) · \(account.label)"
-        case .organization(_, let provider):
-            return "\(provider == .googleDrive ? "Google Drive" : "OneDrive") · organização"
+        case .organization(let id, let provider):
+            return CloudSyncSnapshot.organizationTitle(id: id, provider: provider, profiles: organizationProfiles,
+                profileUserID: organizationProfileUserID, currentUserID: identity.userID, verified: identity.emailVerified)
         }
     }
 
