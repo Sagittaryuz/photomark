@@ -41,6 +41,12 @@ struct CloudArchiveJournal {
         }
     }
 
+    struct PendingSnapshot {
+        let ids: [UUID]
+        let pending: Set<UUID>
+        let readable: [Capture]
+    }
+
     let root: URL
     private var directory: URL { root.appendingPathComponent("CloudArchivePending", isDirectory: true) }
 
@@ -119,6 +125,21 @@ struct CloudArchiveJournal {
         return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }
             .compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }
+    }
+
+    /// Inspect each journal once per snapshot. An unreadable entry remains
+    /// pending so it is never mistaken for a verified upload.
+    func pendingSnapshot() throws -> PendingSnapshot {
+        let ids = try ids()
+        var pending = Set<UUID>()
+        var readable: [Capture] = []
+        for id in ids {
+            do {
+                let item = try read(id)
+                if !item.finished { pending.insert(id); readable.append(item) }
+            } catch { pending.insert(id) }
+        }
+        return PendingSnapshot(ids: ids, pending: pending, readable: readable)
     }
 
     func read(_ id: UUID) throws -> Capture {

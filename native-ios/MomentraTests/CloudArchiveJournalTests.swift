@@ -2,6 +2,47 @@ import XCTest
 @testable import Momentra
 
 final class CloudArchiveJournalTests: XCTestCase {
+    func testPendingSnapshotKeepsUnreadableEntriesAndMatchesTwoPassBaseline() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = CloudArchiveJournal(root: root)
+        let destination = try XCTUnwrap(CloudDeliveryPlan.Destination(provider: .oneDrive, accountHash: String(repeating: "a", count: 64)))
+        let plan = try XCTUnwrap(CloudDeliveryPlan(keepLocal: true, destinations: [destination], keepOriginal: false))
+        for _ in 0..<120 { try journal.enqueue(id: UUID(), date: Date(), originalExtension: "jpg", plan: plan) }
+        let completeID = UUID()
+        try journal.enqueue(id: completeID, date: Date(), originalExtension: "jpg", plan: plan)
+        var complete = try journal.read(completeID)
+        complete.plan.confirm(destination: destination, originalID: nil, stampedID: "verified")
+        complete.finished = true
+        try journal.write(complete)
+        let brokenID = UUID()
+        let broken = root.appendingPathComponent("CloudArchivePending").appendingPathComponent(brokenID.uuidString + ".json")
+        try Data("invalid".utf8).write(to: broken)
+
+        func baseline() throws -> (Set<UUID>, Set<UUID>) {
+            let ids = try journal.ids()
+            let readable = ids.compactMap { try? journal.read($0) }.filter { !$0.finished }
+            let pending = Set(ids.filter { (try? journal.read($0).finished) != true })
+            return (pending, Set(readable.map(\.id)))
+        }
+        // Same files, process and repetitions: informational only, not a
+        // statement about user-facing latency on a physical device.
+        var baselineSeconds = 0.0, snapshotSeconds = 0.0
+        for _ in 0..<3 {
+            var start = Date()
+            let old = try baseline()
+            baselineSeconds += Date().timeIntervalSince(start)
+            start = Date()
+            let snapshot = try journal.pendingSnapshot()
+            snapshotSeconds += Date().timeIntervalSince(start)
+            XCTAssertEqual(snapshot.pending, old.0)
+            XCTAssertEqual(Set(snapshot.readable.map(\.id)), old.1)
+            XCTAssertTrue(snapshot.pending.contains(brokenID))
+            XCTAssertFalse(snapshot.pending.contains(completeID))
+        }
+        print("QUEUE_SNAPSHOT_BENCH files=122 repetitions=3 baseline_seconds=\(baselineSeconds) snapshot_seconds=\(snapshotSeconds)")
+    }
+
     func testBusinessDedupJournalCannotDisableLocalRetention() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

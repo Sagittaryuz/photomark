@@ -21,10 +21,9 @@ actor CloudArchiveDelivery {
         var changedDestinations = Set<CloudDeliveryPlan.Destination>()
         do {
             let journal = try CloudArchiveJournal.documents()
-            let ids = try journal.ids()
-            let pendingItems = ids.compactMap { try? journal.read($0) }.filter { !$0.finished }
-            let pending = Set(ids.filter { (try? journal.read($0).finished) != true })
-            let destinations = Dictionary(uniqueKeysWithValues: pendingItems.map { ($0.id, $0.plan.deliveries) })
+            let snapshot = try journal.pendingSnapshot()
+            let ids = snapshot.ids, pending = snapshot.pending
+            let destinations = Dictionary(uniqueKeysWithValues: snapshot.readable.map { ($0.id, $0.plan.deliveries) })
             await MainActor.run {
                 CloudUploadProgress.shared.preparePending(pending)
                 CloudUploadProgress.shared.prepareDestinations(destinations)
