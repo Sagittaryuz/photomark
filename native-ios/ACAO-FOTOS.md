@@ -12,6 +12,8 @@ O perfil de provisionamento existente contém grupos, mas a inspeção local nã
 
 A candidata **0.1.85 (108)** foi compilada sem assinatura na execução [46797778420](https://github.com/Sagittaryuz/photomark/actions/runs/46797778420). A inspeção do IPA confirmou o bundle principal `br.com.momentra.camera`, a extensão `br.com.momentra.camera.photoaction`, o ponto `com.apple.ui-services` e a ativação para uma imagem. O SHA-256 desse IPA **sem assinatura** é `4ff92aaed9411ed5129d14d49f4c07b205788321687b61e741630327f49fd712`. Ele é apenas um artefato de desenvolvimento, não um instalador para o iPhone. A revisão funcional anterior passou em 344 testes nativos e 5 de interface no simulador; a validação da candidata continua em execução.
 
+Uma revisão posterior incluiu o nome “Carimbar com Photomark” e o símbolo de sistema `camera.fill` na ação, usando `CFBundleSymbolName`, conforme a [documentação da Apple](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleicons/cfbundleprimaryicon/cfbundlesymbolname). Essa alteração não está no IPA de hash acima e está sendo validada na execução [46801266006](https://github.com/Sagittaryuz/photomark/actions/runs/46801266006). A aparência e a presença da ação no Fotos ainda precisam ser verificadas no iPhone com assinatura compatível.
+
 ## Etapas restantes
 
 1. Validar a extensão iOS Action, que recebe imagens pelo `NSItemProvider` e apresenta os perfis autorizados. Compartilhar somente dados necessários por um App Group efetivamente provisionado para ambos os processos.
