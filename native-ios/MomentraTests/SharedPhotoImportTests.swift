@@ -5,6 +5,15 @@ import XCTest
 @testable import Momentra
 
 final class SharedPhotoImportTests: XCTestCase {
+    func testMissingCaptureDateIsNotReplacedByCurrentTime() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = try createImage(in: root)
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
+        XCTAssertNil(SharedPhotoReviewView.captureDate(source))
+    }
+
     func testFinishesLocalStampedCopyAndKeepsSharedSource() async throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)

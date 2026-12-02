@@ -4,6 +4,20 @@ import SwiftUI
 
 @MainActor
 final class CloudUploadProgressTests: XCTestCase {
+    func testConcurrentDestinationsDoNotCompleteEachOthersProgress() {
+        let tracker = CloudUploadProgress.shared, id = UUID()
+        defer { tracker.discard(id) }
+        tracker.preparePending([id]); tracker.prepareBusinessPending([id])
+        tracker.start(id); tracker.start(id, queue: .business)
+        tracker.set(id, fraction: 0.8)
+        tracker.set(id, fraction: 0.4, queue: .business)
+        tracker.finish(id)
+        XCTAssertEqual(tracker.values[id], 0.4)
+        tracker.set(id, fraction: 0.6, queue: .business)
+        XCTAssertEqual(tracker.values[id], 0.6)
+        tracker.finish(id, queue: .business)
+        XCTAssertEqual(tracker.values[id], 1)
+    }
     func testVerifiedOrganizationDuplicateIsNotShownAsPending() throws {
         let tracker = CloudUploadProgress.shared, id = UUID()
         let destination = try XCTUnwrap(CloudDeliveryPlan.Destination(provider: .oneDrive, accountHash: String(repeating: "b", count: 64)))

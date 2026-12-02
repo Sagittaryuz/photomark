@@ -50,14 +50,14 @@ actor BusinessArchiveDelivery {
                 do {
                     try Task.checkCancellation()
                     let token = try await BusinessIdentity.shared.verifiedToken(expectedUserID: item.userID)
-                    await MainActor.run { CloudUploadProgress.shared.start(item.id) }
+                    await MainActor.run { CloudUploadProgress.shared.start(item.id, queue: .business) }
                     try await deliver(item, journal: journal, api: api, token: token)
                     await MainActor.run {
                         CloudUploadProgress.shared.setBusinessDestination(item, fraction: 1, verified: true)
-                        CloudUploadProgress.shared.finish(item.id)
+                        CloudUploadProgress.shared.finish(item.id, queue: .business)
                     }
                 } catch {
-                    await MainActor.run { CloudUploadProgress.shared.stop(item.id) }
+                    await MainActor.run { CloudUploadProgress.shared.stop(item.id, queue: .business) }
                     if Task.isCancelled {
                         summary.pending += captures.count - index
                         break
@@ -136,7 +136,7 @@ actor BusinessArchiveDelivery {
             guard status.nextOffset > offset, status.nextOffset <= fingerprint.byteCount else { throw BusinessAPIClient.Failure.invalidResponse }
             let fraction = Double(base + status.nextOffset) / Double(total)
             await MainActor.run {
-                CloudUploadProgress.shared.set(item.id, fraction: fraction)
+                CloudUploadProgress.shared.set(item.id, fraction: fraction, queue: .business)
                 CloudUploadProgress.shared.setBusinessDestination(item, fraction: fraction)
             }
         }

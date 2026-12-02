@@ -92,7 +92,9 @@ final class CloudUploadProgress: ObservableObject {
         guard fraction.isFinite, destinations[capture.id]?[key] != nil else { return }
         destinations[capture.id]?[key]?.fraction = verified ? 1 : floor(min(0.99, max(0, fraction)) * 100) / 100
     }
-    private var active = Set<UUID>()
+    enum Queue { case personal, business }
+    private var active: [UUID: Set<Queue>] = [:]
+    private var fractions: [UUID: [Queue: Double]] = [:]
     private var pendingPersonal = Set<UUID>()
     private var pendingBusiness = Set<UUID>()
 
@@ -109,32 +111,58 @@ final class CloudUploadProgress: ObservableObject {
     private func reconcilePending() {
         let ids = pendingPersonal.union(pendingBusiness)
         for id in ids where values[id] == nil { values[id] = 0 }
-        for id in Array(values.keys) where !ids.contains(id) && !active.contains(id) && values[id] != 1 {
+        for id in Array(values.keys) where !ids.contains(id) && active[id, default: []].isEmpty && values[id] != 1 {
             values.removeValue(forKey: id)
         }
     }
 
-    func start(_ id: UUID) { active.insert(id); values[id] = 0 }
-
-    func set(_ id: UUID, fraction: Double) {
-        guard active.contains(id), let previous = values[id], previous < 1 else { return }
-        guard fraction.isFinite else { return }
-        let percentage = floor(min(0.99, max(0, fraction)) * 100) / 100
-        guard percentage != previous else { return }
-        values[id] = percentage
+    func start(_ id: UUID, queue: Queue = .personal) {
+        active[id, default: []].insert(queue)
+        fractions[id, default: [:]][queue] = 0
+        refresh(id)
     }
 
-    func finish(_ id: UUID) {
-        active.remove(id)
+    func set(_ id: UUID, fraction: Double, queue: Queue = .personal) {
+        guard active[id]?.contains(queue) == true, fraction.isFinite else { return }
+        let percentage = floor(min(0.99, max(0, fraction)) * 100) / 100
+        guard fractions[id]?[queue] != percentage else { return }
+        fractions[id, default: [:]][queue] = percentage
+        refresh(id)
+    }
+
+    func finish(_ id: UUID, queue: Queue = .personal) {
+        guard active[id]?.contains(queue) == true else { return }
+        active[id]?.remove(queue)
+        if queue == .personal { pendingPersonal.remove(id) } else { pendingBusiness.remove(id) }
+        fractions[id, default: [:]][queue] = 1
+        refresh(id)
+        guard active[id, default: []].isEmpty && !pendingPersonal.contains(id) && !pendingBusiness.contains(id) else { return }
         values[id] = 1
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1))
-            if values[id] == 1 { values.removeValue(forKey: id) }
+            if values[id] == 1 && active[id, default: []].isEmpty && !pendingPersonal.contains(id) && !pendingBusiness.contains(id) {
+                values.removeValue(forKey: id)
+                fractions.removeValue(forKey: id)
+            }
         }
     }
 
-    func stop(_ id: UUID) { active.remove(id); values[id] = 0 }
-    func discard(_ id: UUID) { active.remove(id); values.removeValue(forKey: id) }
+    func stop(_ id: UUID, queue: Queue = .personal) {
+        active[id]?.remove(queue)
+        fractions[id, default: [:]][queue] = 0
+        refresh(id)
+    }
+    private func refresh(_ id: UUID) {
+        var queues = active[id, default: []]
+        if pendingPersonal.contains(id) { queues.insert(.personal) }
+        if pendingBusiness.contains(id) { queues.insert(.business) }
+        guard !queues.isEmpty else { values[id] = 0; return }
+        values[id] = queues.reduce(0) { $0 + (fractions[id]?[$1] ?? 0) } / Double(queues.count)
+    }
+    func discard(_ id: UUID) {
+        active.removeValue(forKey: id); fractions.removeValue(forKey: id)
+        pendingPersonal.remove(id); pendingBusiness.remove(id); values.removeValue(forKey: id)
+    }
 }
 
 /// Per-task delegate reports actual body bytes and preserves the no-redirect policy.

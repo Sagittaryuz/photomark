@@ -14,6 +14,10 @@ final class SharedPhotoCatalogTests: XCTestCase {
             XCTAssertEqual(other.profiles.map(\.id), [personal.id])
             XCTAssertNil(other.selectedID)
         }
+        let unverified = SharedPhotoCatalogBuilder.make(personal: [personal], organizations: [business], selectedID: business.id,
+            currentUserID: "member", verified: false, organizationUserID: "member")
+        XCTAssertEqual(unverified.profiles.map(\.id), [personal.id])
+        XCTAssertNil(unverified.selectedID)
     }
 
     func testRoundTripPreservesSeparateOrganizationIdentity() throws {

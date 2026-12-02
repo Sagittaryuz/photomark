@@ -66,6 +66,7 @@ struct CloudSyncSnapshot: Sendable {
 
 struct CloudSyncOverview: View {
     let retry: () -> Void
+    @ObservedObject var network: CloudNetworkMonitor
     let personalNeedsAttention: Bool
     let businessNeedsAttention: Bool
     let issues: [String]
@@ -101,6 +102,10 @@ struct CloudSyncOverview: View {
             footer: { Text("Confirmados são envios com verificação registrada. A lista não representa todas as fotos existentes na nuvem.") }
 
             Section {
+                if network.state == .unavailable {
+                    Text("Aguardando conexão de rede. Os envios serão tentados novamente quando possível.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 if personalNeedsAttention || businessNeedsAttention {
                     Text("Confira a conexão, as contas e o espaço disponível antes de tentar novamente.")
                         .font(.footnote).foregroundStyle(.orange)

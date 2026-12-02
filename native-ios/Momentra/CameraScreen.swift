@@ -121,6 +121,7 @@ struct CameraScreen: View {
     @AppStorage("native.address.autoPreviewMigrated") private var addressPreviewMigrated = false
     @AppStorage("native.pressure.enabled") private var pressureEnabled = false
     @StateObject private var archiveAccounts = CloudArchiveAccounts.shared
+    @StateObject private var cloudNetwork = CloudNetworkMonitor()
     @AppStorage("native.archive.keepLocal") private var keepArchiveLocal = true
     @AppStorage("native.archive.keepOriginal") private var keepArchiveOriginal = true
     @State private var archiveStatus = CloudArchiveDelivery.Summary()
@@ -943,6 +944,7 @@ struct CameraScreen: View {
             }
             camera.setRecognition(qr: recognitionDemand.qr, text: recognitionDemand.text)
             camera.start()
+            if scenePhase == .active { cloudNetwork.start() }
             if !addressPreviewMigrated {
                 var layout = stampProfiles.selected.layout
                 layout.showsAddress = true
@@ -966,6 +968,7 @@ struct CameraScreen: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                cloudNetwork.start()
                 let orientation = UIDevice.current.orientation
                 if orientation.isPortrait || orientation.isLandscape { stampDeviceOrientation = orientation }
                 if didEnterBackground {
@@ -977,6 +980,7 @@ struct CameraScreen: View {
                 camera.start(); location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas); resolveLocationProfile(); refreshAddress(); retryCloudCaptures()
                 Task { await scanSharedPhotos() }
             } else {
+                cloudNetwork.stop()
                 if phase == .background {
                     didEnterBackground = true
                     captureSessionID = UUID()
@@ -1005,6 +1009,9 @@ struct CameraScreen: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .momentraCloudCaptureStaged).receive(on: RunLoop.main)) { _ in
             retryCloudCaptures()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .cloudNetworkRestored).receive(on: RunLoop.main)) { _ in
+            if scenePhase == .active { retryCloudCaptures() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .momentraOpenCamera).receive(on: RunLoop.main)) { _ in
             returnToCamera()
@@ -1374,7 +1381,7 @@ struct CameraScreen: View {
         }
         Section("Armazenamento") {
             NavigationLink {
-                CloudSyncOverview(retry: retryCloudCaptures,
+                CloudSyncOverview(retry: retryCloudCaptures, network: cloudNetwork,
                                   personalNeedsAttention: archiveStatus.needsAttention,
                                   businessNeedsAttention: businessArchiveStatus.needsAttention,
                                   issues: archiveStatus.issues)
