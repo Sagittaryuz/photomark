@@ -40,7 +40,12 @@ final class CloudArchiveJournalTests: XCTestCase {
             XCTAssertTrue(snapshot.pending.contains(brokenID))
             XCTAssertFalse(snapshot.pending.contains(completeID))
         }
-        print("QUEUE_SNAPSHOT_BENCH files=122 repetitions=3 baseline_seconds=\(baselineSeconds) snapshot_seconds=\(snapshotSeconds)")
+        let result = "QUEUE_SNAPSHOT_BENCH files=122 repetitions=3 baseline_seconds=\(baselineSeconds) snapshot_seconds=\(snapshotSeconds)"
+        print(result)
+        let evidence = XCTAttachment(string: result)
+        evidence.name = "queue-snapshot-benchmark"
+        evidence.lifetime = .keepAlways
+        add(evidence)
     }
 
     func testBusinessDedupJournalCannotDisableLocalRetention() throws {
