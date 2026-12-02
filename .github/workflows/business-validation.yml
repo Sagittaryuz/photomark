@@ -27,3 +27,5 @@ jobs:
         run: find backend -maxdepth 1 -name 'business-*.test.mjs' ! -name '*emulator*' -print0 | xargs -0 node --test
       - name: Test isolated Firestore transactions
         run: npx --yes firebase-tools@15.37.0 emulators:exec --project demo-photomark-business --only firestore --config backend/firebase.json 'node --test backend/business-firestore.emulator.test.mjs'
+      - name: Verify Firestore client access is denied
+        run: npx --yes firebase-tools@15.37.0 emulators:exec --project demo-photomark-rules --only firestore --config backend/firebase.json 'node --test backend/firestore-rules.emulator.test.mjs'
