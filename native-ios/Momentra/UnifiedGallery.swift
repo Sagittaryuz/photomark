@@ -120,58 +120,7 @@ struct OriginalsView: View {
 
     private var galleryContent: some View {
         let items = projection.items
-        return VStack(spacing: 0) {
-            header(total: items.count, latest: items.last?.date)
-                .contentShape(Rectangle())
-                .simultaneousGesture(gallerySwipe(toward: .down))
-            GalleryCapacitySummary(section: 0, accounts: archive.accounts, compact: true,
-                                   syncingCatalog: cloudSyncing, syncingQuota: $quotaSyncing,
-                                   refresh: cloudActivation + cloudRefresh)
-                .frame(height: storageBandHeight)
-                .clipped()
-            if cloudError, origin != .local {
-                Button { FotomarcoHaptics.play(.gallery); cloudRefresh += 1 } label: {
-                    Label("Algumas contas estão indisponíveis. Tentar novamente", systemImage: "arrow.clockwise")
-                        .font(.caption).lineLimit(2)
-                }
-                .padding(.horizontal, 12).padding(.vertical, 5)
-            }
-            if tab == .trash {
-                trashSources
-            }
-            ZStack(alignment: .bottom) {
-                if tab == .map {
-                    GalleryCaptureMap(items: items,
-                                      allItems: GalleryItem.grouped(local + trackedPhotos + remote, origin: nil, profile: nil),
-                                      open: open, store: mapStore, bottomInset: galleryFooterHeight)
-                } else if items.isEmpty {
-                    emptyState
-                        .contentShape(Rectangle())
-                        .simultaneousGesture(gallerySwipe(toward: .right))
-                } else {
-                    GalleryGrid(groups: projection.sections, selecting: $selecting, selected: $selected, columns: $columns,
-                                contentVersion: projectionVersion, newestScrollRequest: scrollRequest,
-                                bottomInset: galleryFooterHeight,
-                                tile: tile, open: open, longPress: { _ in shareSelection(items) },
-                                dragItems: makeDragItems,
-                                reachedEnd: tab == .captures && !archive.accounts.isEmpty ? refreshFromEnd : nil,
-                                dragToCamera: { distance, ended in trackSwipe(distance, toward: .right, ended: ended) },
-                                userStartedScrolling: { openedAtNewest = false })
-                        .accessibilityIdentifier("momentra-gallery-grid")
-                }
-                if selecting {
-                    GallerySelectionBar(count: selected.count, busy: busy,
-                                        review: { pane = .selection }, delete: { confirmBatch = true }) {
-                        Button { FotomarcoHaptics.play(.gallery); shareSelection(items) } label: { GalleryShareIcon() }
-                    }
-                    .zIndex(1)
-                } else {
-                    footer
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { galleryFooterHeight = $0 }
-                        .zIndex(1)
-                }
-            }
-        }
+        return galleryMain(items: items)
         .background(.black)
         .preferredColorScheme(.dark)
         .task(id: reloadVersion) {
@@ -260,6 +209,61 @@ struct OriginalsView: View {
         .alert("Photomark", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK") { FotomarcoHaptics.play(.gallery); message = nil }
         } message: { Text(message ?? "") }
+    }
+
+    private func galleryMain(items: [GalleryItem]) -> some View {
+        VStack(spacing: 0) {
+            header(total: items.count, latest: items.last?.date)
+                .contentShape(Rectangle())
+                .simultaneousGesture(gallerySwipe(toward: .down))
+            GalleryCapacitySummary(section: 0, accounts: archive.accounts, compact: true,
+                                   syncingCatalog: cloudSyncing, syncingQuota: $quotaSyncing,
+                                   refresh: cloudActivation + cloudRefresh)
+                .frame(height: storageBandHeight)
+                .clipped()
+            if cloudError, origin != .local {
+                Button { FotomarcoHaptics.play(.gallery); cloudRefresh += 1 } label: {
+                    Label("Algumas contas estão indisponíveis. Tentar novamente", systemImage: "arrow.clockwise")
+                        .font(.caption).lineLimit(2)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 5)
+            }
+            if tab == .trash {
+                trashSources
+            }
+            ZStack(alignment: .bottom) {
+                if tab == .map {
+                    GalleryCaptureMap(items: items,
+                                      allItems: GalleryItem.grouped(local + trackedPhotos + remote, origin: nil, profile: nil),
+                                      open: open, store: mapStore, bottomInset: galleryFooterHeight)
+                } else if items.isEmpty {
+                    emptyState
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(gallerySwipe(toward: .right))
+                } else {
+                    GalleryGrid(groups: projection.sections, selecting: $selecting, selected: $selected, columns: $columns,
+                                contentVersion: projectionVersion, newestScrollRequest: scrollRequest,
+                                bottomInset: galleryFooterHeight,
+                                tile: tile, open: open, longPress: { _ in shareSelection(items) },
+                                dragItems: makeDragItems,
+                                reachedEnd: tab == .captures && !archive.accounts.isEmpty ? refreshFromEnd : nil,
+                                dragToCamera: { distance, ended in trackSwipe(distance, toward: .right, ended: ended) },
+                                userStartedScrolling: { openedAtNewest = false })
+                        .accessibilityIdentifier("momentra-gallery-grid")
+                }
+                if selecting {
+                    GallerySelectionBar(count: selected.count, busy: busy,
+                                        review: { pane = .selection }, delete: { confirmBatch = true }) {
+                        Button { FotomarcoHaptics.play(.gallery); shareSelection(items) } label: { GalleryShareIcon() }
+                    }
+                    .zIndex(1)
+                } else {
+                    footer
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { galleryFooterHeight = $0 }
+                        .zIndex(1)
+                }
+            }
+        }
     }
 
     @State private var pendingSearchResult: GalleryItem?

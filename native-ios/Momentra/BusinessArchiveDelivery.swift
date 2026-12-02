@@ -39,7 +39,11 @@ actor BusinessArchiveDelivery {
                 CloudUploadProgress.shared.prepareBusinessPending(idsToDisplay)
                 CloudUploadProgress.shared.prepareBusinessDestinations(captures)
             }
-            for item in captures {
+            for (index, item) in captures.enumerated() {
+                if Task.isCancelled {
+                    summary.pending += captures.count - index
+                    break
+                }
                 guard item.ready, let api = BusinessAPIClient.configured() else {
                     summary.pending += 1; continue
                 }
@@ -54,6 +58,10 @@ actor BusinessArchiveDelivery {
                     }
                 } catch {
                     await MainActor.run { CloudUploadProgress.shared.stop(item.id) }
+                    if Task.isCancelled {
+                        summary.pending += captures.count - index
+                        break
+                    }
                     summary.pending += 1
                     if (error as? URLError)?.code != .notConnectedToInternet { summary.needsAttention = true }
                 }

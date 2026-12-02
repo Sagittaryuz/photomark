@@ -29,7 +29,7 @@ actor CloudArchiveDelivery {
                 CloudUploadProgress.shared.preparePending(pending)
                 CloudUploadProgress.shared.prepareDestinations(destinations)
             }
-            for id in ids {
+            for (index, id) in ids.enumerated() {
                 do {
                     var item = try journal.read(id)
                     guard !item.finished else { continue }
@@ -43,6 +43,12 @@ actor CloudArchiveDelivery {
                     await MainActor.run { CloudUploadProgress.shared.finish(id) }
                 } catch {
                     await MainActor.run { CloudUploadProgress.shared.stop(id) }
+                    if Task.isCancelled {
+                        // Preserve an accurate count while stopping immediately;
+                        // the durable journal will be retried by the next pass.
+                        summary.pending += ids[index...].filter { pending.contains($0) }.count
+                        break
+                    }
                     summary.pending += 1
                     if (error as? URLError)?.code != .notConnectedToInternet {
                         summary.needsAttention = true
@@ -206,6 +212,7 @@ actor CloudArchiveDelivery {
                 if delivery.phase != .verified {
                     await MainActor.run { CloudUploadProgress.shared.stopDestination(captureID, destination: destination) }
                 }
+                if Task.isCancelled { throw CancellationError() }
                 failures.append(error)
             }
         }
