@@ -1122,6 +1122,10 @@ struct CameraScreen: View {
 
     var body: some View {
         moreTrackedCamera
+        .modifier(SharedPhotoCatalogPublisher(catalog: SharedPhotoCatalogBuilder.make(
+            personal: stampProfiles.profiles, organizations: stampProfiles.organizationProfiles,
+            selectedID: stampProfiles.selectedID, currentUserID: businessIdentity.userID,
+            verified: businessIdentity.emailVerified, organizationUserID: stampProfiles.organizationIdentityUserID)))
         .task(id: "\(businessIdentity.userID ?? "")-\(businessIdentity.emailVerified)") {
             BusinessGalleryWarmup.shared.stop()
             if scenePhase == .active { BusinessGalleryWarmup.shared.start() }

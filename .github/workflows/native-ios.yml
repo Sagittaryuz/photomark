@@ -93,6 +93,11 @@ jobs:
           APP="$RUNNER_TEMP/momentra-device/Build/Products/Release-iphoneos/Momentra.app"
           test -f "$APP/Info.plist"
           test -f "$APP/Momentra"
+          ACTION="$APP/PlugIns/PhotomarkPhotoAction.appex"
+          test -f "$ACTION/PhotomarkPhotoAction"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$ACTION/Info.plist")" = 'br.com.momentra.camera.photoaction'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$ACTION/Info.plist")" = 'com.apple.ui-services'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:NSExtensionActivationRule:NSExtensionActivationSupportsImageWithMaxCount' "$ACTION/Info.plist")" = '1'
           if [ "$SIGNING_CANDIDATE" = "true" ] || [ "$GITHUB_REF_NAME" = "feat/native-one-tap-update" ]; then
             python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); assert "processing" in p.get("UIBackgroundModes",[]); assert "br.com.momentra.camera.cloud-processing" in p.get("BGTaskSchedulerPermittedIdentifiers",[])' "$APP/Info.plist"
           fi

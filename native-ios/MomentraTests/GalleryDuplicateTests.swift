@@ -3,6 +3,19 @@ import XCTest
 
 @MainActor
 final class GalleryDuplicateTests: XCTestCase {
+    func testUploadFilterUsesCaptureIdentityAndActualCloudCopies() throws {
+        let id = UUID(), date = Date(timeIntervalSince1970: 1_700_000_000)
+        let local = GalleryItem(source: .capture(.init(url: URL(fileURLWithPath: "/Processed/" + id.uuidString + ".jpg"),
+                                                       isVideo: false, isProcessed: true, date: date)), date: date, profile: nil)
+        let remote = try cloud(.oneDrive, account: "c", id: id, date: date)
+        let grouped = try XCTUnwrap(GalleryItem.grouped([local, remote], origin: nil, profile: nil).first)
+        XCTAssertTrue(GalleryUploadFilter.pending.includes(grouped, pendingIDs: [id]))
+        XCTAssertFalse(GalleryUploadFilter.cloud.includes(grouped, pendingIDs: [id]))
+        XCTAssertTrue(GalleryUploadFilter.cloud.includes(grouped, pendingIDs: []))
+        XCTAssertFalse(GalleryUploadFilter.cloud.includes(local, pendingIDs: []))
+        XCTAssertTrue(GalleryUploadFilter.all.includes(local, pendingIDs: []))
+    }
+
     func testCombinesStorageDestinationsWithoutCombiningOriginalAndProcessed() throws {
         let id = UUID()
         let date = Date(timeIntervalSince1970: 1_700_000_000)

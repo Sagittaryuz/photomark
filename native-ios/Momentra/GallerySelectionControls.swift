@@ -6,6 +6,9 @@ struct GallerySelectionBar<Share: View>: View {
     let review: () -> Void
     let delete: () -> Void
     @ViewBuilder let share: () -> Share
+    @AppStorage("native.gallery.selectionGestureTipSeen.v1") private var tipSeen = false
+    @State private var showTip = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 12) {
@@ -30,6 +33,24 @@ struct GallerySelectionBar<Share: View>: View {
         .opacity(count == 0 ? 0.52 : 1)
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(.background)
+        .overlay(alignment: .top) {
+            if showTip {
+                Text("Segure para compartilhar ou arraste as fotos selecionadas para outro app.")
+                    .font(.footnote.weight(.medium)).multilineTextAlignment(.center)
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .modifier(GalleryControlSurface(rounded: true, interactive: false))
+                    .padding(.horizontal, 16).offset(y: -58)
+                    .transition(.opacity).allowsHitTesting(false)
+            }
+        }
+        .task(id: count > 0) {
+            guard count > 0 else { showTip = false; return }
+            guard !tipSeen else { return }
+            tipSeen = true
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { showTip = true }
+            do { try await Task.sleep(for: .seconds(7)) } catch { showTip = false; return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { showTip = false }
+        }
     }
 }
 

@@ -2,6 +2,20 @@ import XCTest
 @testable import Momentra
 
 final class SharedPhotoCatalogTests: XCTestCase {
+    func testOrganizationProfileIsPublishedOnlyForItsVerifiedIdentity() {
+        let personal = StampProfile(name: "Pessoal"), business = StampProfile(name: "JMD Hamoa")
+        let allowed = SharedPhotoCatalogBuilder.make(personal: [personal], organizations: [business], selectedID: business.id,
+            currentUserID: "member", verified: true, organizationUserID: "member")
+        XCTAssertEqual(allowed.profiles.map(\.id), [personal.id, business.id])
+        XCTAssertEqual(allowed.profiles.last?.organizationOwnerUserID, "member")
+        for verified in [false, true] {
+            let other = SharedPhotoCatalogBuilder.make(personal: [personal], organizations: [business], selectedID: business.id,
+                currentUserID: "other", verified: verified, organizationUserID: "member")
+            XCTAssertEqual(other.profiles.map(\.id), [personal.id])
+            XCTAssertNil(other.selectedID)
+        }
+    }
+
     func testRoundTripPreservesSeparateOrganizationIdentity() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

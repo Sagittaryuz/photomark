@@ -30,6 +30,8 @@ struct OriginalsView: View {
     @State private var tab: Tab = .captures
     @State private var origin: GalleryOrigin?
     @State private var destination: CloudDeliveryPlan.Destination?
+    @State private var uploadFilter: GalleryUploadFilter = .all
+    @State private var pendingUploadIDs = Set<UUID>()
     @State private var profile: UUID?
     @State private var dateFilter: GalleryDateFilter? = .today()
     @State private var showDateFilter = false
@@ -85,7 +87,8 @@ struct OriginalsView: View {
         let captures = tab == .favorites ? Self.decode(captureFavorites) : []
         let cloud = tab == .favorites ? Self.decode(cloudFavorites) : []
         let items = GalleryItem.grouped(source, origin: origin, profile: profile, destination: destination).filter {
-            (tab != .favorites || $0.isFavorite(in: captures, cloud: cloud, device: deviceFavorites)) && (dateFilter?.includes($0.date) ?? true)
+            (tab != .favorites || $0.isFavorite(in: captures, cloud: cloud, device: deviceFavorites)) &&
+            (dateFilter?.includes($0.date) ?? true) && uploadFilter.includes($0, pendingIDs: pendingUploadIDs)
         }.sorted {
             if $0.date == $1.date { return $0.id < $1.id }
             return ($0.date ?? .distantPast) < ($1.date ?? .distantPast)
@@ -211,8 +214,13 @@ struct OriginalsView: View {
         }
         .onChange(of: origin) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .onChange(of: destination) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
+        .onChange(of: uploadFilter) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .onChange(of: profile) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .onChange(of: dateFilter) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
+        .modifier(GalleryPendingObserver { ids in
+            pendingUploadIDs = ids
+            if uploadFilter != .all { updateProjection() }
+        })
     }
 
     private func galleryMain(items: [GalleryItem]) -> some View {
@@ -356,6 +364,13 @@ struct OriginalsView: View {
                     }
                 }
             }
+            Section("Envio") {
+                ForEach(GalleryUploadFilter.allCases) { option in
+                    Button { FotomarcoHaptics.play(.gallery); uploadFilter = option } label: {
+                        menuLabel(option.rawValue, active: uploadFilter == option)
+                    }
+                }
+            }
             if authorization == .notDetermined {
                 Button("Permitir acesso ao Fotos") {
                     FotomarcoHaptics.play(.gallery)
@@ -366,7 +381,7 @@ struct OriginalsView: View {
             }
         } label: {
             Image(systemName: "line.3.horizontal.decrease").frame(width: 44, height: 44)
-                .modifier(GalleryControlSurface(rounded: true, tint: origin == nil && destination == nil ? .primary : .yellow))
+                .modifier(GalleryControlSurface(rounded: true, tint: origin == nil && destination == nil && uploadFilter == .all ? .primary : .yellow))
         }
         .accessibilityLabel("Filtrar por origem")
         .accessibilityValue(destination.flatMap { selected in archive.accounts.first(where: { $0.id == selected })?.label } ?? origin?.title ?? "Todos")

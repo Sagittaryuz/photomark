@@ -46,10 +46,13 @@ targets:
         embed: true
       - target: MomentraCameraControl
         embed: true
+      - target: PhotomarkPhotoAction
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: br.com.momentra.camera
         PRODUCT_NAME: Momentra
+        CODE_SIGN_ENTITLEMENTS: Entitlements/PhotomarkShared.entitlements
         OTHER_LDFLAGS: '$(inherited) -ObjC'
         MOMENTRA_INSTALLER_HOST: momentra-atualizacoes.mrpires72.workers.dev
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -116,6 +119,33 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: br.com.momentra.camera.control
         PRODUCT_NAME: MomentraCameraControl
+        SKIP_INSTALL: YES
+  PhotomarkPhotoAction:
+    type: app-extension
+    platform: iOS
+    sources:
+      - PhotomarkPhotoAction
+      - path: Momentra/SharedPhotoIntake.swift
+      - path: Momentra/SharedPhotoCatalog.swift
+    info:
+      path: PhotomarkPhotoAction/Info.plist
+      properties:
+        CFBundleDisplayName: Adicionar carimbo
+        CFBundleShortVersionString: '$(MARKETING_VERSION)'
+        CFBundleVersion: '$(CURRENT_PROJECT_VERSION)'
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.ui-services
+          NSExtensionPrincipalClass: '$(PRODUCT_MODULE_NAME).PhotoActionViewController'
+          NSExtensionActionWantsFullScreenPresentation: true
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 1
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: br.com.momentra.camera.photoaction
+        PRODUCT_NAME: PhotomarkPhotoAction
+        CODE_SIGN_ENTITLEMENTS: Entitlements/PhotomarkShared.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
   MomentraTests:
     type: bundle.unit-test

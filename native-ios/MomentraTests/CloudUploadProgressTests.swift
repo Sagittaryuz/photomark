@@ -4,6 +4,17 @@ import SwiftUI
 
 @MainActor
 final class CloudUploadProgressTests: XCTestCase {
+    func testVerifiedOrganizationDuplicateIsNotShownAsPending() throws {
+        let tracker = CloudUploadProgress.shared, id = UUID()
+        let destination = try XCTUnwrap(CloudDeliveryPlan.Destination(provider: .oneDrive, accountHash: String(repeating: "b", count: 64)))
+        let dedup = CloudDeliveryPlan.OrganizationDedup(organizationID: UUID(), userID: "member")
+        var plan = try XCTUnwrap(CloudDeliveryPlan(keepLocal: true, destinations: [destination], organizationDedup: dedup))
+        plan.markDuplicate(destination: destination)
+        defer { tracker.prepareDestinations([:]); tracker.discard(id) }
+        tracker.prepareDestinations([id: plan.deliveries])
+        XCTAssertEqual(tracker.destinations[id]?["oneDrive/" + destination.accountHash]?.fraction, 1)
+    }
+
     func testDestinationProgressIsIndependentAndRequiresVerification() throws {
         let tracker = CloudUploadProgress.shared
         let id = UUID()

@@ -22,12 +22,13 @@ final class CloudUploadProgress: ObservableObject {
                 let destination = delivery.destination
                 let origin: GalleryOrigin = destination.provider == .googleDrive ? .google : .oneDrive
                 let key = origin.rawValue + "/" + destination.accountHash
+                let confirmed = delivery.phase == .verified || delivery.phase == .duplicate
                 next[captureID, default: []].insert(key)
                 if destinations[captureID]?[key] == nil {
                     destinations[captureID, default: [:]][key] = .init(id: key, origin: origin,
-                        label: origin.title, fraction: delivery.phase == .verified ? 1 : 0)
+                        label: origin.title, fraction: confirmed ? 1 : 0)
                 }
-                if delivery.phase == .verified { destinations[captureID]?[key]?.fraction = 1 }
+                if confirmed { destinations[captureID]?[key]?.fraction = 1 }
             }
         }
         for (captureID, keys) in personalDestinationIDs {
