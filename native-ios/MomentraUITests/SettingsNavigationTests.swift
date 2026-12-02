@@ -110,6 +110,18 @@ final class SettingsNavigationTests: XCTestCase {
                 }
             }
             if title == "Armazenamento" {
+                let sync = app.buttons["Sincronização"]
+                XCTAssertTrue(sync.waitForExistence(timeout: 5))
+                sync.tap()
+                XCTAssertTrue(app.navigationBars["Sincronização"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.buttons["Tentar envios novamente"].waitForExistence(timeout: 5))
+                app.navigationBars.buttons.element(boundBy: 0).tap()
+                let cache = app.buttons["Uso do cache"]
+                XCTAssertTrue(cache.waitForExistence(timeout: 5))
+                cache.tap()
+                XCTAssertTrue(app.navigationBars["Uso do cache"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.buttons["Limpar cache descartável"].waitForExistence(timeout: 5))
+                app.navigationBars.buttons.element(boundBy: 0).tap()
                 let addAccount = app.buttons["Adicionar Conta"]
                 XCTAssertTrue(addAccount.waitForExistence(timeout: 5))
                 addAccount.tap()
