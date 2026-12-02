@@ -25,3 +25,5 @@ A execução [46801266006](https://github.com/Sagittaryuz/photomark/actions/runs
 As capturas `Configurações principais` e `Configurações - Armazenamento` do artefato privado `settings-ui-attachments` da execução 46791033315 foram conferidas visualmente: as opções de sincronização e cache estão visíveis e legíveis no tamanho registrado. A captura usa dados de teste e não demonstra o estado de contas reais nem a aparência em todos os tamanhos de tela.
 
 Publicação depende de testes aplicáveis, assinatura verificável com a mesma identidade instalada e confirmação do atualizador. Permanecem pendentes validações físicas e de duas contas; não desinstalar o app nem alterar ou excluir fotos para testar.
+
+A execução [46803844105](https://github.com/Sagittaryuz/photomark/actions/runs/46803844105), da revisão de código a59e7e6, concluiu a compilação para iPhone e passou em 345 testes nativos e 5 de interface no simulador. O pacote permanece sem assinatura; não comprova funcionamento no iPhone nem resolve a falha intermitente anteriormente observada na busca do mapa.
