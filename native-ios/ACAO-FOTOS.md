@@ -10,6 +10,8 @@ Oferecer na folha de compartilhamento do Fotos uma ação para selecionar um per
 
 O perfil de provisionamento existente contém grupos, mas a inspeção local não encontrou um grupo identificado como Photomark ou Momentra. Isso não demonstra a quem pertencem os grupos. Não os reutilizar para fotos, perfis ou credenciais sem comprovar isolamento e autorização. Ainda é necessário obter e validar um perfil compatível com um grupo exclusivo para o app e para a nova extensão, sem alterar a identidade da instalação existente.
 
+A candidata **0.1.85 (108)** foi compilada sem assinatura na execução [46797778420](https://github.com/Sagittaryuz/photomark/actions/runs/46797778420). A inspeção do IPA confirmou o bundle principal `br.com.momentra.camera`, a extensão `br.com.momentra.camera.photoaction`, o ponto `com.apple.ui-services` e a ativação para uma imagem. O SHA-256 desse IPA **sem assinatura** é `4ff92aaed9411ed5129d14d49f4c07b205788321687b61e741630327f49fd712`. Ele é apenas um artefato de desenvolvimento, não um instalador para o iPhone. A revisão funcional anterior passou em 344 testes nativos e 5 de interface no simulador; a validação da candidata continua em execução.
+
 ## Etapas restantes
 
 1. Validar a extensão iOS Action, que recebe imagens pelo `NSItemProvider` e apresenta os perfis autorizados. Compartilhar somente dados necessários por um App Group efetivamente provisionado para ambos os processos.
