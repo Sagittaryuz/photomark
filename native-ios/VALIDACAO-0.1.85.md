@@ -18,6 +18,8 @@ A execução [46791033315](https://github.com/Sagittaryuz/photomark/actions/runs
 
 A candidata 0.1.85 (108) da execução [46797778420](https://github.com/Sagittaryuz/photomark/actions/runs/46797778420) também passou em 344 testes nativos e 5 testes de interface no simulador, incluindo o cenário de fotos sobrepostas no mapa. Esse resultado é anterior à inclusão do símbolo e nome da ação e à alteração da espera no teste de busca do mapa; as revisões posteriores exigem resultados próprios.
 
+A execução [46799513688](https://github.com/Sagittaryuz/photomark/actions/runs/46799513688), com a espera de prontidão da busca do mapa ajustada, terminou com 344 testes nativos e 5 de interface aprovados. É uma rodada aprovada após uma falha intermitente anterior; isso não comprova, isoladamente, que a interação esteja livre de falhas em outros simuladores ou no iPhone. Ela também é anterior à inclusão do símbolo e à identificação de organizações no painel.
+
 As capturas `Configurações principais` e `Configurações - Armazenamento` do artefato privado `settings-ui-attachments` da execução 46791033315 foram conferidas visualmente: as opções de sincronização e cache estão visíveis e legíveis no tamanho registrado. A captura usa dados de teste e não demonstra o estado de contas reais nem a aparência em todos os tamanhos de tela.
 
 Publicação depende de testes aplicáveis, assinatura verificável com a mesma identidade instalada e confirmação do atualizador. Permanecem pendentes validações físicas e de duas contas; não desinstalar o app nem alterar ou excluir fotos para testar.
