@@ -73,6 +73,7 @@ struct CloudSyncOverview: View {
     @ObservedObject private var identity = BusinessIdentity.shared
     @State private var snapshot = CloudSyncSnapshot()
     @State private var loading = true
+    @State private var refreshGeneration = 0
 
     var body: some View {
         Form {
@@ -127,12 +128,14 @@ struct CloudSyncOverview: View {
     }
 
     private func refresh() async {
+        refreshGeneration += 1
+        let generation = refreshGeneration
         guard let root = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else {
             snapshot.unavailable = true; loading = false; return
         }
         let user = identity.userID
         let next = await Task.detached(priority: .utility) { CloudSyncSnapshot.read(root: root, userID: user) }.value
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, identity.userID == user, refreshGeneration == generation else { return }
         snapshot = next
         loading = false
     }

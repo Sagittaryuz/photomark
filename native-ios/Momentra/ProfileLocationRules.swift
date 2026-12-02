@@ -41,7 +41,7 @@ final class ProfileLocationRules: ObservableObject {
     private let previousKey = "native.profile.locationPrevious.v1"
     @Published private(set) var areas: [ProfileArea]
     @Published private(set) var fallbackID: UUID?
-    private var activeID: UUID?
+    @Published private var activeID: UUID?
     private var previousID: UUID?
     private var manualOverride = false
     private var outsideApplied = false
@@ -54,6 +54,7 @@ final class ProfileLocationRules: ObservableObject {
         previousID = defaults.string(forKey: previousKey).flatMap(UUID.init(uuidString:))
     }
     var hasEnabledAreas: Bool { areas.contains { $0.enabled && $0.isValid } }
+    func isAutomaticallySelected(_ profileID: UUID) -> Bool { !manualOverride && activeID == profileID }
     func hasEnabledAreas(for ids: Set<UUID>) -> Bool {
         areas.contains { $0.enabled && $0.isValid && ids.contains($0.profileID) }
     }
@@ -125,7 +126,10 @@ final class ProfileLocationRules: ObservableObject {
                 previousID = current
                 defaults.set(current.uuidString, forKey: previousKey)
             }
-            activeID = chosen; defaults.set(chosen.uuidString, forKey: autoKey)
+            if activeID != chosen {
+                activeID = chosen
+                defaults.set(chosen.uuidString, forKey: autoKey)
+            }
             return chosen == current ? nil : chosen
         }
         // Uncertainty touching any boundary must not trigger a profile change.

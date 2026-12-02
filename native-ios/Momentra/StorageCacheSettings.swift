@@ -1,0 +1,52 @@
+import SwiftUI
+
+struct StorageCacheSettings: View {
+    @State private var gridBytes: Int?
+    @State private var viewerBytes: Int?
+    @State private var clearing = false
+    @State private var message: String?
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Miniaturas", value: formatted(gridBytes))
+                LabeledContent("Pré-visualizações", value: formatted(viewerBytes))
+            } header: { Text("Cache descartável") }
+            footer: { Text("Fotos, arquivos aguardando envio e prévias necessárias ao uso offline não são apagados por esta ação. As imagens removidas podem ser carregadas novamente.") }
+            Section {
+                Button("Limpar cache descartável") {
+                    FotomarcoHaptics.play(.buttons)
+                    Task { await clear() }
+                }.disabled(clearing || gridBytes == nil || viewerBytes == nil)
+                if clearing { ProgressView("Limpando cache…") }
+                if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
+            }
+        }
+        .navigationTitle("Uso do cache")
+        .task { await refresh() }
+    }
+
+    private func formatted(_ bytes: Int?) -> String {
+        guard let bytes else { return "Calculando…" }
+        return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+
+    private func refresh() async {
+        async let grid = GalleryThumbnailCache.shared.disposableDiskBytes()
+        async let viewer = GalleryThumbnailCache.viewer.disposableDiskBytes()
+        (gridBytes, viewerBytes) = await (grid, viewer)
+    }
+
+    private func clear() async {
+        guard !clearing else { return }
+        clearing = true
+        message = nil
+        async let grid = GalleryThumbnailCache.shared.clearDisposableEntries()
+        async let viewer = GalleryThumbnailCache.viewer.clearDisposableEntries()
+        let remaining = await (grid, viewer)
+        gridBytes = remaining.0
+        viewerBytes = remaining.1
+        message = remaining.0 + remaining.1 == 0 ? "Cache limpo." : "Parte do cache não pôde ser removida. Tente novamente."
+        clearing = false
+    }
+}

@@ -62,6 +62,21 @@ actor GalleryThumbnailCache {
         cachedFingerprint(fingerprint(for: key, maximumPixels: maximumPixels), maximumPixels: maximumPixels)
     }
 
+    /// Only the indexed, disposable thumbnail/preview files are considered.
+    /// Capture files, offline previews and upload journals are in other stores.
+    func disposableDiskBytes() -> Int {
+        prepareDirectory()
+        return max(0, diskBytes)
+    }
+
+    @discardableResult
+    func clearDisposableEntries() -> Int {
+        memory.removeAllObjects()
+        prepareDirectory()
+        for (key, entry) in diskEntries ?? [:] { removeDisk(key, entry: entry) }
+        return max(0, diskBytes)
+    }
+
     private func fileKey(_ url: URL, isVideo: Bool) -> String? {
         guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
               let size = values.fileSize, let date = values.contentModificationDate else { return nil }

@@ -4,6 +4,23 @@ import XCTest
 @testable import Momentra
 
 final class GalleryThumbnailCacheTests: XCTestCase {
+    func testClearingDisposableCachePreservesOtherFiles() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let image = try XCTUnwrap(bitmap())
+        let cache = GalleryThumbnailCache(directory: directory)
+        _ = try await cache.image(for: "photo", maximumPixels: 80) { image }
+        let before = await cache.disposableDiskBytes()
+        XCTAssertGreaterThan(before, 0)
+        let unrelated = directory.appendingPathComponent("do-not-delete.txt")
+        try Data([1, 2, 3]).write(to: unrelated)
+        let remaining = await cache.clearDisposableEntries()
+        XCTAssertEqual(remaining, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unrelated.path))
+        let cached = await cache.cachedImage(for: "photo", maximumPixels: 80)
+        XCTAssertNil(cached)
+    }
+
     func testReusesThumbnailAcrossCacheInstances() async throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

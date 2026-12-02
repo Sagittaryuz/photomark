@@ -654,6 +654,22 @@ struct CameraScreen: View {
                         .disabled(camera.isRecording || camera.isFinishingRecording || camera.isCapturing || countdown > 0)
                         .accessibilityLabel("Escolher espaço e perfil")
                         .accessibilityValue(stampProfiles.selected.name.isEmpty ? "Sem nome" : stampProfiles.selected.name)
+                        .overlay(alignment: .topLeading) {
+                            HStack(spacing: 4) {
+                                Image(systemName: stampProfiles.isOrganizationSelected ? "building.2.fill" : "person.fill")
+                                Text(stampProfiles.selected.name.isEmpty ? "Sem nome" : stampProfiles.selected.name)
+                                    .lineLimit(1)
+                                if profileLocationReady && profileLocations.isAutomaticallySelected(stampProfiles.selectedID) {
+                                    Image(systemName: "location.fill").accessibilityLabel("Selecionado por localização")
+                                }
+                            }
+                            .font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 9).padding(.vertical, 5)
+                            .modifier(GalleryControlSurface(rounded: true, interactive: false))
+                            .frame(maxWidth: 150, alignment: .leading)
+                            .offset(x: 8, y: -21).allowsHitTesting(false)
+                            .accessibilityElement(children: .combine)
+                        }
                         .opacity(camera.isRecording ? 0 : 1)
                         Spacer(minLength: 0)
                         Button {
@@ -1298,6 +1314,7 @@ struct CameraScreen: View {
                                   businessNeedsAttention: businessArchiveStatus.needsAttention,
                                   issues: archiveStatus.issues)
             } label: { settingsRowLabel("Sincronização") }
+            NavigationLink { StorageCacheSettings() } label: { settingsRowLabel("Uso do cache") }
             Toggle("Armazenamento local", isOn: Binding(get: { effectiveLocalStorage }, set: {
                 applyArchivePolicy(keepLocal: $0)
             }))
