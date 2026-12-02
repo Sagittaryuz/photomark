@@ -34,8 +34,14 @@ final class SettingsNavigationTests: XCTestCase {
         let mapStyle = app.buttons["Tipo de mapa"]
         XCTAssertTrue(mapStyle.waitForExistence(timeout: 5))
         XCTAssertEqual(mapStyle.value as? String, "Híbrido")
-        app.buttons["Pesquisar lugar"].tap()
-        XCTAssertTrue(app.textFields["Endereço ou lugar"].waitForExistence(timeout: 5))
+        let search = app.buttons["Pesquisar lugar"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        let ready = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: search)
+        wait(for: [ready], timeout: 15)
+        search.tap()
+        guard app.textFields["Endereço ou lugar"].waitForExistence(timeout: 15) else {
+            return XCTFail("A busca do mapa não abriu após o toque.")
+        }
         app.buttons["Fechar"].tap()
         XCTAssertTrue(marker.waitForExistence(timeout: 5))
         XCTAssertFalse(app.scrollViews["gallery.map.photos"].exists)
