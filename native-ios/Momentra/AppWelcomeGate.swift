@@ -5,7 +5,6 @@ import AVFoundation
 enum ReleaseNews {
     static let version = "0.1.85"
     static let items = [
-        "Escolha um perfil para adicionar carimbo a uma foto compartilhada pelo Fotos do iPhone.",
         "Acompanhe a sincronização por destino e retome os envios pendentes.",
         "Veja o perfil ativo e use filtros de conta e envio na galeria e no mapa.",
         "Conheça os gestos de seleção e compartilhamento na galeria.",
