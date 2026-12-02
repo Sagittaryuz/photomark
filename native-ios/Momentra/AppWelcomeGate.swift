@@ -3,15 +3,13 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.84"
+    static let version = "0.1.85"
     static let items = [
-        "Google Drive disponível para o armazenamento da organização.",
-        "A verificação do destino evita duplicar envios para a mesma conta.",
-        "Fotos pendentes permanecem vinculadas ao destino confirmado na captura.",
-        "No mapa, escolha fotos sobrepostas e explore as capturas próximas de todas as datas.",
-        "As faixas de fotos agrupam as imagens por data e usam o mesmo padrão no mapa e na galeria.",
-        "Arraste as fotos selecionadas para outros aplicativos.",
-        "As capturas deixam de ser copiadas automaticamente ao sair do aplicativo."
+        "Escolha um perfil para adicionar carimbo a uma foto compartilhada pelo Fotos do iPhone.",
+        "Acompanhe a sincronização por destino e retome os envios pendentes.",
+        "Veja o perfil ativo e use filtros de conta e envio na galeria e no mapa.",
+        "Conheça os gestos de seleção e compartilhamento na galeria.",
+        "Gerencie o cache de miniaturas sem apagar os arquivos originais."
     ]
 
     static func items(for version: String) -> [String] {
