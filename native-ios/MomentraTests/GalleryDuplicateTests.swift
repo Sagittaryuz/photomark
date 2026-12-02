@@ -29,6 +29,12 @@ final class GalleryDuplicateTests: XCTestCase {
         XCTAssertEqual(filtered.first?.storageID, drives[2].storageID)
         XCTAssertEqual(filtered.first?.storageBadges.count, 4)
         XCTAssertFalse(filtered.first?.storageBadges.contains(where: { $0.label.contains("missing") }) ?? true)
+        guard case .cloud(let secondAccount) = drives[1].source else { return XCTFail("Missing account fixture") }
+        let accountFiltered = GalleryItem.grouped(sources, origin: .google, profile: profile.id,
+                                                  destination: secondAccount.destination)
+        XCTAssertEqual(accountFiltered.count, 1)
+        XCTAssertEqual(accountFiltered.first?.storageID, drives[1].storageID)
+        XCTAssertEqual(accountFiltered.first?.storageBadges.count, 4)
     }
 
     func testRecognizesLegacyCloudFavoriteAndRespectsGroupedChoice() throws {

@@ -134,10 +134,16 @@ struct GalleryItem: Identifiable {
         }
     }
 
-    static func grouped(_ items: [GalleryItem], origin: GalleryOrigin?, profile: UUID?) -> [GalleryItem] {
+    static func grouped(_ items: [GalleryItem], origin: GalleryOrigin?, profile: UUID?,
+                        destination: CloudDeliveryPlan.Destination? = nil) -> [GalleryItem] {
         Dictionary(grouping: items, by: \.id).values.compactMap { copies in
             guard profile == nil || copies.contains(where: { $0.profile?.id == profile }),
-                  let primary = copies.first(where: { origin == nil || $0.origin == origin }) else { return nil }
+                  let primary = copies.first(where: { item in
+                      guard origin == nil || item.origin == origin else { return false }
+                      guard let destination else { return true }
+                      guard case .cloud(let cloud) = item.source else { return false }
+                      return cloud.destination == destination
+                  }) else { return nil }
             var unique = Set([primary.storageID])
             guard copies.count > 1 else { return primary }
             return GalleryItem(source: primary.source, date: copies.compactMap(\.date).first,

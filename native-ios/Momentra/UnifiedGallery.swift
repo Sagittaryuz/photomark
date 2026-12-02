@@ -29,6 +29,7 @@ struct OriginalsView: View {
     @State private var quotaSyncing = false
     @State private var tab: Tab = .captures
     @State private var origin: GalleryOrigin?
+    @State private var destination: CloudDeliveryPlan.Destination?
     @State private var profile: UUID?
     @State private var dateFilter: GalleryDateFilter? = .today()
     @State private var showDateFilter = false
@@ -83,7 +84,7 @@ struct OriginalsView: View {
         let source = tab == .trash ? localTrash + remoteTrash : local + trackedPhotos + remote
         let captures = tab == .favorites ? Self.decode(captureFavorites) : []
         let cloud = tab == .favorites ? Self.decode(cloudFavorites) : []
-        let items = GalleryItem.grouped(source, origin: origin, profile: profile).filter {
+        let items = GalleryItem.grouped(source, origin: origin, profile: profile, destination: destination).filter {
             (tab != .favorites || $0.isFavorite(in: captures, cloud: cloud, device: deviceFavorites)) && (dateFilter?.includes($0.date) ?? true)
         }.sorted {
             if $0.date == $1.date { return $0.id < $1.id }
@@ -215,6 +216,7 @@ struct OriginalsView: View {
             reloadVersion += 1
         }
         .onChange(of: origin) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
+        .onChange(of: destination) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .onChange(of: profile) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .onChange(of: dateFilter) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .sheet(isPresented: $showDateFilter) { GalleryDateFilterView(filter: $dateFilter) }
@@ -329,9 +331,22 @@ struct OriginalsView: View {
 
     private var originMenu: some View {
         Menu {
-            Button { FotomarcoHaptics.play(.gallery); origin = nil } label: { menuLabel("Todos", active: origin == nil) }
+            Button { FotomarcoHaptics.play(.gallery); destination = nil; origin = nil } label: { menuLabel("Todos", active: origin == nil && destination == nil) }
             ForEach(GalleryOrigin.allCases) { source in
-                Button { FotomarcoHaptics.play(.gallery); origin = source } label: { menuLabel(source.title, active: origin == source) }
+                Button { FotomarcoHaptics.play(.gallery); destination = nil; origin = source } label: { menuLabel(source.title, active: origin == source && destination == nil) }
+            }
+            if !archive.accounts.isEmpty {
+                Section("Contas") {
+                    ForEach(archive.accounts) { account in
+                        Button {
+                            FotomarcoHaptics.play(.gallery)
+                            origin = account.id.provider == .googleDrive ? .google : .oneDrive
+                            destination = account.id
+                        } label: {
+                            menuLabel("\(account.id.provider == .googleDrive ? "Google Drive" : "OneDrive") · \(account.label)", active: destination == account.id)
+                        }
+                    }
+                }
             }
             if authorization == .notDetermined {
                 Button("Permitir acesso ao Fotos") {
@@ -343,10 +358,10 @@ struct OriginalsView: View {
             }
         } label: {
             Image(systemName: "line.3.horizontal.decrease").frame(width: 44, height: 44)
-                .modifier(GalleryControlSurface(rounded: true, tint: origin == nil ? .primary : .yellow))
+                .modifier(GalleryControlSurface(rounded: true, tint: origin == nil && destination == nil ? .primary : .yellow))
         }
         .accessibilityLabel("Filtrar por origem")
-        .accessibilityValue(origin?.title ?? "Todos")
+        .accessibilityValue(destination.flatMap { selected in archive.accounts.first(where: { $0.id == selected })?.label } ?? origin?.title ?? "Todos")
     }
 
     private var profileMenu: some View {
