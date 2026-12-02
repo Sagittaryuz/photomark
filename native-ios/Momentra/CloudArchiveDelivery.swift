@@ -59,6 +59,7 @@ actor CloudArchiveDelivery {
             for destination in changedDestinations { await CloudGalleryCatalog.shared.invalidate(destination) }
             await MainActor.run { NotificationCenter.default.post(name: CloudGalleryCatalog.deliveryChanged, object: nil) }
         }
+        await MainActor.run { NotificationCenter.default.post(name: .cloudSyncStatusChanged, object: nil) }
         return summary
     }
 

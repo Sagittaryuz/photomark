@@ -59,6 +59,7 @@ actor BusinessArchiveDelivery {
                 }
             }
         } catch { summary.needsAttention = true }
+        await MainActor.run { NotificationCenter.default.post(name: .cloudSyncStatusChanged, object: nil) }
         return summary
     }
 

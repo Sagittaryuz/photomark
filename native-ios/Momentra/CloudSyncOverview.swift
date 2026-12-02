@@ -1,0 +1,139 @@
+import SwiftUI
+
+extension Notification.Name {
+    static let cloudSyncStatusChanged = Notification.Name("PhotomarkCloudSyncStatusChanged")
+}
+
+/// The journals are the source of truth: an uploaded file is counted only
+/// after the corresponding destination has a verified receipt.
+struct CloudSyncSnapshot: Sendable {
+    struct Row: Identifiable, Sendable {
+        enum Key: Hashable, Sendable {
+            case personal(CloudDeliveryPlan.Destination)
+            case organization(UUID, CloudDeliveryPlan.Provider)
+        }
+        let id: Key
+        var verified = 0
+        var pending = 0
+        var uncertain = 0
+    }
+
+    var rows: [Row] = []
+    var unreadable = 0
+    var unavailable = false
+
+    mutating func record(_ capture: CloudArchiveJournal.Capture) {
+        for delivery in capture.plan.deliveries {
+            let key = Row.Key.personal(delivery.destination)
+            if !rows.contains(where: { $0.id == key }) { rows.append(Row(id: key)) }
+            guard let index = rows.firstIndex(where: { $0.id == key }) else { continue }
+            switch delivery.phase {
+            case .verified, .duplicate: rows[index].verified += 1
+            case .pending: rows[index].pending += 1
+            case .uncertain: rows[index].pending += 1; rows[index].uncertain += 1
+            }
+        }
+    }
+
+    mutating func record(_ capture: BusinessArchiveJournal.Capture) {
+        let key = Row.Key.organization(capture.organizationID, capture.effectiveProvider)
+        if !rows.contains(where: { $0.id == key }) { rows.append(Row(id: key)) }
+        guard let index = rows.firstIndex(where: { $0.id == key }) else { return }
+        if capture.finished { rows[index].verified += 1 } else { rows[index].pending += 1 }
+    }
+
+    static func read(root: URL, userID: String?) -> Self {
+        var result = Self()
+        let personal = CloudArchiveJournal(root: root)
+        do {
+            for id in try personal.ids() {
+                do { result.record(try personal.read(id)) } catch { result.unreadable += 1 }
+            }
+            // A previous user's organization history must not be displayed.
+            if let userID, !userID.isEmpty {
+                let team = BusinessArchiveJournal(root: root)
+                for id in try team.ids() {
+                    do {
+                        let capture = try team.read(id)
+                        if capture.userID == userID { result.record(capture) }
+                    } catch { result.unreadable += 1 }
+                }
+            }
+        } catch { result.unavailable = true }
+        return result
+    }
+}
+
+struct CloudSyncOverview: View {
+    let retry: () -> Void
+    let personalNeedsAttention: Bool
+    let businessNeedsAttention: Bool
+    let issues: [String]
+    @ObservedObject private var accounts = CloudArchiveAccounts.shared
+    @ObservedObject private var identity = BusinessIdentity.shared
+    @State private var snapshot = CloudSyncSnapshot()
+    @State private var loading = true
+
+    var body: some View {
+        Form {
+            Section {
+                if loading { ProgressView("Consultando envios…") }
+                else if snapshot.rows.isEmpty && !snapshot.unavailable && snapshot.unreadable == 0 {
+                    Text("Nenhum envio registrado neste aparelho.").foregroundStyle(.secondary)
+                }
+                ForEach(snapshot.rows) { row in
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(title(for: row.id)).font(.headline)
+                        Text("\(row.verified) confirmado(s) · \(row.pending) pendente(s)")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        if row.uncertain > 0 {
+                            Text("\(row.uncertain) envio(s) precisam de conferência antes de tentar novamente.")
+                                .font(.footnote).foregroundStyle(.orange)
+                        }
+                    }
+                }
+                if snapshot.unavailable || snapshot.unreadable > 0 {
+                    Text("Alguns registros não puderam ser lidos. Nenhum arquivo foi alterado pelo painel.")
+                        .font(.footnote).foregroundStyle(.orange)
+                }
+            } header: { Text("Envios neste aparelho") }
+            footer: { Text("Confirmados são envios com verificação registrada. A lista não representa todas as fotos existentes na nuvem.") }
+
+            Section {
+                if personalNeedsAttention || businessNeedsAttention {
+                    Text("Confira a conexão, as contas e o espaço disponível antes de tentar novamente.")
+                        .font(.footnote).foregroundStyle(.orange)
+                }
+                ForEach(issues, id: \.self) { Text($0).font(.footnote).foregroundStyle(.orange) }
+                Button("Tentar envios novamente") { FotomarcoHaptics.play(.buttons); retry() }
+            }
+        }
+        .navigationTitle("Sincronização")
+        .task(id: identity.userID) { await refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: .cloudSyncStatusChanged)) { _ in
+            Task { await refresh() }
+        }
+    }
+
+    private func title(for key: CloudSyncSnapshot.Row.Key) -> String {
+        switch key {
+        case .personal(let destination):
+            let provider = destination.provider == .googleDrive ? "Google Drive" : "OneDrive"
+            guard let account = accounts.accounts.first(where: { $0.id == destination }) else { return "\(provider) · conta indisponível" }
+            return "\(provider) · \(account.label)"
+        case .organization(_, let provider):
+            return "\(provider == .googleDrive ? "Google Drive" : "OneDrive") · organização"
+        }
+    }
+
+    private func refresh() async {
+        guard let root = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else {
+            snapshot.unavailable = true; loading = false; return
+        }
+        let user = identity.userID
+        let next = await Task.detached(priority: .utility) { CloudSyncSnapshot.read(root: root, userID: user) }.value
+        guard !Task.isCancelled else { return }
+        snapshot = next
+        loading = false
+    }
+}

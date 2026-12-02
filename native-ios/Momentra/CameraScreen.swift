@@ -1292,6 +1292,12 @@ struct CameraScreen: View {
             } label: { settingsRowLabel("Adicionar Conta") }
         }
         Section("Armazenamento") {
+            NavigationLink {
+                CloudSyncOverview(retry: retryCloudCaptures,
+                                  personalNeedsAttention: archiveStatus.needsAttention,
+                                  businessNeedsAttention: businessArchiveStatus.needsAttention,
+                                  issues: archiveStatus.issues)
+            } label: { settingsRowLabel("Sincronização") }
             Toggle("Armazenamento local", isOn: Binding(get: { effectiveLocalStorage }, set: {
                 applyArchivePolicy(keepLocal: $0)
             }))
