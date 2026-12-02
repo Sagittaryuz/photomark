@@ -104,6 +104,8 @@ struct CameraScreen: View {
     @State private var profileLocationNotice = false
     @State private var profileSessionStarted = false
     @ObservedObject private var businessIdentity = BusinessIdentity.shared
+    @State private var sharedPhotoRequest: SharedPhotoIntake.Request?
+    @State private var advanceSharedPhoto = false
     @State private var settingsOrganizations: [BusinessAPIClient.OrganizationSummary]?
     @AppStorage("native.camera.photoStyle") private var photoStyle = MomentraPhotoStyle.natural.rawValue
     @AppStorage("native.camera.styleTone") private var styleTone = 0.0
@@ -973,6 +975,7 @@ struct CameraScreen: View {
                     profileLocationReady = false
                 }
                 camera.start(); location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas); resolveLocationProfile(); refreshAddress(); retryCloudCaptures()
+                Task { await scanSharedPhotos() }
             } else {
                 if phase == .background {
                     didEnterBackground = true
@@ -1114,7 +1117,9 @@ struct CameraScreen: View {
             GalleryStartupSync.shared.stop()
             if scenePhase == .active { GalleryStartupSync.shared.start() }
         }
-        .onChange(of: showSettings) { _, showing in if !showing { resolveLocationProfile(); publishCaptureContext() } }
+        .onChange(of: showSettings) { _, showing in
+            if !showing { resolveLocationProfile(); publishCaptureContext(); Task { await scanSharedPhotos() } }
+        }
         .onChange(of: stampEditorSection) { _, section in if section == nil { resolveLocationProfile(); publishCaptureContext() } }
         .onChange(of: locationProfile) { _, profile in if profile == nil { resolveLocationProfile() } }
 
@@ -1132,6 +1137,7 @@ struct CameraScreen: View {
             stampProfiles.replaceOrganizationProfiles([])
             BusinessLegacyImportCoordinator.shared.configure(organizationID: nil, userID: nil)
             await BusinessProfileSync.refresh(into: stampProfiles, identity: businessIdentity)
+            await scanSharedPhotos()
         }
         .onReceive(NotificationCenter.default.publisher(for: .businessOrganizationsDidChange)) { _ in
             BusinessGalleryWarmup.shared.stop()
@@ -1139,6 +1145,13 @@ struct CameraScreen: View {
             Task { await BusinessProfileSync.refresh(into: stampProfiles, identity: businessIdentity) }
         }
         .sheet(item: $selectedRecognizedText) { item in RecognizedTextSheet(text: item.text) }
+        .sheet(item: $sharedPhotoRequest, onDismiss: {
+            if advanceSharedPhoto { advanceSharedPhoto = false; Task { await scanSharedPhotos() } }
+        }) { request in
+            SharedPhotoReviewView(request: request,
+                profile: stampProfiles.availableProfiles.first(where: { $0.id == request.profileID }),
+                save: saveSharedPhoto, didSave: { advanceSharedPhoto = true; refreshGalleryThumbnail() })
+        }
         .sheet(item: $locationProfile) { profile in
             NavigationStack { ProfileLocationSettingsView(profile: profile, profiles: stampProfiles.availableProfiles, currentLocation: location.location, rules: profileLocations) }
         }
@@ -1192,6 +1205,54 @@ struct CameraScreen: View {
         .alert("Photomark", isPresented: Binding(get: { camera.errorMessage != nil }, set: { if !$0 { camera.clearError() } })) {
             Button("OK") { camera.clearError() }
         } message: { Text(camera.errorMessage ?? "") }
+    }
+
+    private func scanSharedPhotos() async {
+        guard scenePhase == .active, sharedPhotoRequest == nil, !showSettings, !showOriginals,
+              let root = try? SharedPhotoIntake.groupRoot() else { return }
+        let user = businessIdentity.userID
+        let verified = businessIdentity.emailVerified
+        let requests = (try? await Task.detached(priority: .utility) { try SharedPhotoIntake.pending(root: root) }.value) ?? []
+        guard !Task.isCancelled, scenePhase == .active, sharedPhotoRequest == nil,
+              user == businessIdentity.userID, verified == businessIdentity.emailVerified else { return }
+        sharedPhotoRequest = requests.first { $0.ownerUserID == nil || (verified && $0.ownerUserID == user) }
+    }
+
+    private func saveSharedPhoto(_ request: SharedPhotoIntake.Request, date: Date) async throws {
+        guard let profile = stampProfiles.availableProfiles.first(where: { $0.id == request.profileID }) else {
+            throw SharedPhotoIntake.Failure.invalidRequest
+        }
+        let target: BusinessCaptureTarget?
+        if let owner = request.ownerUserID {
+            guard businessIdentity.emailVerified, businessIdentity.userID == owner,
+                  stampProfiles.organizationIdentityUserID == owner,
+                  stampProfiles.organizationProfiles.contains(where: { $0.id == profile.id }),
+                  let provider = stampProfiles.organizationStorageProviders[profile.id],
+                  let storageIdentity = stampProfiles.organizationStorageIdentities[profile.id] else {
+                throw SharedPhotoIntake.Failure.invalidRequest
+            }
+            target = BusinessCaptureTarget(organizationID: profile.id, userID: owner, keepsOriginal: keepArchiveOriginal,
+                                           provider: provider, storageIdentity: storageIdentity)
+        } else {
+            guard stampProfiles.profiles.contains(where: { $0.id == profile.id }) else { throw SharedPhotoIntake.Failure.invalidRequest }
+            target = nil
+        }
+        let plan: CloudDeliveryPlan?
+        if let target { plan = businessPersonalArchivePlan(target: target) }
+        else { plan = currentArchivePlan }
+        guard let plan else { throw SharedPhotoIntake.Failure.invalidRequest }
+        let intake = try SharedPhotoIntake.groupRoot()
+        let appRoot = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let id = request.id
+        let staged = try await Task.detached(priority: .userInitiated) {
+            try SharedPhotoImport.stage(id: id, intakeRoot: intake, appRoot: appRoot, profile: profile,
+                                        date: date, plan: plan, target: target)
+        }.value
+        if let owner = request.ownerUserID {
+            guard businessIdentity.userID == owner, businessIdentity.emailVerified,
+                  stampProfiles.organizationIdentityUserID == owner else { throw SharedPhotoIntake.Failure.invalidRequest }
+        }
+        _ = try await SharedPhotoImport.finish(staged)
     }
 
     private func shareCameraThumbnail() {

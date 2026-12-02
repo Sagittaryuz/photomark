@@ -1,10 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createBusinessWorker } from './business-worker.mjs';
+import { createBusinessWorker, googleCaptureMime } from './business-worker.mjs';
 
 const headers = { authorization: 'Bearer valid.token', 'content-type': 'application/json', 'cf-connecting-ip': '127.0.0.1' };
 const req = object => { const body = JSON.stringify(object); return new Request('https://business.test/v1/organizations',
   { method: 'POST', body, headers: { ...headers, 'content-length': String(Buffer.byteLength(body)) } }); };
+
+test('recognizes PNG originals without allowing other file extensions', () => {
+  assert.equal(googleCaptureMime('capture-original.PNG'), 'image/png');
+  assert.equal(googleCaptureMime('capture-original.heic'), 'image/heic');
+  assert.equal(googleCaptureMime('capture-original.mp4'), undefined);
+  assert.equal(googleCaptureMime('capture-original.constructor'), undefined);
+  assert.equal(googleCaptureMime(null), undefined);
+});
 
 test('only the configured verified owner may bootstrap an organization', async () => {
   const commits = [];

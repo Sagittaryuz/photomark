@@ -64,7 +64,8 @@ enum GalleryPhotoActions {
         return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
     }
 
-    static func copyWithStamp(url: URL, date: Date, profile: StampProfile) async throws -> URL {
+    static func copyWithStamp(url: URL, date: Date, profile: StampProfile,
+                              captureID: UUID = UUID(), root: URL? = nil) async throws -> URL {
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
         guard data.count <= 100 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
         let info = GalleryFileInformation(url: url)
@@ -90,9 +91,9 @@ enum GalleryPhotoActions {
                                                    map: metadata.0, address: metadata.1) else {
             throw CocoaError(.fileWriteUnknown)
         }
-        let id = UUID()
-        let stored = try ProcessedFileStore.save(rendered, captureID: id)
-        try? PhotoProfileIndex.register(captureID: id, profile: CaptureProfileTag(id: profile.id, name: profile.name), captureDate: date)
+        let stored = try ProcessedFileStore.save(rendered, captureID: captureID, root: root)
+        try? PhotoProfileIndex.register(captureID: captureID, profile: CaptureProfileTag(id: profile.id, name: profile.name),
+                                        captureDate: date, root: root, location: location)
         return stored
     }
 }

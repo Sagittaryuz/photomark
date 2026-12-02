@@ -112,7 +112,7 @@ final class GoogleDriveArchive {
                 fingerprint: CloudFileFingerprint,
                 accessToken: String, progress: (@Sendable (Double) -> Void)? = nil) async throws -> String {
         guard Self.validID(id), Self.validID(folderID), !name.isEmpty, name.utf8.count <= 255,
-              ["image/jpeg", "image/heic", "image/heif"].contains(mimeType) else {
+              ["image/jpeg", "image/heic", "image/heif", "image/png"].contains(mimeType) else {
             throw ArchiveError.invalidRequest
         }
         guard try CloudFileFingerprint.read(file) == fingerprint else { throw ArchiveError.integrity }

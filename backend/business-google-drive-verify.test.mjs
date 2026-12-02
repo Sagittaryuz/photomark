@@ -13,6 +13,8 @@ function provider(overrides = {}) {
 }
 test('verifies file identity, parent, size and checksum in a private member folder', async () => {
   assert.deepEqual(await verifyGoogleDriveUpload({ ...args, fetchImpl: provider() }), { verified: true, fileId: 'file' });
+  assert.deepEqual(await verifyGoogleDriveUpload({ ...args, fetchImpl: provider({ mimeType: 'image/png' }) }), { verified: true, fileId: 'file' });
+  await assert.rejects(verifyGoogleDriveUpload({ ...args, fetchImpl: provider({ mimeType: 'video/mp4' }) }), /upload-integrity-mismatch/);
   for (const override of [{ sha256Checksum: 'b'.repeat(64) }, { parents: ['other'] }, { size: '124' }, { appProperties: {} }]) {
     await assert.rejects(verifyGoogleDriveUpload({ ...args, fetchImpl: provider(override) }), /upload-integrity-mismatch/);
   }

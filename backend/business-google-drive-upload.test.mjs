@@ -13,6 +13,16 @@ test('starts a marked resumable upload and rejects an untrusted session URL', as
   await assert.rejects(startGoogleDriveUpload({ ...args, fetchImpl: async () => ({ status: 200, headers: new Headers({ location: 'https://evil.example/upload' }) }) }), /invalid-upload-session/);
 });
 
+test('accepts a PNG original without accepting unrelated content types', async () => {
+  const args = { accessToken: 'private', folderId: 'folder', name: 'photo.png', mimeType: 'image/png', totalBytes: 8, marker };
+  const fetchImpl = async (_, options) => {
+    assert.equal(options.headers['x-upload-content-type'], 'image/png');
+    return { status: 200, headers: new Headers({ location: session }) };
+  };
+  assert.deepEqual(await startGoogleDriveUpload({ ...args, fetchImpl }), { session });
+  await assert.rejects(startGoogleDriveUpload({ ...args, mimeType: 'video/mp4', fetchImpl }), /invalid-upload-request/);
+});
+
 test('reconciles interrupted uploads without assuming completion', async () => {
   const ask = (status, range, body = {}) => async (_, options) => {
     assert.equal(options.headers['content-range'], 'bytes */524288');

@@ -22,7 +22,7 @@ export async function verifyGoogleDriveUpload({ accessToken, fileId, folderId, p
     if (response.status !== 200) throw new Error('upstream');
     file = await response.json();
   } catch { throw new Error('upload-verification-unavailable'); }
-  if (!file || file.id !== fileId || file.trashed !== false || !['image/jpeg', 'image/heic', 'image/heif'].includes(file.mimeType) ||
+  if (!file || file.id !== fileId || file.trashed !== false || !['image/jpeg', 'image/heic', 'image/heif', 'image/png'].includes(file.mimeType) ||
       !Array.isArray(file.parents) || file.parents.length !== 1 || file.parents[0] !== folderId || file.size !== String(expectedBytes) ||
       typeof file.sha256Checksum !== 'string' || file.sha256Checksum.toLowerCase() !== expectedSha256.toLowerCase() ||
       file.appProperties?.photomarkMarker !== marker.toLowerCase()) throw new Error('upload-integrity-mismatch');

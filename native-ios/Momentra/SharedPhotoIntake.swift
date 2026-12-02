@@ -9,13 +9,14 @@ enum SharedPhotoIntake {
     static let groupIdentifier = "group.br.com.momentra.camera"
     static let maximumBytes: Int64 = 100 * 1024 * 1024
 
-    struct Request: Codable, Equatable {
+    struct Request: Codable, Equatable, Identifiable, Sendable {
         let id: UUID
         let profileID: UUID
         let ownerUserID: String?
         let createdAt: Date
         let byteCount: Int64
         let sha256: String
+        var captureDate: Date? = nil
     }
 
     enum Failure: Error { case groupUnavailable, invalidFile, invalidRequest, sizeLimit, integrity }
@@ -83,6 +84,56 @@ enum SharedPhotoIntake {
         let actual = try fingerprint(file)
         guard actual.size == request.byteCount, actual.hash == request.sha256 else { throw Failure.integrity }
         return (request, file)
+    }
+
+    /// The date selected for a request is frozen before any destination is
+    /// queued, so a retry cannot silently change filenames or timestamps.
+    static func freezeCaptureDate(_ date: Date, id: UUID, root: URL) throws -> Request {
+        guard (0...253_402_300_799).contains(date.timeIntervalSince1970) else { throw Failure.invalidRequest }
+        var (request, _) = try read(id, root: root)
+        if let previous = request.captureDate, previous != date { throw Failure.invalidRequest }
+        if request.captureDate == nil {
+            request.captureDate = date
+            let metadata = root.appendingPathComponent(id.uuidString, isDirectory: true).appendingPathComponent("request.json")
+            try JSONEncoder().encode(request).write(to: metadata, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+        return request
+    }
+
+    static func pending(root: URL) throws -> [Request] {
+        guard FileManager.default.fileExists(atPath: root.path) else { return [] }
+        let entries = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        var result: [Request] = []
+        for entry in entries {
+            guard let id = UUID(uuidString: entry.lastPathComponent),
+                  !isCompleted(id, root: root) else { continue }
+            // A damaged request remains untouched and is not treated as completed.
+            if let (request, _) = try? read(id, root: root) { result.append(request) }
+        }
+        return result.sorted { $0.createdAt == $1.createdAt ? $0.id.uuidString < $1.id.uuidString : $0.createdAt < $1.createdAt }
+    }
+
+    static func markCompleted(_ id: UUID, root: URL) throws {
+        let (request, _) = try read(id, root: root)
+        guard request.captureDate != nil else { throw Failure.invalidRequest }
+        let marker = root.appendingPathComponent(id.uuidString, isDirectory: true).appendingPathComponent("completed.json")
+        try JSONEncoder().encode(request.id).write(to: marker, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    static func isCompleted(_ id: UUID, root: URL) -> Bool {
+        let marker = root.appendingPathComponent(id.uuidString, isDirectory: true).appendingPathComponent("completed.json")
+        guard let values = try? marker.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true, let size = values.fileSize, (1...128).contains(size),
+              let data = try? Data(contentsOf: marker), let saved = try? JSONDecoder().decode(UUID.self, from: data) else { return false }
+        return saved == id
+    }
+
+    /// Called only after the app-owned original and stamped copy are durable.
+    /// The Photos asset is never touched; failure leaves the shared copy intact.
+    static func discardCompletedPayload(_ id: UUID, root: URL) throws {
+        guard isCompleted(id, root: root) else { throw Failure.invalidRequest }
+        let (_, payload) = try read(id, root: root)
+        try FileManager.default.removeItem(at: payload)
     }
 
     private static func fingerprint(_ url: URL) throws -> (size: Int64, hash: String) {

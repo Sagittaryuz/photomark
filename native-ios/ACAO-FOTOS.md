@@ -6,7 +6,7 @@ Oferecer na folha de compartilhamento do Fotos uma ação para selecionar um per
 
 ## Estado e limite de assinatura
 
-`SharedPhotoIntake` prepara uma cópia protegida e validada por SHA-256, publica o pedido somente após concluir a cópia e exige o grupo exclusivo `group.br.com.momentra.camera`. O alvo de extensão e o seletor de perfil foram iniciados, mas o processamento e a importação no app ainda não estão ligados. A ação não deve ser anunciada como funcional nem distribuída até que todo o fluxo e o provisionamento sejam validados.
+`SharedPhotoIntake` prepara uma cópia protegida e validada por SHA-256, publica o pedido somente após concluir a cópia e exige o grupo exclusivo `group.br.com.momentra.camera`. O alvo de extensão, o seletor de perfil e a revisão/importação no aplicativo estão implementados em desenvolvimento. A ação ainda não foi validada no iPhone nem com um perfil de assinatura compatível e não deve ser anunciada como funcional ou distribuída até que todo o fluxo e o provisionamento sejam validados.
 
 O perfil de provisionamento existente contém grupos, mas a inspeção local não encontrou um grupo identificado como Photomark ou Momentra. Isso não demonstra a quem pertencem os grupos. Não os reutilizar para fotos, perfis ou credenciais sem comprovar isolamento e autorização. Ainda é necessário obter e validar um perfil compatível com um grupo exclusivo para o app e para a nova extensão, sem alterar a identidade da instalação existente.
 

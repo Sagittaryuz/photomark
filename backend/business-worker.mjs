@@ -27,6 +27,13 @@ import { openGoogleDrivePhoto } from './business-google-drive-download.mjs';
 import { grantOneDriveMemberFolder } from './business-onedrive-grant.mjs';
 import { openBusinessPhoto } from './business-onedrive-download.mjs';
 
+export function googleCaptureMime(filename) {
+  if (typeof filename !== 'string') return undefined;
+  const extension = filename.split('.').at(-1).toLowerCase();
+  const types = { jpg: 'image/jpeg', jpeg: 'image/jpeg', heic: 'image/heic', heif: 'image/heif', png: 'image/png' };
+  return Object.hasOwn(types, extension) ? types[extension] : undefined;
+}
+
 /** Isolated Worker: never log credentials, tokens, emails, request bodies or provider responses. */
 export function createBusinessWorker(env, overrides = {}) {
   const projectId = env.PHOTOMARK_FIREBASE_PROJECT_ID;
@@ -150,8 +157,7 @@ export function createBusinessWorker(env, overrides = {}) {
       throw new Error('provider-identity-mismatch');
     await checkGoogleDriveFolderAccess({ accessToken: verified.accessToken, folderId: capture.folderId, expectedParentId: capture.parentId,
       ownerPermissionId: storage.ownerPermissionId, ...(capture.memberPermissionId ? { memberPermissionId: capture.memberPermissionId, requiredMemberRole: 'writer' } : {}), fetchImpl: fetcher });
-    const extension = capture.filename.split('.').at(-1).toLowerCase();
-    const mimeType = ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', heic: 'image/heic', heif: 'image/heif' })[extension];
+    const mimeType = googleCaptureMime(capture.filename);
     if (!mimeType) throw new Error('invalid-upload-request');
     const remote = await startGoogleDriveUpload({ accessToken: verified.accessToken, folderId: capture.folderId,
       name: capture.filename, mimeType, totalBytes: capture.byteCount, marker: capture.googleMarker, fetchImpl: fetcher });

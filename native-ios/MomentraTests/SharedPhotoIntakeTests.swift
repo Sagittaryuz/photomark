@@ -26,6 +26,9 @@ final class SharedPhotoIntakeTests: XCTestCase {
         XCTAssertEqual(reopened.profileID, profile)
         XCTAssertEqual(try Data(contentsOf: source), bytes)
         XCTAssertEqual(try Data(contentsOf: staged), bytes)
+        let capturedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        XCTAssertEqual(try SharedPhotoIntake.freezeCaptureDate(capturedAt, id: request.id, root: intake).captureDate, capturedAt)
+        XCTAssertThrowsError(try SharedPhotoIntake.freezeCaptureDate(capturedAt.addingTimeInterval(1), id: request.id, root: intake))
         var tampered = bytes
         tampered[tampered.count - 1] ^= 1
         try tampered.write(to: staged)

@@ -16,7 +16,7 @@ export function googleDriveUploadSessionURL(value) {
 export async function startGoogleDriveUpload({ accessToken, folderId, name, mimeType, totalBytes, marker, fetchImpl = fetch }) {
   if (typeof accessToken !== 'string' || !accessToken || accessToken.length > 16384 || !validId(folderId) ||
       typeof name !== 'string' || !name.trim() || name.length > 200 || /[\x00-\x1f\x7f/\\]/.test(name) ||
-      !['image/jpeg', 'image/heic', 'image/heif'].includes(mimeType) || !validSize(totalBytes) || !markerPattern.test(marker ?? '')) throw new Error('invalid-upload-request');
+      !['image/jpeg', 'image/heic', 'image/heif', 'image/png'].includes(mimeType) || !validSize(totalBytes) || !markerPattern.test(marker ?? '')) throw new Error('invalid-upload-request');
   let response;
   try { response = await fetchImpl('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable', {
     method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000),
