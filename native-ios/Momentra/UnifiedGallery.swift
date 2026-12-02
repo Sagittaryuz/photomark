@@ -120,7 +120,52 @@ struct OriginalsView: View {
 
     private var galleryContent: some View {
         let items = projection.items
-        return galleryMain(items: items)
+        return galleryObserved(items: items)
+        .sheet(isPresented: $showDateFilter) { GalleryDateFilterView(filter: $dateFilter) }
+        .onChange(of: captureFavorites) { _, _ in if tab == .favorites { updateProjection() } }
+        .onChange(of: cloudFavorites) { _, _ in if tab == .favorites { updateProjection() } }
+        .fullScreenCover(item: $detail) { item in
+            MomentraGalleryDetail(items: detailItems(fallback: item), initial: item,
+                                  profiles: stampProfiles.availableProfiles, activeProfileID: stampProfiles.selected.id,
+                                  isFavorite: isFavorite, favorite: toggleFavorite,
+                                  onTrash: { item in
+                                      local.removeAll { $0.storageID == item.storageID }
+                                      trackedPhotos.removeAll { $0.storageID == item.storageID }
+                                      remote.removeAll { $0.storageID == item.storageID }
+                                      updateProjection()
+                                      if item.origin != .local { cloudRefresh += 1 }
+                                  },
+                                  onSavedCopy: { reloadVersion += 1 })
+        }
+        .sheet(item: $trashItem) { item in trashDetail(item) }
+        .sheet(item: $shared) { $0.sheet(onSuccess: resetSelection) }
+        .fullScreenCover(item: $pane, onDismiss: searchDismissed) { active in
+            if active == .search {
+                GalleryContentSearch(items: Array(items.reversed()), keywords: \.keywordText,
+                                     imageURL: { item in
+                                         guard !item.isVideo else { return nil }
+                                         return try await item.input()
+                                     }, onOpen: { item in
+                                         pendingSearchResult = item
+                                         pane = nil
+                                     }) { item in item.thumbnail() }
+            } else {
+                GallerySelectionSheet(items: items, selected: $selected) { $0.thumbnail() }
+            }
+        }
+        .confirmationDialog("Mover a seleção para a lixeira?", isPresented: $confirmBatch, titleVisibility: .visible) {
+            Button("Mover para a lixeira", role: .destructive) { FotomarcoHaptics.play(.gallery); trashSelection(items) }
+            Button("Cancelar", role: .cancel) { FotomarcoHaptics.play(.gallery) }
+        } message: {
+            Text("A cópia exibida de cada foto vai para a lixeira da sua origem. As demais cópias continuam disponíveis.")
+        }
+        .alert("Photomark", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            Button("OK") { FotomarcoHaptics.play(.gallery); message = nil }
+        } message: { Text(message ?? "") }
+    }
+
+    private func galleryObserved(items: [GalleryItem]) -> some View {
+        galleryMain(items: items)
         .background(.black)
         .preferredColorScheme(.dark)
         .task(id: reloadVersion) {
@@ -168,47 +213,6 @@ struct OriginalsView: View {
         .onChange(of: destination) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .onChange(of: profile) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .onChange(of: dateFilter) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
-        .sheet(isPresented: $showDateFilter) { GalleryDateFilterView(filter: $dateFilter) }
-        .onChange(of: captureFavorites) { _, _ in if tab == .favorites { updateProjection() } }
-        .onChange(of: cloudFavorites) { _, _ in if tab == .favorites { updateProjection() } }
-        .fullScreenCover(item: $detail) { item in
-            MomentraGalleryDetail(items: detailItems(fallback: item), initial: item,
-                                  profiles: stampProfiles.availableProfiles, activeProfileID: stampProfiles.selected.id,
-                                  isFavorite: isFavorite, favorite: toggleFavorite,
-                                  onTrash: { item in
-                                      local.removeAll { $0.storageID == item.storageID }
-                                      trackedPhotos.removeAll { $0.storageID == item.storageID }
-                                      remote.removeAll { $0.storageID == item.storageID }
-                                      updateProjection()
-                                      if item.origin != .local { cloudRefresh += 1 }
-                                  },
-                                  onSavedCopy: { reloadVersion += 1 })
-        }
-        .sheet(item: $trashItem) { item in trashDetail(item) }
-        .sheet(item: $shared) { $0.sheet(onSuccess: resetSelection) }
-        .fullScreenCover(item: $pane, onDismiss: searchDismissed) { active in
-            if active == .search {
-                GalleryContentSearch(items: Array(items.reversed()), keywords: \.keywordText,
-                                     imageURL: { item in
-                                         guard !item.isVideo else { return nil }
-                                         return try await item.input()
-                                     }, onOpen: { item in
-                                         pendingSearchResult = item
-                                         pane = nil
-                                     }) { item in item.thumbnail() }
-            } else {
-                GallerySelectionSheet(items: items, selected: $selected) { $0.thumbnail() }
-            }
-        }
-        .confirmationDialog("Mover a seleção para a lixeira?", isPresented: $confirmBatch, titleVisibility: .visible) {
-            Button("Mover para a lixeira", role: .destructive) { FotomarcoHaptics.play(.gallery); trashSelection(items) }
-            Button("Cancelar", role: .cancel) { FotomarcoHaptics.play(.gallery) }
-        } message: {
-            Text("A cópia exibida de cada foto vai para a lixeira da sua origem. As demais cópias continuam disponíveis.")
-        }
-        .alert("Photomark", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button("OK") { FotomarcoHaptics.play(.gallery); message = nil }
-        } message: { Text(message ?? "") }
     }
 
     private func galleryMain(items: [GalleryItem]) -> some View {
