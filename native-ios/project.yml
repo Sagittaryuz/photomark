@@ -130,7 +130,10 @@ targets:
     info:
       path: PhotomarkPhotoAction/Info.plist
       properties:
-        CFBundleDisplayName: Adicionar carimbo
+        CFBundleDisplayName: Carimbar com Photomark
+        CFBundleIcons:
+          CFBundlePrimaryIcon:
+            CFBundleSymbolName: camera.fill
         CFBundleShortVersionString: '$(MARKETING_VERSION)'
         CFBundleVersion: '$(CURRENT_PROJECT_VERSION)'
         NSExtension:
