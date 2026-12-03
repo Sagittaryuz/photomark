@@ -1288,8 +1288,17 @@ struct CameraScreen: View {
     private func copyCameraThumbnail(_ file: URL, to directory: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let root = file.deletingLastPathComponent().deletingLastPathComponent()
         let journal = CloudArchiveJournal(root: root)
+        let wasStaged = file.deletingLastPathComponent().lastPathComponent == "Originals"
         let localFile = root.appendingPathComponent("Processed", isDirectory: true)
-            .appendingPathComponent(file.lastPathComponent)
+            .appendingPathComponent(file.deletingPathExtension().lastPathComponent + ".jpg")
+        if wasStaged {
+            // The preview can appear before the stamped file has finished rendering.
+            for _ in 0..<60 {
+                try Task.checkCancellation()
+                if FileManager.default.fileExists(atPath: localFile.path) { break }
+                try await Task.sleep(for: .milliseconds(250))
+            }
+        }
         let copied = try await Task.detached(priority: .userInitiated) { () -> URL? in
             try journal.serializeCleanup {
                 guard FileManager.default.fileExists(atPath: localFile.path) else { return nil }
