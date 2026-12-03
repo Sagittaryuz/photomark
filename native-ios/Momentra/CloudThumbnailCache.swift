@@ -31,17 +31,21 @@ enum CloudThumbnailCache {
                 if let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent) { hidden.insert(id.uuidString) }
             }
         }
-        let candidates = ["Processed", "CloudThumbnails"].flatMap { name in
+        let captureDates = PhotoProfileIndex.load(root: root).dates
+        let candidates = ["Processed", "CloudThumbnails", "Originals"].flatMap { name in
             let directory = root.appendingPathComponent(name, isDirectory: true)
             return (try? FileManager.default.contentsOfDirectory(at: directory,
                 includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])) ?? []
-        }.compactMap { url -> (URL, Date)? in
+        }.compactMap { url -> (URL, Date, Int)? in
             if let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent), hidden.contains(id.uuidString) { return nil }
             guard let attributes = try? url.resourceValues(forKeys: keys), attributes.isRegularFile == true,
                   let date = attributes.contentModificationDate else { return nil }
-            return (url, date)
-        }.sorted { $0.1 > $1.1 }
-        for (url, _) in candidates {
+            let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent)
+            let priority = url.deletingLastPathComponent().lastPathComponent == "Processed" ? 2 :
+                url.deletingLastPathComponent().lastPathComponent == "CloudThumbnails" ? 1 : 0
+            return (url, id.flatMap { captureDates[$0] } ?? date, priority)
+        }.sorted { $0.1 == $1.1 ? $0.2 > $1.2 : $0.1 > $1.1 }
+        for (url, _, _) in candidates {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { continue }
             if let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,

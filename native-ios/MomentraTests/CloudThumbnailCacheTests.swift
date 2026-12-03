@@ -3,6 +3,26 @@ import XCTest
 @testable import Momentra
 
 final class CloudThumbnailCacheTests: XCTestCase {
+    func testNewestCaptureUsesCaptureDateAndPrefersProcessedCopy() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let older = UUID(), newer = UUID()
+        let profile = CaptureProfileTag(id: UUID(), name: "Teste")
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).jpegData(withCompressionQuality: 0.8) { ctx in
+            UIColor.blue.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+        }
+        let olderFile = try ProcessedFileStore.save(photo, captureID: older, root: root)
+        let originals = root.appendingPathComponent("Originals", isDirectory: true)
+        try FileManager.default.createDirectory(at: originals, withIntermediateDirectories: true)
+        let pending = originals.appendingPathComponent(newer.uuidString + ".jpg")
+        try photo.write(to: pending)
+        try PhotoProfileIndex.register(captureID: older, profile: profile, captureDate: Date(timeIntervalSince1970: 100), root: root)
+        try PhotoProfileIndex.register(captureID: newer, profile: profile, captureDate: Date(timeIntervalSince1970: 200), root: root)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 300)], ofItemAtPath: olderFile.path)
+        XCTAssertEqual(CloudThumbnailCache.latestCapturePreview(root: root)?.file, pending)
+        let processed = try ProcessedFileStore.save(photo, captureID: newer, root: root)
+        XCTAssertEqual(CloudThumbnailCache.latestCapturePreview(root: root)?.file, processed)
+    }
     func testDeletedCapturesAreExcludedFromCameraPreviewEvenWhenCached() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let older = UUID(), deleted = UUID()

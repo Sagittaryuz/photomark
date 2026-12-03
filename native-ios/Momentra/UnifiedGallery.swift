@@ -205,6 +205,9 @@ struct OriginalsView: View {
             reloadVersion += 1
             cloudActivation += 1
         }
+        .onReceive(NotificationCenter.default.publisher(for: .momentraLocalCaptureChanged).receive(on: RunLoop.main)) { _ in
+            reloadVersion += 1
+        }
         .onChange(of: tab) { _, _ in
             resetSelection()
             openedAtNewest = true

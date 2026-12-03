@@ -3,12 +3,9 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.85"
+    static let version = "0.1.86"
     static let items = [
-        "Acompanhe a sincronização por destino e retome os envios pendentes.",
-        "Veja o perfil ativo e use filtros de conta e envio na galeria e no mapa.",
-        "Conheça os gestos de seleção e compartilhamento na galeria.",
-        "Gerencie o cache de miniaturas sem apagar os arquivos originais."
+        "As fotos recém-capturadas aparecem mais rapidamente na câmera e na galeria."
     ]
 
     static func items(for version: String) -> [String] {

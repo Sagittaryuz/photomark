@@ -70,6 +70,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
     }
 
     let completedPhoto = PassthroughSubject<CapturePreview, Never>()
+    let stagedPhoto = PassthroughSubject<CapturePreview, Never>()
     @Published private(set) var isSwitching = false
     @Published private(set) var recordingStartedAt: ContinuousClock.Instant?
     var isRecording: Bool { recordingStartedAt != nil }
@@ -596,6 +597,16 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             do { try PhotoProfileIndex.register(captureID: request.id, profile: profile, captureDate: request.capturedAt, location: request.snapshot?.location) }
             catch { report("A foto foi salva, mas não foi possível associá-la ao perfil.") }
         }
+        if let source = CGImageSourceCreateWithData(data as CFData, nil),
+           let preview = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+               kCGImageSourceCreateThumbnailFromImageAlways: true,
+               kCGImageSourceCreateThumbnailWithTransform: true,
+               kCGImageSourceThumbnailMaxPixelSize: 160
+           ] as CFDictionary) {
+            let capture = CapturePreview(image: UIImage(cgImage: preview), file: original, sessionID: request.sessionID)
+            DispatchQueue.main.async { self.stagedPhoto.send(capture) }
+        }
+        NotificationCenter.default.post(name: .momentraLocalCaptureChanged, object: nil)
         let staged = StagedPhoto(request: request, original: original, root: base, archiveQueued: archiveQueued, businessQueued: businessQueued)
         photoRenderQueue.async {
             self.stagedPhotos.append(staged)
@@ -676,6 +687,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             let capture = CapturePreview(image: UIImage(cgImage: preview), file: processed, sessionID: request.sessionID)
             DispatchQueue.main.async { self.completedPhoto.send(capture) }
         }
+        NotificationCenter.default.post(name: .momentraLocalCaptureChanged, object: nil)
         if archiveReady || businessReady {
             CloudBackgroundScheduler.scheduleIfNeeded()
             NotificationCenter.default.post(name: .momentraCloudCaptureStaged, object: nil)
@@ -726,4 +738,7 @@ extension CameraService: AVCaptureSessionControlsDelegate {
     func sessionControlsDidBecomeInactive(_ session: AVCaptureSession) {}
 }
 
-extension Notification.Name { static let momentraCloudCaptureStaged = Notification.Name("MomentraCloudCaptureStaged") }
+extension Notification.Name {
+    static let momentraCloudCaptureStaged = Notification.Name("MomentraCloudCaptureStaged")
+    static let momentraLocalCaptureChanged = Notification.Name("MomentraLocalCaptureChanged")
+}

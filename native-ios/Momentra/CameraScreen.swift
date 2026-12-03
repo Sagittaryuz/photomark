@@ -1100,7 +1100,8 @@ struct CameraScreen: View {
             FotomarcoHaptics.play(.photo)
             showShutterFeedback()
         }
-        .onReceive(camera.completedPhoto) { showCapturedPhoto($0) }
+        .onReceive(camera.stagedPhoto) { showCapturedPhoto($0) }
+        .onReceive(camera.completedPhoto) { showProcessedPhoto($0) }
         .onChange(of: reduceMotion) { _, enabled in if enabled { finishPhotoFlight() } }
     }
 
@@ -1952,6 +1953,25 @@ struct CameraScreen: View {
             return
         }
         photoFlight = PhotoFlight(capture: capture)
+    }
+
+    private func showProcessedPhoto(_ capture: CameraService.CapturePreview) {
+        let id = capture.file.deletingPathExtension().lastPathComponent
+        guard let index = sessionCaptureFiles.firstIndex(where: { $0.deletingPathExtension().lastPathComponent == id }) else {
+            // A preview may not have been decodable, or it may belong to an earlier session.
+            if capture.sessionID == captureSessionID { showCapturedPhoto(capture) }
+            return
+        }
+        sessionCaptureFiles[index] = capture.file
+        if let previewIndex = sessionCaptures.firstIndex(where: { $0.file.deletingPathExtension().lastPathComponent == id }) {
+            let thumbnail = capture.image.preparingThumbnail(of: CGSize(width: 160, height: 160)) ?? capture.image
+            sessionCaptures[previewIndex] = .init(image: thumbnail, file: capture.file, sessionID: capture.sessionID)
+        }
+        // A slower earlier capture must not replace the latest one in the camera button.
+        guard index == sessionCaptureFiles.count - 1 else { return }
+        if photoFlight?.capture.file.deletingPathExtension().lastPathComponent == id { finishPhotoFlight() }
+        galleryThumbnailRevision = UUID()
+        galleryThumbnail = capture
     }
 
     private func finishPhotoFlight() {
