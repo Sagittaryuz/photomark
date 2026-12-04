@@ -144,6 +144,27 @@ final class SettingsNavigationTests: XCTestCase {
         }
     }
 
+    func testProfileNameIsVisibleAndCenteredAboveItsButton() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.87"]
+        app.launch()
+
+        let profile = app.buttons["camera.profile.select"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 20))
+        let badge = app.descendants(matching: .any).matching(identifier: "camera.profile.name").firstMatch
+        XCTAssertTrue(badge.waitForExistence(timeout: 8))
+        guard let name = profile.value as? String, !name.isEmpty else {
+            return XCTFail("O botão do perfil deve informar o nome inteiro.")
+        }
+        XCTAssertTrue(badge.label.contains(name))
+        XCTAssertEqual(badge.frame.midX, profile.frame.midX, accuracy: 2)
+        XCTAssertLessThanOrEqual(badge.frame.maxY, profile.frame.minY + 2)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Nome do perfil centralizado"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     func testCameraOptionsTrayAndMap() {
         let app = XCUIApplication()
         app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.71"]

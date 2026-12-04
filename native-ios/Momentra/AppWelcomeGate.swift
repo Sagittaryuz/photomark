@@ -3,8 +3,9 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.86"
+    static let version = "0.1.87"
     static let items = [
+        "O nome completo do perfil aparece centralizado acima do botão na câmera.",
         "As fotos recém-capturadas aparecem mais rapidamente na câmera e na galeria."
     ]
 

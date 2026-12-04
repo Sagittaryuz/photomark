@@ -87,6 +87,35 @@ private struct StampOrientationContainer<Content: View>: View {
     }
 }
 
+struct CameraProfileBadge: View {
+    let name: String
+    let organization: Bool
+    let automatic: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: organization ? "building.2.fill" : "person.fill")
+                .accessibilityHidden(true)
+            Text(verbatim: name)
+                .multilineTextAlignment(.center)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+            if automatic {
+                Image(systemName: "location.fill")
+                    .accessibilityLabel("Selecionado por localização")
+            }
+        }
+        .font(.caption2.weight(.semibold))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .modifier(GalleryControlSurface(rounded: true, interactive: false))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("camera.profile.name")
+    }
+}
+
 struct CameraScreen: View {
     private enum CaptureMode: String, CaseIterable { case photo = "FOTO", video = "VÍDEO" }
     @StateObject private var camera = CameraService()
@@ -440,6 +469,10 @@ struct CameraScreen: View {
 
     private var cameraContent: some View {
         GeometryReader { geometry in
+            let controlsInset = max(28, geometry.size.width * 0.08)
+            let profileControlWidth: CGFloat = 70
+            let profileBadgeWidth = min(150, 2 * (controlsInset + profileControlWidth / 2 - 8))
+            let cameraProfileName = stampProfiles.selected.name.isEmpty ? "Sem nome" : stampProfiles.selected.name
             let previewFrame = (PhotoAspect(rawValue: photoAspect) ?? .standard)
                 .previewFrame(in: geometry.size, top: wordmarkBottom, bottom: shutterTop)
             ZStack {
@@ -651,27 +684,22 @@ struct CameraScreen: View {
                                 .frame(width: 54, height: 54)
                                 .modifier(GalleryControlSurface(rounded: true, tint: .white))
                                 .overlay(Circle().stroke(Color.yellow, lineWidth: 2))
-                                .padding(8)
+                                .frame(width: profileControlWidth, height: profileControlWidth)
                                 .contentShape(Rectangle())
                         }
                         .disabled(camera.isRecording || camera.isFinishingRecording || camera.isCapturing || countdown > 0)
                         .accessibilityLabel("Escolher espaço e perfil")
-                        .accessibilityValue(stampProfiles.selected.name.isEmpty ? "Sem nome" : stampProfiles.selected.name)
-                        .overlay(alignment: .topLeading) {
-                            HStack(spacing: 4) {
-                                Image(systemName: stampProfiles.isOrganizationSelected ? "building.2.fill" : "person.fill")
-                                Text(stampProfiles.selected.name.isEmpty ? "Sem nome" : stampProfiles.selected.name)
-                                    .lineLimit(1)
-                                if profileLocationReady && profileLocations.isAutomaticallySelected(stampProfiles.selectedID) {
-                                    Image(systemName: "location.fill").accessibilityLabel("Selecionado por localização")
-                                }
-                            }
-                            .font(.caption2.weight(.semibold)).foregroundStyle(.white)
-                            .padding(.horizontal, 9).padding(.vertical, 5)
-                            .modifier(GalleryControlSurface(rounded: true, interactive: false))
-                            .frame(maxWidth: 150, alignment: .leading)
-                            .offset(x: 8, y: -21).allowsHitTesting(false)
-                            .accessibilityElement(children: .combine)
+                        .accessibilityValue(cameraProfileName)
+                        .accessibilityIdentifier("camera.profile.select")
+                        .overlay(alignment: .top) {
+                            CameraProfileBadge(
+                                name: cameraProfileName,
+                                organization: stampProfiles.isOrganizationSelected,
+                                automatic: profileLocationReady && profileLocations.isAutomaticallySelected(stampProfiles.selectedID)
+                            )
+                            .frame(width: profileBadgeWidth)
+                            .alignmentGuide(.top) { $0[.bottom] + 2 }
+                            .allowsHitTesting(false)
                         }
                         .opacity(camera.isRecording ? 0 : 1)
                         Spacer(minLength: 0)
@@ -754,7 +782,7 @@ struct CameraScreen: View {
                             }
                         }
                     }
-                    .padding(.horizontal, max(28, geometry.size.width * 0.08))
+                    .padding(.horizontal, controlsInset)
                     .padding(.bottom, 16)
                     .offset(y: 6)
                     }
