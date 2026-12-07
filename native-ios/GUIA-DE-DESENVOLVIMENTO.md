@@ -96,3 +96,7 @@ O repositório é a origem do código. O Drive conserva documentação, recursos
 ### Photomark 0.1.89: captura na tela bloqueada
 
 Sem perfil confirmado, a extensão do iOS guarda a foto localmente sem carimbo, identidade ou destino de nuvem e sem abrir o app para desbloquear. Com contexto explicitamente autorizado, preserva a captura e o fluxo de armazenamento existentes. O sistema ainda controla acesso à câmera, à fototeca e à rede.
+
+### Photomark 0.1.90: camera bloqueada e galeria
+
+A extensao reaproveita a marca, a regua de zoom e a geometria da camera principal. O botao Galeria e o unico que solicita a abertura do app pelo sistema, com autenticacao quando necessaria; apos desbloquear, entra diretamente em Capturas. Nao mostra miniaturas de fotos anteriores na tela bloqueada. Sem perfil confirmado, nao atribui nem encaminha a foto.

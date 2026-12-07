@@ -117,6 +117,7 @@ struct CameraProfileBadge: View {
 }
 
 struct CameraScreen: View {
+    @ObservedObject private var lockedCameraGallery = LockedCameraGalleryRouter.shared
     private enum CaptureMode: String, CaseIterable { case photo = "FOTO", video = "VÍDEO" }
     @StateObject private var camera = CameraService()
     @StateObject private var stampMotion = StampMotionOrientation()
@@ -1040,6 +1041,12 @@ struct CameraScreen: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .cloudNetworkRestored).receive(on: RunLoop.main)) { _ in
             if scenePhase == .active { retryCloudCaptures() }
+        }
+        .onChange(of: lockedCameraGallery.pending, initial: true) { _, pending in
+            guard pending else { return }
+            lockedCameraGallery.pending = false
+            returnToCamera()
+            openGallery()
         }
         .onReceive(NotificationCenter.default.publisher(for: .momentraOpenCamera).receive(on: RunLoop.main)) { _ in
             returnToCamera()

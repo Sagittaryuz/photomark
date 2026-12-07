@@ -2,6 +2,11 @@ import SwiftUI
 import GoogleSignIn
 import LockedCameraCapture
 
+@MainActor final class LockedCameraGalleryRouter: ObservableObject {
+    static let shared = LockedCameraGalleryRouter()
+    @Published var pending = false
+}
+
 @main
 struct MomentraApp: App {
     @UIApplicationDelegateAdaptor(MomentraAppDelegate.self) private var appDelegate
@@ -43,8 +48,12 @@ struct MomentraApp: App {
 private struct LockedCameraReturnHandler: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
-            content.onContinueUserActivity(NSUserActivityTypeLockedCameraCapture) { _ in
-                NotificationCenter.default.post(name: .momentraOpenCamera, object: nil)
+            content.onContinueUserActivity(NSUserActivityTypeLockedCameraCapture) { activity in
+                if LockedCameraLaunchRoute.opensGallery(activity.userInfo) {
+                    LockedCameraGalleryRouter.shared.pending = true
+                } else {
+                    NotificationCenter.default.post(name: .momentraOpenCamera, object: nil)
+                }
             }
         } else { content }
     }

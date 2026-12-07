@@ -20,77 +20,229 @@ private struct LockedCameraScreen: View {
     @State private var contextLoaded = false
     let session: LockedCameraCaptureSession
 
+    @State private var rawContext: MomentraCaptureContext?
+    @State private var aspect: PhotoAspect = .standard
+    @State private var openingGallery = false
+    @State private var showOptions = false
+    @State private var timerSeconds = 0
+    @State private var countdown = 0
+    @State private var countdownTask: Task<Void, Never>?
+    @State private var flash: AVCaptureDevice.FlashMode = .off
+    @State private var wordmarkBottom: CGFloat = 45
+    @State private var shutterTop: CGFloat = 0
+    @State private var shutterCenterX: CGFloat?
+
     var body: some View {
         GeometryReader { geometry in
-        let aspect = PhotoAspect(rawValue: context?.aspect ?? "4:3") ?? .standard
-        let previewSize = aspect.fittedSize(in: geometry.size) ?? .zero
-        ZStack {
-            Color.black.ignoresSafeArea()
-            CameraPreview(session: camera.session, device: camera.activeDevice,
-                          onCaptureRotation: camera.updateCaptureRotation, focus: camera.focus,
-                          focusHapticIntensity: context?.hapticFocusIntensity)
-                .frame(width: previewSize.width, height: previewSize.height).clipped()
-            VStack {
-                HStack {
-                    Text("Photomark").font(.headline)
-                    Spacer()
-                    if camera.capturing || !contextLoaded { ProgressView().tint(.white) }
-                }.padding()
-                if context?.position == "top" { stampPreview }
-                Spacer()
-                if context?.position != "top" { stampPreview }
-                if let limitation = lockedStampLimitation {
-                    Text(limitation).font(.caption2).multilineTextAlignment(.center)
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(.black.opacity(0.7), in: Capsule())
-                        .padding(.horizontal)
-                }
-                if contextLoaded && context == nil {
-                    Text("Captura local sem carimbo ou envio. Abra o Photomark para escolher o perfil.")
-                        .font(.caption).multilineTextAlignment(.center).padding(8)
-                        .background(.black.opacity(0.7), in: Capsule()).padding(.horizontal)
-                }
-                HStack(spacing: 12) {
-                    ForEach(camera.zoomOptions, id: \.self) { zoom in
-                        Button(String(format: "%g×", Double(zoom))) { camera.setZoom(zoom) }
-                            .padding(10).background(.black.opacity(0.7), in: Capsule())
+            let diameter = min(94, geometry.size.width * 0.25)
+            let frame = aspect.previewFrame(in: geometry.size, top: wordmarkBottom,
+                bottom: shutterTop > wordmarkBottom ? shutterTop : geometry.size.height - 150)
+            ZStack {
+                Color.black.ignoresSafeArea()
+                CameraPreview(session: camera.session, device: camera.activeDevice,
+                              onCaptureRotation: camera.updateCaptureRotation, focus: camera.focus,
+                              focusHapticIntensity: rawContext?.hapticFocusIntensity)
+                    .frame(width: frame.width, height: frame.height).clipped()
+                    .overlay(alignment: context?.position == "top" ? .top : .bottom) {
+                        stampPreview.allowsHitTesting(false)
                     }
-                }.padding(.vertical, 12)
-                Button { takePhoto() } label: {
-                    Circle().fill(.white).frame(width: 76, height: 76)
-                        .padding(5).overlay(Circle().stroke(.white, lineWidth: 3))
-                }.disabled(camera.capturing || !camera.ready || !contextLoaded).padding(.bottom, 24).accessibilityLabel("Fotografar")
-            }.foregroundStyle(.white)
+                    .position(x: frame.midX, y: frame.midY)
+                VStack(spacing: 0) {
+                    cameraHeader
+                    Spacer(minLength: 8)
+                    if countdown > 0 {
+                        Text("\(countdown)").font(.system(size: 56, weight: .bold, design: .rounded))
+                            .shadow(radius: 6).accessibilityLabel("Temporizador em andamento")
+                        Spacer(minLength: 8)
+                    }
+                    CameraZoomStrip(presets: camera.zoomOptions, zoom: camera.selectedZoom,
+                                    shutterCenterX: shutterCenterX, select: camera.setZoom)
+                        .padding(.bottom, 16)
+                    HStack {
+                        profileControl.frame(width: 70)
+                        Spacer(minLength: 0)
+                        Button(action: requestCapture) {
+                            Circle().fill(.white).frame(width: diameter - 14, height: diameter - 14)
+                                .frame(width: diameter, height: diameter)
+                                .overlay(Circle().stroke(.white, lineWidth: 3))
+                                .onGeometryChange(for: CGRect.self) { proxy in
+                                    proxy.frame(in: .named("MomentraCamera"))
+                                } action: { rect in
+                                    shutterTop = rect.minY - 1.5
+                                    shutterCenterX = rect.midX
+                                }
+                        }
+                        .disabled(!camera.ready || camera.capturing || !contextLoaded || openingGallery)
+                        .accessibilityLabel(countdown > 0 ? "Cancelar temporizador" : "Fotografar")
+                        Spacer(minLength: 0)
+                        Button { showOptions = true } label: {
+                            Image(systemName: "circle.grid.3x3.fill").font(.title2)
+                                .frame(width: 54, height: 54)
+                                .background(.white.opacity(0.10), in: Circle())
+                                .overlay(Circle().stroke(.white, lineWidth: 2))
+                        }.accessibilityLabel("Opções da câmera")
+                    }
+                    .padding(.horizontal, max(28, geometry.size.width * 0.08))
+                    .padding(.bottom, 16)
+                    .offset(y: 6)
+                    HStack(spacing: 10) {
+                        Button { flash = .off; camera.flipCamera() } label: {
+                            Image(systemName: "camera.rotate").font(.title2).frame(width: 52, height: 52)
+                                .background(.white.opacity(0.10), in: Circle())
+                        }
+                        .disabled(!camera.ready || camera.capturing || countdown > 0)
+                        .accessibilityLabel("Trocar câmera")
+                        Spacer(minLength: 0)
+                        HStack(spacing: 0) {
+                            Text("VÍDEO").foregroundStyle(.white.opacity(0.45))
+                                .frame(maxWidth: .infinity)
+                                .accessibilityHidden(true)
+                            Text("FOTO").frame(maxWidth: .infinity).frame(height: 42)
+                                .background(.white.opacity(0.16), in: Capsule())
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .padding(3)
+                        .background(.white.opacity(0.12), in: Capsule())
+                        .frame(maxWidth: 220)
+                        Spacer(minLength: 0)
+                        Button(action: openGallery) {
+                            // Never load any existing photo or library identifier in this extension.
+                            Image(systemName: "photo.on.rectangle.angled").font(.title2)
+                                .frame(width: 52, height: 52)
+                                .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                        }
+                        .disabled(openingGallery || camera.capturing || countdown > 0)
+                        .accessibilityLabel("Galeria")
+                        .accessibilityHint("Desbloqueia o iPhone para abrir suas fotos")
+                        .accessibilityIdentifier("lockedCamera.gallery")
+                    }.padding(.horizontal, 20).frame(height: 84)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.white)
+            }.coordinateSpace(name: "MomentraCamera")
         }
-        }
+        .preferredColorScheme(.dark)
         .onCameraCaptureEvent { event in
-            if event.phase == .ended { takePhoto() }
+            if event.phase == .ended { requestCapture() }
         }
         .task {
-            context = LockedProfileResolutionPolicy.verifiedCaptureContext(try? await MomentraCaptureIntent.appContext)
+            rawContext = try? await MomentraCaptureIntent.appContext
+            aspect = PhotoAspect(rawValue: rawContext?.aspect ?? "") ?? .standard
+            context = LockedProfileResolutionPolicy.verifiedCaptureContext(rawContext)
             contextLoaded = true
             location.startIfAuthorized(context?.gpsEnabled == true)
             camera.start()
         }
-        .onDisappear { camera.stop(); location.stop() }
+        .onDisappear { countdownTask?.cancel(); camera.stop(); location.stop() }
+        .sheet(isPresented: $showOptions) {
+            NavigationStack {
+                Form {
+                    Picker("Proporção da foto", selection: $aspect) {
+                        ForEach(PhotoAspect.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    Picker("Temporizador", selection: $timerSeconds) {
+                        Text("Desligado").tag(0)
+                        Text("3 segundos").tag(3)
+                        Text("10 segundos").tag(10)
+                    }
+                    Section("Na tela bloqueada") {
+                        Text("Você pode tirar fotos sem desbloquear. A galeria abre com a autenticação do iPhone. Mapa, perfil de organização, vídeo e envio não estão disponíveis nesta tela.")
+                    }
+                }
+                .navigationTitle("Opções da câmera")
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { showOptions = false } } }
+            }.presentationDetents([.medium])
+        }
         .alert("Photomark", isPresented: Binding(get: { camera.error != nil }, set: { if !$0 { camera.error = nil } })) {
             Button("OK", role: .cancel) { camera.error = nil }
         } message: { Text(camera.error ?? "") }
     }
 
-    private var lockedStampLimitation: String? {
-        guard contextLoaded else { return nil }
-        guard let context else { return nil }
-        guard context.stampEnabled else { return nil }
-        let layout = context.layoutData.flatMap { data in
-            data.count <= 2000 ? try? JSONDecoder().decode(StampLayout.self, from: data) : nil
-        } ?? StampLayout()
-        let mapUnavailable = context.gpsEnabled && layout.showsMap && (layout.template == .original || layout.template.usesMap)
-        let logoUnavailable = context.hasLogo == true && layout.showsLogo && (layout.template == .original || layout.template.usesLogo)
-        if mapUnavailable && logoUnavailable { return "Mapa e logotipo indisponíveis com a tela bloqueada." }
-        if mapUnavailable { return "Mapa indisponível com a tela bloqueada." }
-        if logoUnavailable { return "Logotipo indisponível com a tela bloqueada." }
-        return nil
+    private var cameraHeader: some View {
+        HStack(spacing: 4) {
+            Button {
+                flash = flash == .off ? .auto : flash == .auto ? .on : .off
+            } label: {
+                Image(systemName: flash == .off ? "bolt.slash.fill" : flash == .auto ? "bolt.badge.a" : "bolt.fill")
+                    .font(.title2).foregroundStyle(flash == .off ? Color.white : Color.yellow)
+                    .frame(width: 44, height: 44)
+            }.disabled(camera.activeDevice?.hasFlash != true || camera.capturing || countdown > 0)
+                .accessibilityLabel("Flash")
+            Menu {
+                Button("Desligado") { timerSeconds = 0 }
+                Button("3 segundos") { timerSeconds = 3 }
+                Button("10 segundos") { timerSeconds = 10 }
+            } label: {
+                VStack(spacing: 0) {
+                    Image(systemName: "timer").font(.title2)
+                    if timerSeconds > 0 { Text("\(timerSeconds)s").font(.caption2) }
+                }.frame(width: 44, height: 44)
+            }.disabled(countdown > 0).accessibilityLabel("Temporizador")
+            Spacer(minLength: 4)
+            MomentraWordmark().fixedSize()
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("MomentraCamera")).maxY }
+                action: { wordmarkBottom = $0 }
+                .frame(minHeight: 44)
+            Spacer(minLength: 4)
+            Menu {
+                ForEach(PhotoAspect.allCases, id: \.self) { choice in
+                    Button(choice.rawValue) { aspect = choice }
+                }
+            } label: {
+                Text(aspect.rawValue).font(.system(size: 17, weight: .semibold)).monospacedDigit().frame(width: 44, height: 44)
+            }.disabled(camera.capturing || countdown > 0).accessibilityLabel("Proporção da foto")
+            Button { showOptions = true } label: {
+                Image(systemName: "gearshape.fill").font(.title2).frame(width: 44, height: 44)
+            }.accessibilityLabel("Configurações da captura bloqueada")
+        }.padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 6)
+            .frame(maxWidth: 420).frame(maxWidth: .infinity)
+    }
+
+    private var profileControl: some View {
+        Image(systemName: "person.crop.rectangle.stack").font(.title2)
+            .frame(width: 54, height: 54)
+            .background(.white.opacity(0.10), in: Circle())
+            .overlay(Circle().stroke(.yellow, lineWidth: 2))
+            .overlay(alignment: .top) {
+                Label(context?.profileName ?? "Captura local", systemImage: "person.fill")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(.black.opacity(0.72), in: Capsule())
+                    .frame(width: 126)
+                    .alignmentGuide(.top) { $0[.bottom] + 2 }
+            }
+            .accessibilityHidden(true)
+    }
+
+    private func openGallery() {
+        guard !openingGallery else { return }
+        openingGallery = true
+        Task { @MainActor in
+            defer { openingGallery = false }
+            let activity = NSUserActivity(activityType: NSUserActivityTypeLockedCameraCapture)
+            activity.userInfo = [LockedCameraLaunchRoute.destinationKey: LockedCameraLaunchRoute.gallery]
+            // The OS owns Face ID / passcode and does not open the app on cancellation.
+            try? await session.openApplication(for: activity)
+        }
+    }
+
+    private func requestCapture() {
+        guard camera.ready, !camera.capturing, !openingGallery else { return }
+        if countdown > 0 {
+            countdownTask?.cancel()
+            countdown = 0
+        } else if timerSeconds > 0 {
+            countdown = timerSeconds
+            countdownTask = Task { @MainActor in
+                while countdown > 0 {
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    countdown -= 1
+                }
+                takePhoto()
+            }
+        } else {
+            takePhoto()
+        }
     }
 
     @ViewBuilder
@@ -126,6 +278,7 @@ private struct LockedCameraScreen: View {
 
     private func takePhoto() {
         guard contextLoaded, camera.ready, !camera.capturing else { return }
-        camera.capture(directory: session.sessionContentURL, context: context, location: location.location, heading: location.heading)
+        camera.capture(directory: session.sessionContentURL, context: context, location: location.location,
+                       heading: location.heading, aspect: aspect, flash: flash)
     }
 }

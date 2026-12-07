@@ -18,9 +18,11 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
     private var capturedLocation: CLLocation?
     private var capturedHeading: CLHeading?
     private var capturedAt = Date()
+    private var captureAspect: PhotoAspect = .standard
     private var captureRotation: CGFloat = 0
     @Published var activeDevice: AVCaptureDevice?
     @Published var zoomOptions: [CGFloat] = []
+    @Published var selectedZoom: CGFloat = 1
     @Published var ready = false
     @Published var capturing = false
     @Published var error: String?
@@ -85,6 +87,51 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
         queue.async { if self.session.isRunning { self.session.stopRunning() } }
     }
 
+    func flipCamera() {
+        guard ready, !capturing else { return }
+        ready = false
+        queue.async {
+            defer { DispatchQueue.main.async { self.ready = self.session.isRunning } }
+            let next: AVCaptureDevice.Position = self.device?.position == .front ? .back : .front
+            let candidate = (next == .back ? AVCaptureDevice.default(.builtInTripleCamera, for: .video, position: .back)
+                ?? AVCaptureDevice.default(.builtInDualWideCamera, for: .video, position: .back) : nil)
+                ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: next)
+            guard let candidate, let input = try? AVCaptureDeviceInput(device: candidate),
+                  let previous = self.session.inputs.compactMap({ $0 as? AVCaptureDeviceInput }).first else { return }
+            self.session.beginConfiguration()
+            self.session.removeInput(previous)
+            guard self.session.canAddInput(input) else {
+                if self.session.canAddInput(previous) { self.session.addInput(previous) }
+                self.session.commitConfiguration()
+                return
+            }
+            self.session.addInput(input)
+            if #available(iOS 18.0, *), self.session.supportsControls {
+                for control in self.session.controls { self.session.removeControl(control) }
+                let zoom = AVCaptureSystemZoomSlider(device: candidate)
+                if self.session.canAddControl(zoom) { self.session.addControl(zoom) }
+            }
+            self.session.commitConfiguration()
+            self.device = candidate
+            let switches = candidate.virtualDeviceSwitchOverVideoZoomFactors
+            let wideIndex = candidate.constituentDevices.firstIndex { $0.deviceType == .builtInWideAngleCamera }
+            let wide = wideIndex.flatMap { $0 > 0 && switches.indices.contains($0 - 1)
+                ? CGFloat(truncating: switches[$0 - 1]) : nil } ?? 1
+            self.scale = ZoomScale(wideFactor: wide, minimum: candidate.minAvailableVideoZoomFactor,
+                                   maximum: candidate.maxAvailableVideoZoomFactor)
+            if let factor = self.scale?.deviceFactor(for: 1), (try? candidate.lockForConfiguration()) != nil {
+                candidate.videoZoomFactor = factor
+                candidate.unlockForConfiguration()
+            }
+            let options = self.scale?.options ?? []
+            DispatchQueue.main.async {
+                self.activeDevice = candidate
+                self.zoomOptions = options
+                self.selectedZoom = 1
+            }
+        }
+    }
+
     func updateCaptureRotation(_ angle: CGFloat) { queue.async { self.captureRotation = angle } }
 
     func focus(at point: CGPoint, device: AVCaptureDevice, completion: @escaping (Bool) -> Void) {
@@ -98,12 +145,18 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
     func setZoom(_ value: CGFloat) {
         queue.async {
             guard let device = self.device, let factor = self.scale?.deviceFactor(for: value) else { return }
-            do { try device.lockForConfiguration(); device.videoZoomFactor = factor; device.unlockForConfiguration() }
+            do {
+                try device.lockForConfiguration()
+                device.videoZoomFactor = factor
+                device.unlockForConfiguration()
+                DispatchQueue.main.async { self.selectedZoom = value }
+            }
             catch { DispatchQueue.main.async { self.error = "Não foi possível ajustar o zoom." } }
         }
     }
 
-    func capture(directory: URL, context: MomentraCaptureContext?, location: CLLocation?, heading: CLHeading?) {
+    func capture(directory: URL, context: MomentraCaptureContext?, location: CLLocation?, heading: CLHeading?,
+                 aspect: PhotoAspect, flash: AVCaptureDevice.FlashMode) {
         guard ready, !capturing else { return }
         capturing = true
         let requestedAt = Date()
@@ -113,10 +166,12 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
             self.capturedLocation = location
             self.capturedHeading = heading
             self.capturedAt = requestedAt
+            self.captureAspect = aspect
             if let connection = self.output.connection(with: .video), connection.isVideoRotationAngleSupported(self.captureRotation) {
                 connection.videoRotationAngle = self.captureRotation
             }
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
+            if self.output.supportedFlashModes.contains(flash) { settings.flashMode = flash }
             settings.photoQualityPrioritization = .speed
             self.output.capturePhoto(with: settings, delegate: self)
         }
@@ -135,6 +190,7 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
             let location = self.capturedLocation
             let heading = self.capturedHeading
             let date = self.capturedAt
+            let aspect = self.captureAspect
             DispatchQueue.main.async { self.capturing = false }
             self.processing.async {
                 guard let jpeg = photo.fileDataRepresentation() else {
@@ -142,13 +198,13 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
                     return
                 }
                 self.processPhoto(jpeg, in: directory, context: context, location: location,
-                                  heading: heading, capturedAt: date)
+                                  heading: heading, capturedAt: date, aspect: aspect)
             }
         }
     }
 
     private func processPhoto(_ jpeg: Data, in directory: URL, context: MomentraCaptureContext?,
-                              location: CLLocation?, heading: CLHeading?, capturedAt: Date) {
+                              location: CLLocation?, heading: CLHeading?, capturedAt: Date, aspect: PhotoAspect) {
         let captureID = UUID()
         let id = captureID.uuidString
         do { try jpeg.write(to: directory.appendingPathComponent(id).appendingPathExtension("jpg"), options: .atomic) }
@@ -178,7 +234,6 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
                 longDate: context.longDate, fontStyle: context.fontStyle, location: location, heading: heading,
                 layout: layout)
         } else { snapshot = nil }
-        let aspect = PhotoAspect(rawValue: context?.aspect ?? "4:3") ?? .standard
         guard let stamped = StampRenderer.render(jpeg, aspect: aspect, snapshot: snapshot) else {
             DispatchQueue.main.async { self.error = "A foto original foi salva, mas não foi possível aplicar o carimbo." }; return
         }

@@ -34,6 +34,15 @@ enum LockedProfileResolutionPolicy {
     }
 }
 
+enum LockedCameraLaunchRoute {
+    static let destinationKey = "photomark.capture.destination"
+    static let gallery = "gallery"
+
+    static func opensGallery(_ userInfo: [AnyHashable: Any]?) -> Bool {
+        userInfo?[destinationKey] as? String == gallery
+    }
+}
+
 /// Shared by the app, capture extension, and control widget targets.
 @available(iOS 18.0, *)
 struct MomentraCaptureIntent: CameraCaptureIntent {

@@ -3,9 +3,9 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.89"
+    static let version = "0.1.90"
     static let items = [
-        "Compartilhe as fotos disponíveis no iPhone sem esperar o envio para a nuvem."
+        "A câmera na tela bloqueada ganhou o visual do Photomark. A galeria abre após a autenticação do iPhone."
     ]
 
     static func items(for version: String) -> [String] {
