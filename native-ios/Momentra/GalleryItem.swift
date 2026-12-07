@@ -272,7 +272,8 @@ struct GalleryItem: Identifiable {
         }
     }
 
-    @MainActor func copy(to directory: URL, progress: (@Sendable (Double) -> Void)? = nil) async throws -> URL {
+    @MainActor func copy(to directory: URL, progress: (@Sendable (Double) -> Void)? = nil,
+                         cloudLocalRoot: URL? = nil) async throws -> URL {
         // The visible storage account decides the badge and destructive actions, not
         // which matching, full-resolution copy supplies bytes to the share sheet.
         for candidate in sources {
@@ -293,13 +294,13 @@ struct GalleryItem: Identifiable {
         }
         try Task.checkCancellation()
         if case .cloud(let item) = source {
-            return try await item.copy(to: directory, progress: progress)
+            return try await item.copy(to: directory, progress: progress, localRoot: cloudLocalRoot)
         }
         if let alternate = copies.compactMap({ source -> GalleryCloudItem? in
             if case .cloud(let item) = source { return item }
             return nil
         }).first {
-            return try await alternate.copy(to: directory, progress: progress)
+            return try await alternate.copy(to: directory, progress: progress, localRoot: cloudLocalRoot)
         }
         throw CocoaError(.fileNoSuchFile)
     }

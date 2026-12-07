@@ -82,9 +82,12 @@ enum CloudThumbnailCache {
         return true
     }
 
-    static func copyShareOriginal(root: URL, captureID: UUID, to target: URL) throws -> Bool {
+    static func copyShareOriginal(root: URL, captureID: UUID, to target: URL,
+                                  matching expected: CloudFileFingerprint? = nil) throws -> Bool {
         shareLock.lock(); defer { shareLock.unlock() }
-        return try copyFullResolutionFile(shareCacheFile(root: root, captureID: captureID), to: target)
+        let file = shareCacheFile(root: root, captureID: captureID)
+        if let expected, (try? CloudFileFingerprint.read(file)) != expected { return false }
+        return try copyFullResolutionFile(file, to: target)
     }
 
     static func cacheShareOriginal(root: URL, captureID: UUID, source: URL) throws {

@@ -122,6 +122,41 @@ final class GalleryDuplicateTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: output), data)
     }
 
+    func testRemoteOnlyRowUsesVerifiedFullSizeCacheWithoutAccountToken() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID(), date = Date(), bytes = Data([92, 86, 31, 40])
+        let gallery = try cloud(.oneDrive, account: "b", id: id, date: date)
+        guard case .cloud(let remote) = gallery.source else { return XCTFail("Missing cloud fixture") }
+        let plan = try XCTUnwrap(CloudDeliveryPlan(keepLocal: false, destinations: [remote.destination],
+                                                   keepOriginal: false))
+        let journal = CloudArchiveJournal(root: root)
+        try journal.enqueue(id: id, date: date, originalExtension: "jpg", plan: plan)
+        let source = try ProcessedFileStore.save(bytes, captureID: id, root: root)
+        var receipt = try journal.read(id)
+        receipt.stamped = try CloudFileFingerprint.read(source)
+        receipt.original = receipt.stamped
+        receipt.plan.confirm(destination: remote.destination, originalID: nil, stampedID: "file-id")
+        receipt.cleanupStarted = true
+        receipt.finished = true
+        try journal.write(receipt)
+        try CloudThumbnailCache.cacheShareOriginal(root: root, captureID: id, source: source)
+        try FileManager.default.removeItem(at: source)
+
+        let reloaded = try XCTUnwrap(GalleryItem.grouped([gallery], origin: .oneDrive, profile: nil).first)
+        XCTAssertTrue(reloaded.copies.isEmpty)
+        let output = try await reloaded.copy(to: root, cloudLocalRoot: root)
+        XCTAssertEqual(try Data(contentsOf: output), bytes)
+
+        let other = try cloud(.oneDrive, account: "c", id: id, date: date)
+        guard case .cloud(let otherRemote) = other.source else { return XCTFail("Missing cloud fixture") }
+        let otherDir = root.appendingPathComponent("different-account")
+        try FileManager.default.createDirectory(at: otherDir, withIntermediateDirectories: true)
+        let wrongAccount = try await otherRemote.copyVerifiedCachedPhotoForShare(to: otherDir, journal: journal)
+        XCTAssertNil(wrongAccount)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: otherDir.path), [])
+    }
+
     private func cloud(_ provider: CloudDeliveryPlan.Provider, account: String, id: UUID, date: Date,
                        revision: String? = nil) throws -> GalleryItem {
         let destination = try XCTUnwrap(CloudDeliveryPlan.Destination(provider: provider,

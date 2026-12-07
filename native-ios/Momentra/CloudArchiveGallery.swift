@@ -156,9 +156,35 @@ struct GalleryCloudItem: Identifiable {
     }
 
     @MainActor
-    func copy(to directory: URL, progress: (@Sendable (Double) -> Void)? = nil) async throws -> URL {
+    func copy(to directory: URL, progress: (@Sendable (Double) -> Void)? = nil,
+              localRoot: URL? = nil) async throws -> URL {
+        try Task.checkCancellation()
+        if let journal = localRoot.map({ CloudArchiveJournal(root: $0) }) ?? (try? CloudArchiveJournal.documents()),
+           let local = try await copyVerifiedCachedPhotoForShare(to: directory, journal: journal) {
+            progress?(1)
+            return local
+        }
+        try Task.checkCancellation()
         let token = try await CloudArchiveAccounts.shared.accessToken(for: destination)
         return try await images.copy(photo, to: directory, accessToken: token, progress: progress)
+    }
+
+    /// A gallery reload can drop the local row while its stamped, full-size file
+    /// is still cached. Match the receipt to the exact account and remote item,
+    /// not just the UUID parsed from a remotely editable filename.
+    func copyVerifiedCachedPhotoForShare(to directory: URL, journal: CloudArchiveJournal) async throws -> URL? {
+        guard trashedAt == nil, !isOriginal else { return nil }
+        let captureID = photo.captureID, remoteID = photo.id, destination = destination
+        let target = directory.appendingPathComponent(captureID.uuidString + ".jpg")
+        return try await Task.detached(priority: .userInitiated) { () -> URL? in
+            guard let receipt = try? journal.read(captureID), let fingerprint = receipt.stamped,
+                  receipt.plan.deliveries.contains(where: {
+                      $0.destination == destination && $0.phase == .verified && $0.stampedID == remoteID
+                  }),
+                  try CloudThumbnailCache.copyShareOriginal(root: journal.root, captureID: captureID, to: target,
+                                                              matching: fingerprint) else { return nil }
+            return target
+        }.value
     }
 
     @MainActor
