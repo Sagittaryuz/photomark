@@ -273,18 +273,56 @@ struct GalleryItem: Identifiable {
     }
 
     @MainActor func copy(to directory: URL, progress: (@Sendable (Double) -> Void)? = nil) async throws -> URL {
-        switch source {
-        case .capture(let item):
-            return try await Task.detached(priority: .utility) {
-                let url = directory.appendingPathComponent(item.url.lastPathComponent)
-                try FileManager.default.copyItem(at: item.url, to: url)
-                return url
-            }.value
-        case .device(let asset):
+        // The visible storage account decides the badge and destructive actions, not
+        // which matching, full-resolution copy supplies bytes to the share sheet.
+        for candidate in sources {
+            guard case .capture(let file) = candidate else { continue }
+            try Task.checkCancellation()
+            if let copy = try await Self.copyLocalCaptureForShare(file, to: directory) { return copy }
+        }
+        // An iCloud-optimized Photos entry is not necessarily local. Don't wait
+        // for it to download if we're only trying an alternate copy.
+        if case .device(let asset) = source {
             return try await DevicePhotoFile.copy(asset, to: directory.appendingPathComponent("Foto"), progress: progress)
-        case .cloud(let item):
+        }
+        for candidate in copies {
+            guard case .device(let asset) = candidate else { continue }
+            try Task.checkCancellation()
+            if let copy = try? await DevicePhotoFile.copy(asset, to: directory.appendingPathComponent("Foto"),
+                                                          allowsNetwork: false) { return copy }
+        }
+        try Task.checkCancellation()
+        if case .cloud(let item) = source {
             return try await item.copy(to: directory, progress: progress)
         }
+        if let alternate = copies.compactMap({ source -> GalleryCloudItem? in
+            if case .cloud(let item) = source { return item }
+            return nil
+        }).first {
+            return try await alternate.copy(to: directory, progress: progress)
+        }
+        throw CocoaError(.fileNoSuchFile)
+    }
+
+    private static func copyLocalCaptureForShare(_ file: OriginalFile, to directory: URL) async throws -> URL? {
+        let source = file.url
+        let root = source.deletingLastPathComponent().deletingLastPathComponent()
+        let target = directory.appendingPathComponent(source.lastPathComponent)
+        let cacheID = !file.isVideo && file.isProcessed && file.trashedAt == nil
+            ? UUID(uuidString: source.deletingPathExtension().lastPathComponent) : nil
+        return try await Task.detached(priority: .userInitiated) { () -> URL? in
+            try CloudArchiveJournal(root: root).serializeCleanup {
+                do {
+                    if try CloudThumbnailCache.copyFullResolutionFile(source, to: target) { return target }
+                } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+                    // The legacy Photos cleanup may have just moved this capture to the full-resolution cache.
+                }
+                if let cacheID, try CloudThumbnailCache.copyShareOriginal(root: root, captureID: cacheID, to: target) {
+                    return target
+                }
+                return nil
+            }
+        }.value
     }
 
     @MainActor func moveToTrash() async throws {

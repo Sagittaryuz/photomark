@@ -83,6 +83,45 @@ final class GalleryDuplicateTests: XCTestCase {
         XCTAssertFalse(GalleryItem.sameCloudSnapshot([old, otherAccount], [otherAccount, old]))
     }
 
+    func testShareUsesMatchingLocalFileBeforeCloudEvenWithCloudFilter() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID(), date = Date()
+        let processed = Data([17, 29, 42])
+        let source = try ProcessedFileStore.save(processed, captureID: id, root: root)
+        let original = root.appendingPathComponent("Originals")
+        try FileManager.default.createDirectory(at: original, withIntermediateDirectories: true)
+        let raw = original.appendingPathComponent(id.uuidString + ".jpg")
+        try Data([99]).write(to: raw)
+        let items = [
+            GalleryItem(source: .capture(.init(url: source, isVideo: false, isProcessed: true, date: date)), date: date, profile: nil),
+            GalleryItem(source: .capture(.init(url: raw, isVideo: false, isProcessed: false, date: date)), date: date, profile: nil),
+            try cloud(.oneDrive, account: "b", id: id, date: date)
+        ]
+        let selected = try XCTUnwrap(GalleryItem.grouped(items, origin: .oneDrive, profile: nil).first)
+        let output = try await selected.copy(to: root)
+        try FileManager.default.removeItem(at: source)
+        XCTAssertEqual(try Data(contentsOf: output), processed)
+        XCTAssertNotEqual(output, source)
+        XCTAssertEqual(try Data(contentsOf: raw), Data([99]))
+    }
+
+    func testShareSurvivesCleanupOfStaleCaptureRowWithoutUsingThumbnail() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID(), data = Data([1, 2, 33, 44])
+        let source = try ProcessedFileStore.save(data, captureID: id, root: root)
+        let item = GalleryItem(source: .capture(.init(url: source, isVideo: false, isProcessed: true, date: nil)), date: nil, profile: nil)
+        let previews = root.appendingPathComponent("CloudThumbnails", isDirectory: true)
+        try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: true)
+        try Data([90]).write(to: previews.appendingPathComponent(source.lastPathComponent))
+        try CloudThumbnailCache.cacheShareOriginal(root: root, captureID: id, source: source)
+        try FileManager.default.removeItem(at: source)
+
+        let output = try await item.copy(to: root)
+        XCTAssertEqual(try Data(contentsOf: output), data)
+    }
+
     private func cloud(_ provider: CloudDeliveryPlan.Provider, account: String, id: UUID, date: Date,
                        revision: String? = nil) throws -> GalleryItem {
         let destination = try XCTUnwrap(CloudDeliveryPlan.Destination(provider: provider,

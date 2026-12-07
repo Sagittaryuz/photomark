@@ -1319,34 +1319,32 @@ struct CameraScreen: View {
         let wasStaged = file.deletingLastPathComponent().lastPathComponent == "Originals"
         let localFile = root.appendingPathComponent("Processed", isDirectory: true)
             .appendingPathComponent(file.deletingPathExtension().lastPathComponent + ".jpg")
+        let captureID = UUID(uuidString: localFile.deletingPathExtension().lastPathComponent)
         if wasStaged {
             // The preview can appear before the stamped file has finished rendering.
             for _ in 0..<60 {
                 try Task.checkCancellation()
-                if FileManager.default.fileExists(atPath: localFile.path) { break }
+                if FileManager.default.fileExists(atPath: localFile.path) ||
+                    captureID.flatMap({ CloudThumbnailCache.shareOriginal(root: root, captureID: $0) }) != nil { break }
                 try await Task.sleep(for: .milliseconds(250))
             }
         }
         let copied = try await Task.detached(priority: .userInitiated) { () -> URL? in
             try journal.serializeCleanup {
-                guard FileManager.default.fileExists(atPath: localFile.path) else { return nil }
                 let copy = directory.appendingPathComponent(localFile.lastPathComponent)
-                try FileManager.default.copyItem(at: localFile, to: copy)
-                return copy
+                do {
+                    if try CloudThumbnailCache.copyFullResolutionFile(localFile, to: copy) { return copy }
+                } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+                    // Handle a concurrent move by the legacy Photos cleanup.
+                }
+                if let id = captureID,
+                   try CloudThumbnailCache.copyShareOriginal(root: root, captureID: id, to: copy) { return copy }
+                return nil
             }
         }.value
         if let copied { return copied }
 
-        guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent) else {
-            throw CocoaError(.fileNoSuchFile)
-        }
-        if let cached = CloudThumbnailCache.shareOriginal(root: root, captureID: id) {
-            let destination = directory.appendingPathComponent(cached.lastPathComponent)
-            do {
-                try await Task.detached(priority: .userInitiated) { try FileManager.default.copyItem(at: cached, to: destination) }.value
-                return destination
-            } catch { /* Cache can be evicted while a share starts; fall back to cloud. */ }
-        }
+        guard let id = captureID else { throw CocoaError(.fileNoSuchFile) }
         let receipt = try await Task.detached(priority: .userInitiated) { try journal.read(id) }.value
         var lastError: Error = CocoaError(.fileNoSuchFile)
         for delivery in receipt.plan.deliveries where delivery.phase == .verified {

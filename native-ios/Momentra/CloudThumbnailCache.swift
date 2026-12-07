@@ -60,10 +60,31 @@ enum CloudThumbnailCache {
 
     static func shareOriginal(root: URL, captureID: UUID) -> URL? {
         shareLock.lock(); defer { shareLock.unlock() }
-        let file = root.appendingPathComponent("QuickShareCache", isDirectory: true).appendingPathComponent(captureID.uuidString + ".jpg")
+        let file = shareCacheFile(root: root, captureID: captureID)
+        return isFullResolutionShareFile(file) ? file : nil
+    }
+
+    private static func shareCacheFile(root: URL, captureID: UUID) -> URL {
+        root.appendingPathComponent("QuickShareCache", isDirectory: true).appendingPathComponent(captureID.uuidString + ".jpg")
+    }
+
+    private static func isFullResolutionShareFile(_ file: URL) -> Bool {
         guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
-              values.isRegularFile == true, values.isSymbolicLink != true, let size = values.fileSize, size > 0 else { return nil }
-        return file
+              values.isRegularFile == true, values.isSymbolicLink != true, let size = values.fileSize else { return false }
+        return size > 0
+    }
+
+    /// The share sheet owns a separate snapshot so upload cleanup cannot delete
+    /// the file while the receiving iOS extension is reading it.
+    static func copyFullResolutionFile(_ source: URL, to target: URL) throws -> Bool {
+        guard isFullResolutionShareFile(source) else { return false }
+        try FileManager.default.copyItem(at: source, to: target)
+        return true
+    }
+
+    static func copyShareOriginal(root: URL, captureID: UUID, to target: URL) throws -> Bool {
+        shareLock.lock(); defer { shareLock.unlock() }
+        return try copyFullResolutionFile(shareCacheFile(root: root, captureID: captureID), to: target)
     }
 
     static func cacheShareOriginal(root: URL, captureID: UUID, source: URL) throws {

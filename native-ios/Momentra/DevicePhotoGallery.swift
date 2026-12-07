@@ -194,7 +194,8 @@ enum DevicePhotoFile {
         return PhotoEditorInput(url: try await copy(asset, to: temporary), temporary: true)
     }
 
-    static func copy(_ asset: PHAsset, to target: URL, progress: (@Sendable (Double) -> Void)? = nil) async throws -> URL {
+    static func copy(_ asset: PHAsset, to target: URL, progress: (@Sendable (Double) -> Void)? = nil,
+                     allowsNetwork: Bool = true) async throws -> URL {
         let resources = PHAssetResource.assetResources(for: asset)
         let video = asset.mediaType == .video
         let full: PHAssetResourceType = video ? .fullSizeVideo : .fullSizePhoto
@@ -203,7 +204,7 @@ enum DevicePhotoFile {
                 resources.first(where: { $0.type == original }) else { throw CocoaError(.fileReadUnknown) }
         let file = target.appendingPathExtension(UTType(resource.uniformTypeIdentifier)?.preferredFilenameExtension ?? "jpg")
         let options = PHAssetResourceRequestOptions()
-        options.isNetworkAccessAllowed = true
+        options.isNetworkAccessAllowed = allowsNetwork
         options.progressHandler = progress
         do {
             try await PHAssetResourceManager.default().writeData(for: resource, toFile: file, options: options)
