@@ -73,6 +73,8 @@ targets:
       - path: Momentra/CameraPreview.swift
       - path: Momentra/MomentraWordmark.swift
       - path: Momentra/CameraZoomStrip.swift
+      - path: Momentra/CameraProfileControls.swift
+      - path: Momentra/GalleryControlSurface.swift
       - path: Momentra/CameraStylePreviewRenderer.swift
       - path: Momentra/HapticSettings.swift
       - path: Momentra/MomentraCaptureIntent.swift

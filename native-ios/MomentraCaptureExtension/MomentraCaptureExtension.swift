@@ -199,17 +199,16 @@ private struct LockedCameraScreen: View {
     }
 
     private var profileControl: some View {
-        Image(systemName: "person.crop.rectangle.stack").font(.title2)
+        ProfileLayoutIcon()
+            .frame(width: 29, height: 29)
             .frame(width: 54, height: 54)
-            .background(.white.opacity(0.10), in: Circle())
+            .modifier(GalleryControlSurface(rounded: true, tint: .white, interactive: false))
             .overlay(Circle().stroke(.yellow, lineWidth: 2))
             .overlay(alignment: .top) {
-                Label(context?.profileName ?? "Captura local", systemImage: "person.fill")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 9).padding(.vertical, 4)
-                    .background(.black.opacity(0.72), in: Capsule())
+                CameraProfileBadge(name: context?.profileName ?? "Captura local", organization: false, automatic: false)
                     .frame(width: 126)
-                    .alignmentGuide(.top) { $0[.bottom] + 2 }
+                    .alignmentGuide(.top) { $0[.bottom] - CameraProfileBadge.dropIntoButton }
+                    .allowsHitTesting(false)
             }
             .accessibilityHidden(true)
     }

@@ -87,35 +87,6 @@ private struct StampOrientationContainer<Content: View>: View {
     }
 }
 
-struct CameraProfileBadge: View {
-    let name: String
-    let organization: Bool
-    let automatic: Bool
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: organization ? "building.2.fill" : "person.fill")
-                .accessibilityHidden(true)
-            Text(verbatim: name)
-                .multilineTextAlignment(.center)
-                .lineLimit(nil)
-                .fixedSize(horizontal: false, vertical: true)
-                .layoutPriority(1)
-            if automatic {
-                Image(systemName: "location.fill")
-                    .accessibilityLabel("Selecionado por localização")
-            }
-        }
-        .font(.caption2.weight(.semibold))
-        .foregroundStyle(.white)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .modifier(GalleryControlSurface(rounded: true, interactive: false))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("camera.profile.name")
-    }
-}
-
 struct CameraScreen: View {
     @ObservedObject private var lockedCameraGallery = LockedCameraGalleryRouter.shared
     private enum CaptureMode: String, CaseIterable { case photo = "FOTO", video = "VÍDEO" }
@@ -699,7 +670,7 @@ struct CameraScreen: View {
                                 automatic: profileLocationReady && profileLocations.isAutomaticallySelected(stampProfiles.selectedID)
                             )
                             .frame(width: profileBadgeWidth)
-                            .alignmentGuide(.top) { $0[.bottom] + 2 }
+                            .alignmentGuide(.top) { $0[.bottom] - CameraProfileBadge.dropIntoButton }
                             .allowsHitTesting(false)
                         }
                         .opacity(camera.isRecording ? 0 : 1)
@@ -2269,24 +2240,5 @@ private struct LiveStampView: View {
         .padding(10)
         .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 12))
         .accessibilityElement(children: .contain)
-    }
-}
-
-
-private struct ProfileLayoutIcon: View {
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 4).stroke(.white, lineWidth: 1.7)
-            VStack(spacing: 3) {
-                HStack(spacing: 3) {
-                    Image(systemName: "person.crop.circle").resizable().scaledToFit()
-                    RoundedRectangle(cornerRadius: 1.5).stroke(.white, lineWidth: 1.2)
-                }
-                HStack(spacing: 3) {
-                    RoundedRectangle(cornerRadius: 1.5).stroke(.white, lineWidth: 1.2)
-                    RoundedRectangle(cornerRadius: 1.5).stroke(.white, lineWidth: 1.2)
-                }
-            }.padding(4)
-        }.foregroundStyle(.white)
     }
 }

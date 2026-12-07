@@ -100,3 +100,5 @@ Sem perfil confirmado, a extensão do iOS guarda a foto localmente sem carimbo, 
 ### Photomark 0.1.90: camera bloqueada e galeria
 
 A extensao reaproveita a marca, a regua de zoom e a geometria da camera principal. O botao Galeria e o unico que solicita a abertura do app pelo sistema, com autenticacao quando necessaria; apos desbloquear, entra diretamente em Capturas. Nao mostra miniaturas de fotos anteriores na tela bloqueada. Sem perfil confirmado, nao atribui nem encaminha a foto.
+
+A camera principal e a extensao usam o mesmo desenho de perfil em quatro quadros, a capsula centralizada e 6 pt mais baixa, preservando nomes completos em mais de uma linha.
