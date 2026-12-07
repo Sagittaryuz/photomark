@@ -18,7 +18,6 @@ private struct LockedCameraScreen: View {
     @State private var location = LockedLocation()
     @State private var context: MomentraCaptureContext?
     @State private var contextLoaded = false
-    @State private var openingApp = false
     let session: LockedCameraCaptureSession
 
     var body: some View {
@@ -46,8 +45,8 @@ private struct LockedCameraScreen: View {
                         .background(.black.opacity(0.7), in: Capsule())
                         .padding(.horizontal)
                 }
-                if contextLoaded && LockedProfileResolutionPolicy.requiresUnlock(context) {
-                    Text("Desbloqueie o iPhone para confirmar o perfil antes de fotografar.")
+                if contextLoaded && context == nil {
+                    Text("Captura local sem carimbo ou envio. Abra o Photomark para escolher o perfil.")
                         .font(.caption).multilineTextAlignment(.center).padding(8)
                         .background(.black.opacity(0.7), in: Capsule()).padding(.horizontal)
                 }
@@ -60,7 +59,7 @@ private struct LockedCameraScreen: View {
                 Button { takePhoto() } label: {
                     Circle().fill(.white).frame(width: 76, height: 76)
                         .padding(5).overlay(Circle().stroke(.white, lineWidth: 3))
-                }.disabled(camera.capturing || openingApp || !camera.ready || !contextLoaded).padding(.bottom, 24).accessibilityLabel("Fotografar")
+                }.disabled(camera.capturing || !camera.ready || !contextLoaded).padding(.bottom, 24).accessibilityLabel("Fotografar")
             }.foregroundStyle(.white)
         }
         }
@@ -68,7 +67,7 @@ private struct LockedCameraScreen: View {
             if event.phase == .ended { takePhoto() }
         }
         .task {
-            context = try? await MomentraCaptureIntent.appContext
+            context = LockedProfileResolutionPolicy.verifiedCaptureContext(try? await MomentraCaptureIntent.appContext)
             contextLoaded = true
             location.startIfAuthorized(context?.gpsEnabled == true)
             camera.start()
@@ -81,7 +80,7 @@ private struct LockedCameraScreen: View {
 
     private var lockedStampLimitation: String? {
         guard contextLoaded else { return nil }
-        guard let context else { return "Configuração do carimbo indisponível. Abra o Photomark." }
+        guard let context else { return nil }
         guard context.stampEnabled else { return nil }
         let layout = context.layoutData.flatMap { data in
             data.count <= 2000 ? try? JSONDecoder().decode(StampLayout.self, from: data) : nil
@@ -126,20 +125,7 @@ private struct LockedCameraScreen: View {
     }
 
     private func takePhoto() {
-        guard contextLoaded, !openingApp, !camera.capturing else { return }
-        if LockedProfileResolutionPolicy.requiresUnlock(context) {
-            openingApp = true
-            Task { @MainActor in
-                defer { openingApp = false }
-                do {
-                    let activity = NSUserActivity(activityType: NSUserActivityTypeLockedCameraCapture)
-                    try await session.openApplication(for: activity)
-                } catch {
-                    camera.error = "Desbloqueie o iPhone e abra o Photomark para confirmar o perfil."
-                }
-            }
-            return
-        }
+        guard contextLoaded, camera.ready, !camera.capturing else { return }
         camera.capture(directory: session.sessionContentURL, context: context, location: location.location, heading: location.heading)
     }
 }

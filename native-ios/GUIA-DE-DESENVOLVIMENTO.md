@@ -92,3 +92,7 @@ Em Configurações > Vibrações, os controles agrupam os retornos por ação. Z
 Recupere um Git bundle com `git clone caminho.bundle Momentra` e selecione a branch necessária. Valide o pacote com `git bundle verify` e compare os hashes registrados. Mantenha no repositório os arquivos que podem ser reutilizados. Perfis de assinatura, credenciais, identificadores do aparelho e fotos pessoais ficam fora da documentação e dos backups de desenvolvimento.
 
 O repositório é a origem do código. O Drive conserva documentação, recursos versionados, histórico e pacotes.
+
+### Photomark 0.1.89: captura na tela bloqueada
+
+Sem perfil confirmado, a extensão do iOS guarda a foto localmente sem carimbo, identidade ou destino de nuvem e sem abrir o app para desbloquear. Com contexto explicitamente autorizado, preserva a captura e o fluxo de armazenamento existentes. O sistema ainda controla acesso à câmera, à fototeca e à rede.

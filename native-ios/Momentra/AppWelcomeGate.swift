@@ -3,7 +3,7 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.88"
+    static let version = "0.1.89"
     static let items = [
         "Compartilhe as fotos disponíveis no iPhone sem esperar o envio para a nuvem."
     ]

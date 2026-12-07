@@ -5,6 +5,7 @@ import Photos
 import SwiftUI
 import UIKit
 
+
 final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "br.com.momentra.locked-camera")
@@ -148,24 +149,23 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
 
     private func processPhoto(_ jpeg: Data, in directory: URL, context: MomentraCaptureContext?,
                               location: CLLocation?, heading: CLHeading?, capturedAt: Date) {
-        let id = UUID().uuidString
+        let captureID = UUID()
+        let id = captureID.uuidString
         do { try jpeg.write(to: directory.appendingPathComponent(id).appendingPathExtension("jpg"), options: .atomic) }
         catch { DispatchQueue.main.async { self.error = "Não foi possível guardar a foto." }; return }
         var canScheduleCloud = false
-        if let context, let captureID = UUID(uuidString: id) {
-            do {
-                let metadataDir = directory.appendingPathComponent("Metadata", isDirectory: true)
-                try FileManager.default.createDirectory(at: metadataDir, withIntermediateDirectories: true)
-                let metadata = LockedCaptureMetadata(captureID: captureID, capturedAt: capturedAt,
-                    profileID: context.profileID, profileName: context.profileName,
-                    cloudOwnerHash: context.cloudOwnerHash, archivePlan: context.archivePlan)
-                guard metadata.isValid(for: captureID) else { throw CocoaError(.fileWriteInvalidFileName) }
-                try JSONEncoder().encode(metadata).write(to: metadataDir.appendingPathComponent(id).appendingPathExtension("json"), options: .atomic)
-                canScheduleCloud = metadata.archivePlan?.deliveries.isEmpty == false
-            } catch {
-                DispatchQueue.main.async {
-                    self.error = "A foto foi preservada, mas seu perfil e envio à nuvem não puderam ser preparados."
-                }
+        do {
+            let metadataDir = directory.appendingPathComponent("Metadata", isDirectory: true)
+            try FileManager.default.createDirectory(at: metadataDir, withIntermediateDirectories: true)
+            let metadata = LockedCaptureMetadata(captureID: captureID, capturedAt: capturedAt,
+                profileID: context?.profileID, profileName: context?.profileName,
+                cloudOwnerHash: context?.cloudOwnerHash, archivePlan: context?.archivePlan)
+            guard metadata.isValid(for: captureID) else { throw CocoaError(.fileWriteInvalidFileName) }
+            try JSONEncoder().encode(metadata).write(to: metadataDir.appendingPathComponent(id).appendingPathExtension("json"), options: .atomic)
+            canScheduleCloud = metadata.archivePlan?.deliveries.isEmpty == false
+        } catch {
+            DispatchQueue.main.async {
+                self.error = "A foto foi preservada, mas seu perfil e envio à nuvem não puderam ser preparados."
             }
         }
         let snapshot: StampSnapshot?

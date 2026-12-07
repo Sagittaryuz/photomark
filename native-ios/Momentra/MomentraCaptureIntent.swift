@@ -20,15 +20,17 @@ struct MomentraCaptureContext: Codable, Equatable, Sendable {
     var hasLogo: Bool? = nil
     var archivePlan: CloudDeliveryPlan? = nil
     var hapticFocusIntensity: Double? = nil
-    // Older contexts decode as nil: the extension must treat an unknown state
-    // conservatively until the newly updated app has published fresh context.
+    // Older contexts decode as nil: only an explicitly resolved profile
+    // can authorize stamping or delivery from the locked session.
     var requiresUnlockedProfileResolution: Bool? = nil
 }
 
 enum LockedProfileResolutionPolicy {
-    static func requiresUnlock(_ context: MomentraCaptureContext?) -> Bool {
-        // Old or unavailable contexts do not prove that a profile is safe.
-        context?.requiresUnlockedProfileResolution != false
+    static func verifiedCaptureContext(_ context: MomentraCaptureContext?) -> MomentraCaptureContext? {
+        // An unresolved business/location profile never prevents saving the
+        // original. It does prevent attributing or routing that capture.
+        guard let context, context.requiresUnlockedProfileResolution == false else { return nil }
+        return context
     }
 }
 

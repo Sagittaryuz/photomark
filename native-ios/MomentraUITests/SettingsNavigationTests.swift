@@ -146,7 +146,7 @@ final class SettingsNavigationTests: XCTestCase {
 
     func testProfileNameIsVisibleAndCenteredAboveItsButton() {
         let app = XCUIApplication()
-        app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.88"]
+        app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.89"]
         app.launch()
 
         let profile = app.buttons["camera.profile.select"]
