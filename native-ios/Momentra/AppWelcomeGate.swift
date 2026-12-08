@@ -3,9 +3,10 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.90"
+    static let version = "0.1.91"
     static let items = [
-        "A câmera na tela bloqueada ganhou o visual do Photomark. A galeria abre após a autenticação do iPhone."
+        "Na galeria, copie fotos entre Google Drive e OneDrive sem duplicar as que já estão no destino.",
+        "Nas capturas da conta pessoal, a exclusão em lote exige conferir o filtro e confirmar antes de enviar para a lixeira."
     ]
 
     static func items(for version: String) -> [String] {
