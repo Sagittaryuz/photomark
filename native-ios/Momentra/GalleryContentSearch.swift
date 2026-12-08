@@ -256,12 +256,19 @@ struct GalleryContentSearch<Item: Identifiable, Tile: View>: View {
         // Analyze likely subjects first, without discarding candidates with weak Vision labels.
         if relation {
             let hint = tokens.subtracting(GalleryVisualVocabulary.colors)
-            pending = pending.enumerated().map { offset, entry in
-                let score = snapshot[entry.1]?.labels?.filter { !$0.isDisjoint(with: hint) }.count ?? 0
-                return (offset, entry, score)
-            }.sorted { a, b in
-                a.2 == b.2 ? a.0 < b.0 : a.2 > b.2
-            }.map { $0.1 }
+            var ranked: [(position: Int, item: Item, key: String, score: Int)] = []
+            for (position, entry) in pending.enumerated() {
+                var score = 0
+                if let labels = snapshot[entry.1]?.labels {
+                    for label in labels where !label.isDisjoint(with: hint) { score += 1 }
+                }
+                ranked.append((position, entry.0, entry.1, score))
+            }
+            ranked.sort { lhs, rhs in
+                if lhs.score != rhs.score { return lhs.score > rhs.score }
+                return lhs.position < rhs.position
+            }
+            pending = ranked.map { ($0.item, $0.key) }
         }
         var semanticCandidates = [(Item, String)]()
         for (item, key) in pending {
@@ -290,9 +297,10 @@ struct GalleryContentSearch<Item: Identifiable, Tile: View>: View {
             }
         }
         if useModel && !relation && !isColor && found.isEmpty {
-            let candidates = semanticCandidates + items.compactMap { item -> (Item, String)? in
-                guard let key = visualKey(item), let cached = snapshot[key], cached.phrases == nil else { return nil }
-                return (item, key)
+            var candidates = semanticCandidates
+            for item in items {
+                guard let key = visualKey(item), let cached = snapshot[key], cached.phrases == nil else { continue }
+                candidates.append((item, key))
             }
             for (item, key) in candidates {
                 guard !Task.isCancelled else { break }
