@@ -157,10 +157,8 @@ struct OriginalsView: View {
         .fullScreenCover(item: $pane, onDismiss: searchDismissed) { active in
             if active == .search {
                 GalleryContentSearch(items: Array(items.reversed()), keywords: \.keywordText,
-                                     imageURL: { item in
-                                         guard !item.isVideo else { return nil }
-                                         return try await item.input()
-                                     }, onOpen: { item in
+                                     visualKey: \.visualSearchKey,
+                                     image: { try await $0.visualSearchImage() }, onOpen: { item in
                                          pendingSearchResult = item
                                          pane = nil
                                      }) { item in item.thumbnail() }

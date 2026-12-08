@@ -141,6 +141,10 @@ struct GalleryCloudItem: Identifiable {
         ArchiveMapThumbnail(photo: photo, images: images)
     }
 
+    @MainActor func visualSearchThumbnail() async -> CGImage? {
+        (await images.mapThumbnail(photo))?.cgImage
+    }
+
     @MainActor func warmThumbnail() async {
         _ = await images.mapThumbnail(photo)
     }

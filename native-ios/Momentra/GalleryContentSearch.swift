@@ -1,11 +1,11 @@
 import ImageIO
 import SwiftUI
-import Vision
 
 struct GalleryContentSearch<Item: Identifiable, Tile: View>: View {
     let items: [Item]
     let keywords: (Item) -> String
-    let imageURL: (Item) async throws -> PhotoEditorInput?
+    let visualKey: (Item) -> String?
+    let image: (Item) async throws -> GalleryVisualImage?
     let onOpen: (Item) -> Void
     @ViewBuilder let tile: (Item) -> Tile
 
@@ -18,7 +18,8 @@ struct GalleryContentSearch<Item: Identifiable, Tile: View>: View {
     @State private var searchRun = UUID()
     @State private var isSearching = false
     @State private var unavailable = 0
-    @State private var index = GalleryContentSearchIndex<Item.ID>()
+    @State private var analyzed = 0
+    @State private var needsSemanticModel = false
 
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var recent: [String] { (try? JSONDecoder().decode([String].self, from: recentData)) ?? [] }
@@ -47,14 +48,22 @@ struct GalleryContentSearch<Item: Identifiable, Tile: View>: View {
         .task(id: searchRun) {
             await analyze(term: submittedTerm)
         }
-        .onChange(of: query) { _, _ in
-            if term != submittedTerm { clearAnalysis() }
+        .task(id: term) {
+            let value = term
+            guard submittedTerm != value else { return }
+            clearAnalysis()
+            guard value.count >= 2 else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(350))
+                guard term == value, submittedTerm != value else { return }
+                startAnalysis(value)
+            } catch { return }
         }
     }
 
     private var startContent: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Busque por texto nas fotos, assunto, data ou perfil.")
+            Text("Busque pelo que aparece na foto. Experimente “amarelo”, “trator” ou “caminhão”.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             if !recent.isEmpty {
@@ -88,25 +97,27 @@ struct GalleryContentSearch<Item: Identifiable, Tile: View>: View {
     }
 
     private var results: some View {
-        let shown = items.filter { item in
-            GallerySearchText.contains(term, in: keywords(item)) ||
-                (submittedTerm == term && matches.contains(item.id))
-        }
+        let shown = submittedTerm == term ? items.filter { matches.contains($0.id) } : []
         return VStack(alignment: .leading, spacing: 12) {
             if submittedTerm != term {
-                Text("Toque em Buscar para analisar o conteúdo das fotos.")
+                Text(term.count < 2 ? "Digite pelo menos duas letras." : "Preparando busca…")
                     .font(.footnote).foregroundStyle(.secondary)
             } else if isSearching {
                 ProgressView("Analisando fotos…")
                     .font(.footnote)
+            } else if needsSemanticModel {
+                Text("Para analisar imagens com esta frase, ative a Apple Intelligence no iOS 27.")
+                    .font(.footnote).foregroundStyle(.secondary)
             } else if unavailable > 0 {
                 Text("Algumas fotos estavam indisponíveis para análise.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
 
-            if shown.isEmpty, !isSearching {
-                ContentUnavailableView("Nenhum resultado", systemImage: "magnifyingglass")
-                    .frame(maxWidth: .infinity)
+            if shown.isEmpty {
+                if submittedTerm == term, !isSearching {
+                    ContentUnavailableView("Nenhum resultado", systemImage: "magnifyingglass")
+                        .frame(maxWidth: .infinity)
+                }
             } else {
                 Text(shown.count == 1 ? "1 resultado" : "\(shown.count) resultados")
                     .font(.subheadline.weight(.semibold))
@@ -186,12 +197,18 @@ struct GalleryContentSearch<Item: Identifiable, Tile: View>: View {
         }
         if let data = try? JSONEncoder().encode(Array(history.prefix(8))) { recentData = data }
         query = value
+        if submittedTerm != value { startAnalysis(value) }
+        searchFocused = false
+    }
+
+    private func startAnalysis(_ value: String) {
         matches = []
         unavailable = 0
+        analyzed = 0
+        needsSemanticModel = false
         submittedTerm = value
         isSearching = true
         searchRun = UUID()
-        searchFocused = false
     }
 
     private func clearAnalysis() {
@@ -205,103 +222,99 @@ struct GalleryContentSearch<Item: Identifiable, Tile: View>: View {
 
     @MainActor
     private func analyze(term: String) async {
-        guard !term.isEmpty, !Task.isCancelled else { return }
+        let tokens = GalleryVisualVocabulary.query(term)
+        guard !tokens.isEmpty, !Task.isCancelled else {
+            if !Task.isCancelled { isSearching = false }
+            return
+        }
+        let useModel = GalleryVisualInspector.hasSemanticModel
+        let relation = tokens.count > 1
+        let isColor = tokens.isSubset(of: GalleryVisualVocabulary.colors)
+        let index = GalleryVisualIndex.shared
+        let snapshot = await index.snapshot()
+        guard !Task.isCancelled else { return }
+        var pending: [(Item, String)] = []
+        var found = Set<Item.ID>()
+        var checked = 0
+        var missing = 0
         for item in items {
-            guard !Task.isCancelled else { return }
-            let metadata = keywords(item)
-            if GallerySearchText.contains(term, in: metadata) { continue }
+            guard let key = visualKey(item) else { continue }
+            if let features = snapshot[key], features.canAnswer(tokens) {
+                if features.matches(tokens) { found.insert(item.id) }
+                checked += 1
+            } else {
+                pending.append((item, key))
+            }
+        }
+        matches = found
+        analyzed = checked
+        if relation && !useModel {
+            needsSemanticModel = !pending.isEmpty
+            isSearching = false
+            return
+        }
+        // Analyze likely subjects first, without discarding candidates with weak Vision labels.
+        if relation {
+            let hint = tokens.subtracting(GalleryVisualVocabulary.colors)
+            pending = pending.enumerated().map { offset, entry in
+                let score = snapshot[entry.1]?.labels?.filter { !$0.isDisjoint(with: hint) }.count ?? 0
+                return (offset, entry, score)
+            }.sorted { a, b in
+                a.2 == b.2 ? a.0 < b.0 : a.2 > b.2
+            }.map { $0.1 }
+        }
+        var semanticCandidates = [(Item, String)]()
+        for (item, key) in pending {
+            guard !Task.isCancelled else { break }
             do {
-                let text: String
-                if let cached = index.content[item.id] {
-                    text = cached
-                } else if let input = try await imageURL(item) {
-                    defer { input.close() }
-                    let url = input.url
-                    try Task.checkCancellation()
-                    text = await GallerySearchText.inspect(url)
-                    try Task.checkCancellation()
-                    index.content[item.id] = text
-                } else {
+                guard let source = try await image(item) else {
+                    missing += 1
                     continue
                 }
-                if GallerySearchText.contains(term, in: metadata + "\n" + text) { matches.insert(item.id) }
+                try Task.checkCancellation()
+                let features = try await GalleryVisualInspector.inspect(source, includeLabels: !isColor && !relation, includeSemantics: relation)
+                await index.record(features, for: key)
+                try Task.checkCancellation()
+                guard features.canAnswer(tokens) else { missing += 1; continue }
+                checked += 1
+                if features.matches(tokens) {
+                    found.insert(item.id)
+                    matches = found
+                } else if useModel && !isColor && !relation {
+                    semanticCandidates.append((item, key))
+                }
+                if checked.isMultiple(of: 8) { analyzed = checked }
             } catch {
-                guard !Task.isCancelled else { return }
-                unavailable += 1
+                if Task.isCancelled { break }
+                missing += 1
             }
         }
-        if !Task.isCancelled { isSearching = false }
-    }
-}
-
-private final class GalleryContentSearchIndex<ID: Hashable> {
-    var content: [ID: String] = [:]
-}
-
-private enum GallerySearchText {
-    private static let queue = DispatchQueue(label: "br.com.momentra.gallery-search", qos: .utility)
-    private static let translatedLabels = [
-        "animal": "animal animais",
-        "basketball": "basquete",
-        "bicycle": "bicicleta bicicletas",
-        "bird": "pássaro pássaros ave aves",
-        "building": "prédio prédios edifício edifícios",
-        "bus": "ônibus",
-        "car": "carro carros automóvel automóveis",
-        "cat": "gato gatos",
-        "computer": "computador computadores",
-        "construction": "obra obras construção construções",
-        "dog": "cão cães cachorro cachorros",
-        "flower": "flor flores",
-        "food": "comida comidas alimento alimentos",
-        "house": "casa casas residência residências",
-        "motorcycle": "moto motos motocicleta motocicletas",
-        "person": "pessoa pessoas",
-        "plant": "planta plantas",
-        "receipt": "recibo recibos",
-        "road": "rua ruas estrada estradas rodovia rodovias",
-        "tool": "ferramenta ferramentas",
-        "tree": "árvore árvores",
-        "truck": "caminhão caminhões",
-        "watch": "relógio relógios",
-        "water": "água"
-    ]
-
-    static func contains(_ term: String, in value: String) -> Bool {
-        let checks = term.split(whereSeparator: { $0.isWhitespace })
-        return !checks.isEmpty && checks.allSatisfy {
-            value.range(of: String($0), options: [.caseInsensitive, .diacriticInsensitive]) != nil
-        }
-    }
-
-    static func inspect(_ url: URL) async -> String {
-        await withCheckedContinuation { continuation in
-            queue.async {
-                let recognized = (try? GalleryPhotoActions.recognizeText(in: url)) ?? ""
-                let categories = classify(url)
-                continuation.resume(returning: recognized + "\n" + categories)
+        if useModel && !relation && !isColor && found.isEmpty {
+            let candidates = semanticCandidates + items.compactMap { item -> (Item, String)? in
+                guard let key = visualKey(item), let cached = snapshot[key], cached.phrases == nil else { return nil }
+                return (item, key)
+            }
+            for (item, key) in candidates {
+                guard !Task.isCancelled else { break }
+                do {
+                    guard let source = try await image(item) else { continue }
+                    let features = try await GalleryVisualInspector.inspect(source, includeLabels: false, includeSemantics: true)
+                    await index.record(features, for: key)
+                    try Task.checkCancellation()
+                    if features.matches(tokens) {
+                        found.insert(item.id)
+                        matches = found
+                    }
+                } catch {
+                    if Task.isCancelled { break }
+                }
             }
         }
-    }
-
-    private static func classify(_ url: URL) -> String {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 768
-              ] as CFDictionary) else { return "" }
-        let request = VNClassifyImageRequest()
-        guard (try? VNImageRequestHandler(cgImage: thumbnail).perform([request])) != nil else { return "" }
-        return (request.results ?? [])
-            .filter { $0.confidence >= 0.24 }
-            .prefix(10)
-            .map { result in
-                let label = result.identifier.replacingOccurrences(of: "_", with: " ")
-                let words = label.split(whereSeparator: { !$0.isLetter })
-                let aliases = words.compactMap { translatedLabels[String($0).lowercased()] }
-                return ([label] + aliases).joined(separator: " ")
-            }
-            .joined(separator: " ")
+        await index.flush()
+        if !Task.isCancelled {
+            analyzed = checked
+            unavailable = missing
+            isSearching = false
+        }
     }
 }

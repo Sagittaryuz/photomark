@@ -113,3 +113,9 @@ Em Selecionar > Ações da galeria, Migrar mostra as contas de origem e destino 
 A miniatura da câmera é publicada depois da gravação atômica do original e antes do preparo de filas, mapa ou carimbo. Em Capturas, a primeira projeção usa a pasta interna, sem aguardar a consulta ao Fotos do iOS ou ao catálogo da nuvem. Os resultados subsequentes do Fotos ainda respeitam a versão da recarga e os filtros. A importação de capturas da tela bloqueada notifica câmera e galeria quando grava arquivos novos no app, inclusive sem destino de nuvem. Uma entrada indisponível durante a leitura local não invalida o restante da lista. Nada muda na retenção dos arquivos, no compartilhamento integral ou na verificação dos uploads.
 
 Verificação em iPhone: com upload em andamento e depois sem rede, fotografar e abrir Capturas imediatamente; verificar que a foto aparece sem reabrir o app e que outra foto pode ser tirada normalmente. Repetir com duas capturas rápidas, com permissão de Fotos limitada/negada e com captura da tela bloqueada sem conta de nuvem.
+
+### Photomark 0.1.93: busca visual
+
+A busca analisa pixels, sem OCR ou correspondência com nome/carimbo. Reaproveita miniaturas; para arquivos exclusivamente remotos, solicita somente a miniatura ao provedor existente. As classificações e as cores ficam no cache protegido do app, separado por identidade e revisão. No iOS 27 com Apple Intelligence, o modelo local gera frases curtas que mantêm a cor e a ação ligadas ao próprio objeto. Nenhuma foto ou consulta é enviada a um serviço de IA. Fotos indisponíveis não são marcadas como analisadas.
+
+Validar com Xcode 27 e no iPhone com Apple Intelligence: comparar a primeira análise com uma nova busca e com reabertura da galeria, além de testar fotos só na nuvem, modo avião, trator amarelo em fundo verde, caminhonete branca, pessoa realmente trabalhando e betoneiras paradas/em descarga.

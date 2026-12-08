@@ -264,6 +264,55 @@ struct GalleryItem: Identifiable {
         }
     }
 
+    var visualSearchKey: String? {
+        guard !isVideo else { return nil }
+        let revision: String
+        switch source {
+        case .capture(let file): revision = file.isProcessed ? "processed" : "original"
+        case .device(let asset): revision = String(asset.modificationDate?.timeIntervalSinceReferenceDate ?? 0)
+        case .cloud(let item): revision = item.catalogEntry.revision ?? item.name
+        }
+        return GalleryVisualIndex.key(for: storageID + "|" + revision)
+    }
+
+    @MainActor
+    func visualSearchImage() async throws -> GalleryVisualImage? {
+        guard !isVideo else { return nil }
+        switch source {
+        case .capture(let file):
+            return .file(PhotoEditorInput(url: file.url), stamped: file.isProcessed)
+        case .device(let asset):
+            guard let image = await Self.searchPreview(for: asset) else { return nil }
+            return .thumbnail(image, stamped: deviceCaptureID != nil)
+        case .cloud(let item):
+            for copy in copies {
+                if case .capture(let file) = copy, FileManager.default.fileExists(atPath: file.url.path) {
+                    return .file(PhotoEditorInput(url: file.url), stamped: file.isProcessed)
+                }
+            }
+            guard let thumbnail = await item.visualSearchThumbnail() else { return nil }
+            return .thumbnail(thumbnail, stamped: !item.isOriginal)
+        }
+    }
+
+    private static func searchPreview(for asset: PHAsset) async -> CGImage? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<CGImage?, Never>) in
+            DispatchQueue.global(qos: .utility).async {
+                let options = PHImageRequestOptions()
+                options.isSynchronous = true
+                options.isNetworkAccessAllowed = false
+                options.deliveryMode = .highQualityFormat
+                options.resizeMode = .fast
+                var bitmap: CGImage?
+                PHImageManager.default().requestImage(for: asset,
+                    targetSize: CGSize(width: 512, height: 512), contentMode: .aspectFit, options: options) { image, _ in
+                    bitmap = image?.cgImage
+                }
+                continuation.resume(returning: bitmap)
+            }
+        }
+    }
+
     @MainActor func input() async throws -> PhotoEditorInput {
         switch source {
         case .capture(let item): PhotoEditorInput(url: item.url)

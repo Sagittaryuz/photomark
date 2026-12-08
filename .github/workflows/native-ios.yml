@@ -5,6 +5,10 @@ on:
     paths: ['native-ios/**', '.github/workflows/native-ios.yml']
   workflow_dispatch:
     inputs:
+      xcode27:
+        description: Validate the iOS 27 on-device visual language model path
+        type: boolean
+        default: false
       signing_candidate:
         description: Preserve the unsigned IPA for authorized signing and device validation
         type: boolean
@@ -13,7 +17,7 @@ permissions:
   contents: read
 jobs:
   device-package-check:
-    runs-on: macos-26
+    runs-on: ${{ inputs.xcode27 && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -27,6 +31,7 @@ jobs:
             printf '%s' "$FIREBASE_IOS_CONFIG" > native-ios/Momentra/GoogleService-Info.plist
           fi
       - name: Select Xcode 26.3
+        if: ${{ !inputs.xcode27 }}
         run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
       - name: Validate Swift source encoding
         run: python3 native-ios/scripts/check-swift-utf8.py
@@ -152,7 +157,7 @@ jobs:
           retention-days: 1
   simulator-build:
     needs: device-package-check
-    runs-on: macos-26
+    runs-on: ${{ inputs.xcode27 && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
@@ -164,6 +169,7 @@ jobs:
             printf '%s' "$FIREBASE_IOS_CONFIG" > native-ios/Momentra/GoogleService-Info.plist
           fi
       - name: Select Xcode 26.3
+        if: ${{ !inputs.xcode27 }}
         run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
       - name: Validate Swift source encoding
         run: python3 native-ios/scripts/check-swift-utf8.py
