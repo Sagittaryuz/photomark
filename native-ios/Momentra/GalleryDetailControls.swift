@@ -141,6 +141,7 @@ struct GalleryFilmstrip<Item: Identifiable, Tile: View>: View {
     var overlayBackground = false
     var date: (Item) -> Date? = { _ in nil }
     var onSelect: ((Item) -> Void)? = nil
+    var itemAccessibilityIdentifier: ((Item) -> String)? = nil
     @ViewBuilder let tile: (Item) -> Tile
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var dragging = false
@@ -169,6 +170,7 @@ struct GalleryFilmstrip<Item: Identifiable, Tile: View>: View {
                                     }
                             }
                             .buttonStyle(.plain)
+                            .accessibilityIdentifier(itemAccessibilityIdentifier?(item) ?? "gallery.filmstrip.item.\(index)")
                             .accessibilityLabel("Abrir item")
                             .accessibilityAddTraits(selection == item.id ? .isSelected : [])
                         }

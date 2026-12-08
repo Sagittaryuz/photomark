@@ -80,7 +80,10 @@ final class VideoStampRendererTests: XCTestCase {
         let landscape = root.appendingPathComponent("landscape.mov")
         let portrait = root.appendingPathComponent("portrait.mov")
         let output = root.appendingPathComponent("stamped.mov")
-        try await makeVideo(at: landscape)
+        // Use a realistically sized frame so small-glyph antialiasing and codec
+        // rounding do not dominate the bright pixels of the stamp.
+        let width = 640, height = 480
+        try await makeVideo(at: landscape, width: width, height: height)
         let asset = AVURLAsset(url: landscape)
         let tracks = try await asset.loadTracks(withMediaType: .video)
         let track = try XCTUnwrap(tracks.first)
@@ -88,19 +91,23 @@ final class VideoStampRendererTests: XCTestCase {
         let composition = AVMutableComposition()
         let rotated = try XCTUnwrap(composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
         try rotated.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: track, at: .zero)
-        rotated.preferredTransform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 120, ty: 0)
+        rotated.preferredTransform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: CGFloat(height), ty: 0)
         let exporter = try XCTUnwrap(AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough))
         exporter.outputURL = portrait
         exporter.outputFileType = .mov
         await withCheckedContinuation { continuation in exporter.exportAsynchronously { continuation.resume() } }
         guard exporter.status == .completed else { throw exporter.error ?? NSError(domain: "VideoOrientationTest", code: 1) }
         let snapshot = StampSnapshot(capturedAt: Date(timeIntervalSince1970: 1_700_000_000), gpsEnabled: false, location: nil, heading: nil)
+        let originalGenerator = AVAssetImageGenerator(asset: AVURLAsset(url: portrait))
+        originalGenerator.appliesPreferredTrackTransform = true
+        let originalFrame = try originalGenerator.copyCGImage(at: CMTime(seconds: 0.25, preferredTimescale: 600), actualTime: nil)
+        XCTAssertLessThanOrEqual(try brightPixels(in: originalFrame), 15, "The source does not contain a bright stamp.")
         try await VideoStampRenderer.export(source: portrait, destination: output, snapshot: snapshot, map: nil, address: nil)
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: output))
         generator.appliesPreferredTrackTransform = true
         let frame = try generator.copyCGImage(at: CMTime(seconds: 0.25, preferredTimescale: 600), actualTime: nil)
-        XCTAssertEqual(frame.width, 120)
-        XCTAssertEqual(frame.height, 160)
+        XCTAssertEqual(frame.width, height)
+        XCTAssertEqual(frame.height, width)
         XCTAssertGreaterThan(try brightPixels(in: frame), 15)
         XCTAssertTrue(FileManager.default.fileExists(atPath: portrait.path))
     }
@@ -207,33 +214,33 @@ final class VideoStampRendererTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
     }
 
-    private func makeVideo(at url: URL) async throws {
+    private func makeVideo(at url: URL, width: Int = 160, height: Int = 120) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: 160,
-            AVVideoHeightKey: 120
+            AVVideoWidthKey: width,
+            AVVideoHeightKey: height
         ])
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-            kCVPixelBufferWidthKey as String: 160,
-            kCVPixelBufferHeightKey as String: 120
+            kCVPixelBufferWidthKey as String: width,
+            kCVPixelBufferHeightKey as String: height
         ])
         guard writer.canAdd(input) else { throw NSError(domain: "VideoTest", code: 1) }
         writer.add(input)
         guard writer.startWriting() else { throw writer.error ?? NSError(domain: "VideoTest", code: 2) }
         writer.startSession(atSourceTime: .zero)
         var pixel: CVPixelBuffer?
-        guard CVPixelBufferCreate(kCFAllocatorDefault, 160, 120, kCVPixelFormatType_32BGRA,
+        guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
                                   nil, &pixel) == kCVReturnSuccess, let pixel else {
             throw NSError(domain: "VideoTest", code: 3)
         }
         CVPixelBufferLockBaseAddress(pixel, [])
         if let base = CVPixelBufferGetBaseAddress(pixel) {
             let rowBytes = CVPixelBufferGetBytesPerRow(pixel)
-            for y in 0..<120 {
+            for y in 0..<height {
                 let row = base.advanced(by: y * rowBytes).assumingMemoryBound(to: UInt8.self)
-                for x in 0..<160 {
+                for x in 0..<width {
                     row[x * 4] = 90; row[x * 4 + 1] = 180; row[x * 4 + 2] = 140; row[x * 4 + 3] = 255
                 }
             }

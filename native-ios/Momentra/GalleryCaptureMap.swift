@@ -319,7 +319,11 @@ struct GalleryCaptureMap: View {
             if photos.isEmpty { Text("Nenhuma foto nesta região").font(.footnote).padding(8) }
             else {
                 GalleryFilmstrip(items: photos, selection: $nearbySelection, overlayBackground: true,
-                                 date: { $0.date }, onSelect: { open($0) }) { $0.mapThumbnail() }
+                                 date: { $0.date }, onSelect: { open($0) },
+                                 itemAccessibilityIdentifier: { item in
+                                     item.captureIDForUpload.map { "gallery.map.nearby.photo.\($0.uuidString)" }
+                                         ?? "gallery.map.nearby.item"
+                                 }) { $0.mapThumbnail() }
             }
             Button { nearbyPhotos = nil } label: {
                 Image(systemName: "xmark").frame(width: 36, height: 44)

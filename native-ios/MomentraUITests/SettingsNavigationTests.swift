@@ -9,10 +9,17 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertTrue(marker.waitForExistence(timeout: 10))
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.70, dy: 0.50)).press(forDuration: 1.4)
         XCTAssertTrue(app.buttons["Fechar fotos da região"].waitForExistence(timeout: 8))
-        let photo = app.buttons.matching(identifier: "Abrir item").firstMatch
-        XCTAssertTrue(photo.waitForExistence(timeout: 8))
+        let photo = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "gallery.map.nearby.photo.")).firstMatch
+        guard photo.waitForExistence(timeout: 8) else {
+            return XCTFail("Nearby filmstrip did not expose a photo.")
+        }
+        guard let suffix = photo.identifier.split(separator: ".").last,
+              let captureID = UUID(uuidString: String(suffix)) else {
+            return XCTFail("Missing capture ID in nearby photo.")
+        }
         photo.tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Selecionada ")).firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Selecionada \(captureID.uuidString)"].waitForExistence(timeout: 8))
     }
     func testLiveStyleRendersSyntheticFrameOnGPU() {
         let app = XCUIApplication()
@@ -158,7 +165,9 @@ final class SettingsNavigationTests: XCTestCase {
         }
         XCTAssertTrue(badge.label.contains(name))
         XCTAssertEqual(badge.frame.midX, profile.frame.midX, accuracy: 2)
-        XCTAssertLessThanOrEqual(badge.frame.maxY, profile.frame.minY + 2)
+        // The approved design lowers this capsule four points over the button.
+        XCTAssertEqual(badge.frame.maxY - profile.frame.minY, 4, accuracy: 1)
+        XCTAssertTrue(profile.isHittable)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Nome do perfil centralizado"
         screenshot.lifetime = .keepAlways
