@@ -3,10 +3,10 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.91"
+    static let version = "0.1.92"
     static let items = [
-        "Na galeria, copie fotos entre Google Drive e OneDrive sem duplicar as que já estão no destino.",
-        "Nas capturas da conta pessoal, a exclusão em lote exige conferir o filtro e confirmar antes de enviar para a lixeira."
+        "As capturas salvas no aparelho aparecem primeiro na galeria, sem esperar o envio para a nuvem.",
+        "A câmera exibe a miniatura da foto assim que a cópia local é salva, inclusive nas capturas feitas com a tela bloqueada."
     ]
 
     static func items(for version: String) -> [String] {
