@@ -94,7 +94,7 @@ final class VideoStampRendererTests: XCTestCase {
         exporter.outputFileType = .mov
         await withCheckedContinuation { continuation in exporter.exportAsynchronously { continuation.resume() } }
         guard exporter.status == .completed else { throw exporter.error ?? NSError(domain: "VideoOrientationTest", code: 1) }
-        let snapshot = StampSnapshot(capturedAt: Date(), gpsEnabled: false, location: nil, heading: nil)
+        let snapshot = StampSnapshot(capturedAt: Date(timeIntervalSince1970: 1_700_000_000), gpsEnabled: false, location: nil, heading: nil)
         try await VideoStampRenderer.export(source: portrait, destination: output, snapshot: snapshot, map: nil, address: nil)
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: output))
         generator.appliesPreferredTrackTransform = true
