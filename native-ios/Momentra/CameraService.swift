@@ -573,6 +573,15 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             return
         }
         DispatchQueue.main.async { self.capturedPhoto.send(()) }
+        if let source = CGImageSourceCreateWithData(data as CFData, nil),
+           let preview = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+               kCGImageSourceCreateThumbnailFromImageAlways: true,
+               kCGImageSourceCreateThumbnailWithTransform: true,
+               kCGImageSourceThumbnailMaxPixelSize: 160
+           ] as CFDictionary) {
+            let capture = CapturePreview(image: UIImage(cgImage: preview), file: original, sessionID: request.sessionID)
+            DispatchQueue.main.async { self.stagedPhoto.send(capture) }
+        }
         var archiveQueued = false
         var businessQueued = false
         if let plan = request.archivePlan, !plan.deliveries.isEmpty {
@@ -596,15 +605,6 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         if let profile = request.profile {
             do { try PhotoProfileIndex.register(captureID: request.id, profile: profile, captureDate: request.capturedAt, location: request.snapshot?.location) }
             catch { report("A foto foi salva, mas não foi possível associá-la ao perfil.") }
-        }
-        if let source = CGImageSourceCreateWithData(data as CFData, nil),
-           let preview = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-               kCGImageSourceCreateThumbnailFromImageAlways: true,
-               kCGImageSourceCreateThumbnailWithTransform: true,
-               kCGImageSourceThumbnailMaxPixelSize: 160
-           ] as CFDictionary) {
-            let capture = CapturePreview(image: UIImage(cgImage: preview), file: original, sessionID: request.sessionID)
-            DispatchQueue.main.async { self.stagedPhoto.send(capture) }
         }
         NotificationCenter.default.post(name: .momentraLocalCaptureChanged, object: nil)
         let staged = StagedPhoto(request: request, original: original, root: base, archiveQueued: archiveQueued, businessQueued: businessQueued)
@@ -740,5 +740,6 @@ extension CameraService: AVCaptureSessionControlsDelegate {
 
 extension Notification.Name {
     static let momentraCloudCaptureStaged = Notification.Name("MomentraCloudCaptureStaged")
+    static let momentraLockedCaptureImported = Notification.Name("MomentraLockedCaptureImported")
     static let momentraLocalCaptureChanged = Notification.Name("MomentraLocalCaptureChanged")
 }

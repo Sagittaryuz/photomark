@@ -1007,6 +1007,9 @@ struct CameraScreen: View {
             if canConsultForecast { weather.refresh(location: location.location) }
             if scenePhase == .active && Date().timeIntervalSince(lastCloudAttempt) >= 30 { retryCloudCaptures() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .momentraLockedCaptureImported).receive(on: RunLoop.main)) { _ in
+            if photoFlight == nil { refreshGalleryThumbnail() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .momentraCloudCaptureStaged).receive(on: RunLoop.main)) { _ in
             retryCloudCaptures()
         }

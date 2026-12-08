@@ -613,13 +613,27 @@ struct OriginalsView: View {
         loading = true
         defer { if !Task.isCancelled { loading = false } }
         let activeTab = tab
-        let source = await Task.detached(priority: .utility) { () -> (files: [GalleryItem], tracked: [GalleryItem])? in
+        let source = await Task.detached(priority: .userInitiated) { () -> (files: [GalleryItem], lookup: PhotoProfileLookup)? in
             let lookup = PhotoProfileIndex.load()
             guard let files = try? OriginalStore.files(inTrash: activeTab == .trash) else { return nil }
-            let items = files.map { Self.capture($0, lookup: lookup) }
-            if activeTab == .trash { return (items, []) }
+            return (files.map { Self.capture($0, lookup: lookup) }, lookup)
+        }.value
+        guard !Task.isCancelled, activeTab == tab, version == reloadVersion, let source else { return }
+        // The files saved by Photomark are visible before any PhotoKit or cloud work.
+        if activeTab == .trash { localTrash = source.files }
+        else { local = source.files }
+        updateProjection()
+        loading = false
+        if !selecting && openedAtNewest { scrollRequest += 1 }
+        if activeTab == .trash {
+            loadedLocalVersion = version
+            return
+        }
+
+        let lookup = source.lookup
+        let tracked = await Task.detached(priority: .utility) { () -> [GalleryItem] in
             let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-            guard status == .authorized || status == .limited else { return (items, []) }
+            guard status == .authorized || status == .limited else { return [] }
             let imageTypes = [PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue]
             func galleryItems(_ assets: PHFetchResult<PHAsset>) -> [GalleryItem] {
                 var photos: [GalleryItem] = []
@@ -635,17 +649,11 @@ struct OriginalsView: View {
             let options = PHFetchOptions()
             options.predicate = NSPredicate(format: "mediaType IN %@", imageTypes)
             let ids = Array(lookup.assets.keys)
-            let tracked = ids.isEmpty ? [] : galleryItems(PHAsset.fetchAssets(withLocalIdentifiers: ids, options: options))
-            return (items, tracked)
+            return ids.isEmpty ? [] : galleryItems(PHAsset.fetchAssets(withLocalIdentifiers: ids, options: options))
         }.value
-        guard !Task.isCancelled, activeTab == tab, version == reloadVersion, let source else { return }
+        guard !Task.isCancelled, activeTab == tab, version == reloadVersion else { return }
         authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-        if activeTab == .trash {
-            localTrash = source.files
-        } else {
-            local = source.files
-            trackedPhotos = source.tracked
-        }
+        trackedPhotos = tracked
         updateProjection()
         loadedLocalVersion = version
         if !selecting && openedAtNewest { scrollRequest += 1 }

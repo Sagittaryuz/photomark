@@ -106,3 +106,10 @@ A camera principal e a extensao usam o mesmo desenho de perfil em quatro quadros
 ### Photomark 0.1.91: ações em lote da galeria
 
 Em Selecionar > Ações da galeria, Migrar mostra as contas de origem e destino e copia fotos integrais do Google Drive ao OneDrive ou vice-versa. Verifique a integridade de cada cópia e pule os arquivos comprovadamente iguais já presentes nas pastas do app no destino, mesmo se o nome tiver mudado. Não substitua arquivos conflitantes nem remova a origem. Excluir tudo do filtro só aparece em Capturas com uma conta pessoal explícita e catálogo disponível. Mostra conta, período e contagem, exige digitar EXCLUIR e envia apenas as cópias exibidas para a lixeira do provedor. As duas ações não atendem fotos de perfis organizacionais, desconhecidos ou com entrega pendente. A exclusão normal por seleção permanece separada.
+
+
+### Photomark 0.1.92: fotos recentes locais
+
+A miniatura da câmera é publicada depois da gravação atômica do original e antes do preparo de filas, mapa ou carimbo. Em Capturas, a primeira projeção usa a pasta interna, sem aguardar a consulta ao Fotos do iOS ou ao catálogo da nuvem. Os resultados subsequentes do Fotos ainda respeitam a versão da recarga e os filtros. A importação de capturas da tela bloqueada notifica câmera e galeria quando grava arquivos novos no app, inclusive sem destino de nuvem. Uma entrada indisponível durante a leitura local não invalida o restante da lista. Nada muda na retenção dos arquivos, no compartilhamento integral ou na verificação dos uploads.
+
+Verificação em iPhone: com upload em andamento e depois sem rede, fotografar e abrir Capturas imediatamente; verificar que a foto aparece sem reabrir o app e que outra foto pode ser tirada normalmente. Repetir com duas capturas rápidas, com permissão de Fotos limitada/negada e com captura da tela bloqueada sem conta de nuvem.

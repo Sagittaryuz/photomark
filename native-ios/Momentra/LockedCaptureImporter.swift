@@ -38,17 +38,17 @@ enum LockedCaptureImporter {
 
     private static func copySession(_ directory: URL) async {
         guard await imports.begin(directory) else { return }
-        let outcome = await Task.detached(priority: .utility) { () -> (staged: Int, safe: Bool, cleanup: [UnselectedOriginal]) in
+        let outcome = await Task.detached(priority: .utility) { () -> (staged: Int, imported: Bool, safe: Bool, cleanup: [UnselectedOriginal]) in
             let fm = FileManager.default
-            guard let root = try? fm.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else { return (0, false, []) }
+            guard let root = try? fm.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else { return (0, false, false, []) }
             let queue = CloudCaptureQueue(directory: root.appendingPathComponent("CloudPending"))
             let archive = CloudArchiveJournal(root: root)
-            copyFiles(from: directory, to: root.appendingPathComponent("Originals", isDirectory: true), cloudQueue: queue, archive: archive)
-            copyFiles(from: directory.appendingPathComponent("Processed", isDirectory: true),
+            let originals = copyFiles(from: directory, to: root.appendingPathComponent("Originals", isDirectory: true), cloudQueue: queue, archive: archive)
+            let processed = copyFiles(from: directory.appendingPathComponent("Processed", isDirectory: true),
                       to: root.appendingPathComponent("Processed", isDirectory: true), cloudQueue: queue, archive: archive)
             let staged = importMetadata(from: directory, to: root, allowedCloudOwnerHash: nil, preserveLegacy: true)
             let safe = sessionIsSafelyImported(directory, root: root, allowedCloudOwnerHash: nil, preserveLegacy: true)
-            return (staged, safe, safe ? unselectedOriginals(in: directory, root: root) : [])
+            return (staged, originals || processed, safe, safe ? unselectedOriginals(in: directory, root: root) : [])
         }.value
         if outcome.safe {
             // The system owns these session URLs; never remove a session directory directly.
@@ -66,6 +66,10 @@ enum LockedCaptureImporter {
                     }.value
                 }
             } catch { /* Keep the verified local copies if the system retains the session. */ }
+        }
+        if outcome.imported {
+            NotificationCenter.default.post(name: .momentraLocalCaptureChanged, object: nil)
+            NotificationCenter.default.post(name: .momentraLockedCaptureImported, object: nil)
         }
         if outcome.staged > 0 {
             CloudBackgroundScheduler.scheduleIfNeeded()
@@ -237,11 +241,13 @@ enum LockedCaptureImporter {
         return staged
     }
 
+    @discardableResult
     static func copyFiles(from directory: URL, to destination: URL, cloudQueue: CloudCaptureQueue? = nil,
-                          archive: CloudArchiveJournal? = nil) {
+                          archive: CloudArchiveJournal? = nil) -> Bool {
+        var didCopy = false
         let fm = FileManager.default
         guard (try? fm.createDirectory(at: destination, withIntermediateDirectories: true)) != nil,
-              let entries = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey], options: [.skipsHiddenFiles]) else { return }
+              let entries = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey], options: [.skipsHiddenFiles]) else { return false }
         for source in entries {
             guard source.pathExtension.lowercased() == "jpg", let captureID = UUID(uuidString: source.deletingPathExtension().lastPathComponent),
                   let values = try? source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
@@ -252,17 +258,18 @@ enum LockedCaptureImporter {
             guard !fm.fileExists(atPath: target.path) else { continue }
             let publish = {
                 if let cloudQueue {
-                    cloudQueue.publishImportedFileIfAllowed(id: captureID) { writeIfAbsent(data, to: target) }
+                    cloudQueue.publishImportedFileIfAllowed(id: captureID) { didCopy = writeIfAbsent(data, to: target) || didCopy }
                 } else {
-                    writeIfAbsent(data, to: target)
+                    didCopy = writeIfAbsent(data, to: target) || didCopy
                 }
             }
             if let archive { archive.publishImportedFileIfAllowed(id: captureID, publish: publish) }
             else { publish() }
         }
+        return didCopy
     }
 
-    private static func writeIfAbsent(_ data: Data, to target: URL) {
+    private static func writeIfAbsent(_ data: Data, to target: URL) -> Bool {
         let fm = FileManager.default
         let staging = target.deletingLastPathComponent().appendingPathComponent(".momentra-import-" + UUID().uuidString)
         do {
@@ -271,8 +278,10 @@ enum LockedCaptureImporter {
             // A hard link in the same directory publishes complete bytes atomically
             // and fails if a target already exists; the session source is untouched.
             try fm.linkItem(at: staging, to: target)
+            return true
         } catch {
             try? fm.removeItem(at: staging)
+            return false
         }
     }
 }

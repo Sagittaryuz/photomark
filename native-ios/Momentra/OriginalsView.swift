@@ -72,7 +72,9 @@ enum OriginalStore {
                     return OriginalFile(url: url, isVideo: isVideo, isProcessed: isProcessed,
                                         date: info.contentModificationDate, trashedAt: trashedAt)
                 }
-                if !inTrash { return try entries.compactMap { try file($0, trashedAt: nil) } }
+                // A delivery can remove an entry between listing and reading metadata.
+                // Do not discard the other local captures if this entry is gone.
+                if !inTrash { return entries.compactMap { try? file($0, trashedAt: nil) } }
                 return try entries.flatMap { entry -> [OriginalFile] in
                     guard let prefix = entry.lastPathComponent.split(separator: "-").first,
                           let epoch = TimeInterval(prefix), epoch.isFinite, epoch > 0,
