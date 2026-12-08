@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 final class GalleryCloudMigration {
     static let shared = GalleryCloudMigration()
 
+    enum Outcome { case copied, alreadyPresent }
+
     enum Failure: LocalizedError {
         case invalidSource, unavailableAccount, duplicateConflict, busy, protectedProfile
 
@@ -31,7 +33,7 @@ final class GalleryCloudMigration {
     private let microsoft = OneDriveArchive()
     private var copying = false
 
-    func copy(_ photo: GalleryCloudItem, to destination: CloudDeliveryPlan.Destination, profileID: UUID) async throws {
+    func copy(_ photo: GalleryCloudItem, to destination: CloudDeliveryPlan.Destination, profileID: UUID) async throws -> Outcome {
         guard !copying else { throw Failure.busy }
         guard photo.trashedAt == nil,
               photo.provider != destination.provider,
@@ -83,17 +85,19 @@ final class GalleryCloudMigration {
         }
         try checkPermission()
         try Task.checkCancellation()
+        let result: Outcome
         switch destination.provider {
         case .googleDrive:
-            try await copyToGoogle(file, name: name, type: type, metadata: metadata,
+            result = try await copyToGoogle(file, name: name, type: type, metadata: metadata,
                                    fingerprint: fingerprint, destination: destination, token: destinationToken,
                                    checkPermission: checkPermission)
         case .oneDrive:
-            try await copyToOneDrive(file, name: name, metadata: metadata,
+            result = try await copyToOneDrive(file, name: name, metadata: metadata,
                                      fingerprint: fingerprint, token: destinationToken, checkPermission: checkPermission)
         }
         await CloudGalleryCatalog.shared.invalidate(destination)
         NotificationCenter.default.post(name: CloudGalleryCatalog.deliveryChanged, object: nil)
+        return result
     }
 
     /// Replace only the display prefix; preserve the capture identity and suffix that
@@ -110,29 +114,100 @@ final class GalleryCloudMigration {
         return other.captureID == metadata.captureID && other.isOriginal == metadata.isOriginal
     }
 
+    enum CandidateContent: Equatable { case same, different, needsDownload }
+
+    nonisolated static func classify(byteCount: Int64?, sha256: String?,
+                                    expected: CloudFileFingerprint) -> CandidateContent {
+        if let byteCount, byteCount != expected.byteCount { return .different }
+        guard let sha256, sha256.utf8.count == 64,
+              sha256.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) })
+        else { return .needsDownload }
+        if sha256.lowercased() != expected.sha256 { return .different }
+        return byteCount == nil ? .needsDownload : .same
+    }
+
+    private nonisolated static func fingerprintAndRemove(_ url: URL) async throws -> CloudFileFingerprint {
+        defer { try? FileManager.default.removeItem(at: url) }
+        return try await Task.detached(priority: .utility) {
+            try CloudFileFingerprint.read(url)
+        }.value
+    }
+
     private func copyToGoogle(_ file: URL, name: String, type: String, metadata: CloudArchiveFilename,
                               fingerprint: CloudFileFingerprint, destination: CloudDeliveryPlan.Destination,
-                              token: String, checkPermission: () throws -> Void) async throws {
-        let folder = try await google.folder(accessToken: token)
+                              token: String, checkPermission: @escaping () throws -> Void) async throws -> Outcome {
+        var seen = Set<String>()
+        var conflict = false
+        let alreadyPresent: (GoogleDriveArchive.Page) async throws -> Bool = { page in
+            for item in page.files where seen.insert(item.id).inserted {
+                try Task.checkCancellation()
+                // Native Drive documents and shortcuts don't contain transferable photo bytes.
+                if item.mimeType.hasPrefix("application/vnd.google-apps.") { continue }
+                guard item.trashed == false else { throw GoogleDriveArchive.ArchiveError.invalidResponse }
+                let identical: Bool
+                switch Self.classify(byteCount: item.size.flatMap { Int64($0) }, sha256: item.sha256Checksum,
+                                     expected: fingerprint) {
+                case .same: identical = true
+                case .different: identical = false
+                case .needsDownload:
+                    try checkPermission()
+                    let candidate = try await self.google.downloadFile(id: item.id, accessToken: token)
+                    identical = try await Self.fingerprintAndRemove(candidate) == fingerprint
+                }
+                if identical { try checkPermission(); return true }
+                if Self.matches(item.name, name, metadata) { conflict = true }
+            }
+            return false
+        }
+
+        // The existing marked catalog covers archive objects even after a rename or
+        // move. Then include unmarked objects only inside known app archive folders.
         var next: String?
         var visited = Set<String>()
-        var found: GoogleDriveArchive.Item?
         repeat {
             try Task.checkCancellation()
             let page = try await google.list(pageToken: next, accessToken: token)
-            for item in page.files where item.parents?.contains(folder) == true &&
-                Self.matches(item.name, name, metadata) {
-                guard found?.id == nil || found?.id == item.id else { throw Failure.duplicateConflict }
-                found = item
-            }
+            if try await alreadyPresent(page) { return .alreadyPresent }
             next = page.nextPageToken
             if let next, !visited.insert(next).inserted { throw GoogleDriveArchive.ArchiveError.invalidResponse }
         } while next != nil
 
-        if let found {
-            try await google.verify(id: found.id, folderID: folder, name: found.name, mimeType: type,
-                                    fingerprint: fingerprint, accessToken: token)
-            return
+        var folders: [String] = []
+        visited.removeAll()
+        repeat {
+            try Task.checkCancellation()
+            let page = try await google.migrationFolders(pageToken: next, accessToken: token)
+            folders.append(contentsOf: page.files.map(\.id))
+            next = page.nextPageToken
+            if let next, !visited.insert(next).inserted { throw GoogleDriveArchive.ArchiveError.invalidResponse }
+        } while next != nil
+
+        for folderID in Set(folders) {
+            visited.removeAll()
+            repeat {
+                try Task.checkCancellation()
+                let page = try await google.migrationFiles(folderID: folderID, pageToken: next, accessToken: token)
+                if try await alreadyPresent(page) { return .alreadyPresent }
+                next = page.nextPageToken
+                if let next, !visited.insert(next).inserted { throw GoogleDriveArchive.ArchiveError.invalidResponse }
+            } while next != nil
+        }
+
+        guard !conflict else { throw Failure.duplicateConflict }
+        try checkPermission()
+        let folder = try await google.folder(accessToken: token)
+        // A concurrently provisioned folder isn't covered by the inventory above.
+        if !folders.isEmpty, !folders.contains(folder) { throw GoogleDriveArchive.ArchiveError.invalidResponse }
+        if folders.isEmpty {
+            visited.removeAll()
+            repeat {
+                try Task.checkCancellation()
+                let page = try await google.migrationFiles(folderID: folder, pageToken: next, accessToken: token)
+                if try await alreadyPresent(page) { return .alreadyPresent }
+                next = page.nextPageToken
+                if let next, !visited.insert(next).inserted { throw GoogleDriveArchive.ArchiveError.invalidResponse }
+            } while next != nil
+            guard !conflict else { throw Failure.duplicateConflict }
         }
 
         // Persist the generated Drive ID before an upload whose reply may be lost.
@@ -154,33 +229,41 @@ final class GalleryCloudMigration {
         try checkPermission()
         _ = try await google.upload(file: file, id: reservation.id, folderID: folder, name: name,
                                      mimeType: type, fingerprint: fingerprint, accessToken: token)
+        return .copied
     }
 
     private func copyToOneDrive(_ file: URL, name: String, metadata: CloudArchiveFilename,
                                 fingerprint: CloudFileFingerprint, token: String,
-                                checkPermission: () throws -> Void) async throws {
+                                checkPermission: () throws -> Void) async throws -> Outcome {
         var next: String?
         var visited = Set<String>()
-        var found: OneDriveArchive.Item?
+        var seen = Set<String>()
+        var conflict = false
         repeat {
             try Task.checkCancellation()
-            let page = try await microsoft.list(accessToken: token, nextPage: next)
-            for item in page.items where Self.matches(item.name, name, metadata) {
-                guard found?.id == nil || found?.id == item.id else { throw Failure.duplicateConflict }
-                found = item
+            let page = try await microsoft.list(accessToken: token, nextPage: next, forMigration: true)
+            for item in page.items where seen.insert(item.id).inserted {
+                try Task.checkCancellation()
+                // Graph doesn't provide SHA-256. Download size-compatible app items by
+                // ID to verify exact bytes, even when the display name was changed.
+                if Self.classify(byteCount: item.byteCount, sha256: nil, expected: fingerprint) == .needsDownload {
+                    try checkPermission()
+                    let candidate = try await microsoft.download(id: item.id, accessToken: token)
+                    let actual = try await Self.fingerprintAndRemove(candidate)
+                    if actual == fingerprint { try checkPermission(); return .alreadyPresent }
+                }
+                if Self.matches(item.name, name, metadata) { conflict = true }
             }
             next = page.nextPage
             if let next, !visited.insert(next).inserted { throw OneDriveArchive.Failure.invalidResponse }
         } while next != nil
 
-        if let found {
-            try await microsoft.verify(id: found.id, name: found.name, fingerprint: fingerprint, accessToken: token)
-        } else {
-            try Task.checkCancellation()
-            // OneDrive's uploader uses conflictBehavior=fail and reconciles by path.
-            try checkPermission()
-            _ = try await microsoft.upload(file, name: name, fingerprint: fingerprint, accessToken: token)
-        }
+        guard !conflict else { throw Failure.duplicateConflict }
+        try Task.checkCancellation()
+        // OneDrive's uploader uses conflictBehavior=fail and reconciles by path.
+        try checkPermission()
+        _ = try await microsoft.upload(file, name: name, fingerprint: fingerprint, accessToken: token)
+        return .copied
     }
 
     private static func reservationURL(destination: CloudDeliveryPlan.Destination,

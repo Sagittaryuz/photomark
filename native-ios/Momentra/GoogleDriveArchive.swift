@@ -28,6 +28,7 @@ final class GoogleDriveArchive {
     struct Page: Decodable {
         let files: [Item]
         let nextPageToken: String?
+        let incompleteSearch: Bool?
     }
 
     enum ArchiveError: LocalizedError {
@@ -151,6 +152,27 @@ final class GoogleDriveArchive {
         // visible if multiple devices provision a Momentra folder concurrently.
         try await find("trashed = false and appProperties has { key='momentraArchivePhoto' and value='1' }",
                        pageToken: pageToken, accessToken: accessToken, additionalFields: ",thumbnailLink,version")
+    }
+
+    // Include all historical app-marked root folders, not just the current upload folder.
+    func migrationFolders(pageToken: String? = nil, accessToken: String) async throws -> Page {
+        let filter = "trashed = false and mimeType = '\(Self.folderMIME)' and 'root' in parents "
+            + "and appProperties has { key='\(Self.folderMarker)' and value='1' }"
+        let page = try await find(filter, pageToken: pageToken, accessToken: accessToken)
+        guard page.files.allSatisfy({ Self.validID($0.id) && $0.mimeType == Self.folderMIME &&
+            $0.trashed == false && $0.appProperties?[Self.folderMarker] == "1" })
+        else { throw ArchiveError.invalidResponse }
+        return page
+    }
+
+    // drive.file still applies. The explicitly selected parent is validated and in scope.
+    func migrationFiles(folderID: String, pageToken: String? = nil, accessToken: String) async throws -> Page {
+        guard Self.validID(folderID) else { throw ArchiveError.invalidRequest }
+        let page = try await find("trashed = false and '\(folderID)' in parents and mimeType != '\(Self.folderMIME)'",
+                                  pageToken: pageToken, accessToken: accessToken)
+        guard page.files.allSatisfy({ Self.validID($0.id) && $0.trashed == false &&
+            $0.parents?.contains(folderID) == true }) else { throw ArchiveError.invalidResponse }
+        return page
     }
 
     func listTrash(pageToken: String? = nil, accessToken: String) async throws -> Page {
@@ -286,10 +308,12 @@ final class GoogleDriveArchive {
     private func find(_ filter: String, pageToken: String?, accessToken: String,
                       additionalFields: String = "") async throws -> Page {
         var query = ["q": filter, "pageSize": "100", "spaces": "drive", "orderBy": "createdTime desc",
-                     "fields": "nextPageToken,files(\(Self.fields)\(additionalFields))"]
+                     "fields": "nextPageToken,incompleteSearch,files(\(Self.fields)\(additionalFields))"]
         if let pageToken { query["pageToken"] = pageToken }
         let request = try request(path: "/drive/v3/files", query: query, accessToken: accessToken)
-        return try await decode(request)
+        let result: Page = try await decode(request)
+        guard result.incompleteSearch != true else { throw ArchiveError.invalidResponse }
+        return result
     }
 
     func verify(id: String, folderID: String, name: String, mimeType: String,

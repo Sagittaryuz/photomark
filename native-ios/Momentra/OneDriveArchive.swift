@@ -11,6 +11,7 @@ struct OneDriveArchive {
         let date: Date?
         let revision: String?
         let captureDate: Date?
+        var byteCount: Int64? = nil
     }
 
     struct Page {
@@ -185,7 +186,7 @@ struct OneDriveArchive {
               checked.parentReference?.id == folder, checked.size == item.size else { throw Failure.integrity }
     }
 
-    func list(accessToken: String, nextPage: String? = nil) async throws -> Page {
+    func list(accessToken: String, nextPage: String? = nil, forMigration: Bool = false) async throws -> Page {
         let folder = try await folderID(accessToken: accessToken)
         let children = itemURL(folder).appendingPathComponent("children")
         let url: URL
@@ -201,12 +202,17 @@ struct OneDriveArchive {
         let fractional = ISO8601DateFormatter()
         fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let standard = ISO8601DateFormatter()
-        let items = listing.value.compactMap { item -> Item? in
-            guard item.file != nil, item.folder == nil, item.parentReference?.id == folder,
-                  Self.validID(item.id), Self.validName(item.name) else { return nil }
+        let items = try listing.value.compactMap { item -> Item? in
+            guard item.file != nil, item.folder == nil else { return nil }
+            guard item.parentReference?.id == folder, Self.validID(item.id) else {
+                if forMigration { throw Failure.invalidResponse }
+                return nil
+            }
+            // Renamed items need not satisfy the caller-controlled upload filename grammar.
+            guard forMigration || Self.validName(item.name) else { return nil }
             let date = item.createdDateTime.flatMap { fractional.date(from: $0) ?? standard.date(from: $0) }
             let captured = Self.takenDate(item.photo?.takenDateTime)
-            return Item(id: item.id, name: item.name, date: date, revision: item.eTag, captureDate: captured)
+            return Item(id: item.id, name: item.name, date: date, revision: item.eTag, captureDate: captured, byteCount: item.size)
         }
         let next = listing.nextLink.flatMap { Self.paginationURL($0, folder: folder)?.absoluteString }
         if listing.nextLink != nil && next == nil { throw Failure.invalidResponse }

@@ -43,6 +43,18 @@ final class GalleryCloudMigrationTests: XCTestCase {
         XCTAssertFalse(result.isOriginal)
     }
 
+    func testContentComparisonNeedsNoFilenameAndRequiresSizeAndSHA256ForMatch() {
+        let digest = String(repeating: "ab", count: 32)
+        let expected = CloudFileFingerprint(byteCount: 1024, sha256: digest)
+        XCTAssertEqual(GalleryCloudMigration.classify(byteCount: 1024, sha256: digest.uppercased(), expected: expected), .same)
+        XCTAssertEqual(GalleryCloudMigration.classify(byteCount: 1025, sha256: digest, expected: expected), .different)
+        XCTAssertEqual(GalleryCloudMigration.classify(byteCount: 1024, sha256: String(repeating: "0", count: 64), expected: expected), .different)
+        XCTAssertEqual(GalleryCloudMigration.classify(byteCount: 1024, sha256: nil, expected: expected), .needsDownload)
+        XCTAssertEqual(GalleryCloudMigration.classify(byteCount: 1024, sha256: "unrecognized", expected: expected), .needsDownload)
+        XCTAssertEqual(GalleryCloudMigration.classify(byteCount: nil, sha256: digest, expected: expected), .needsDownload)
+        XCTAssertEqual(GalleryCloudMigration.classify(byteCount: nil, sha256: nil, expected: expected), .needsDownload)
+    }
+
     func testOrganizationAssociationBlocksPersonalBatch() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

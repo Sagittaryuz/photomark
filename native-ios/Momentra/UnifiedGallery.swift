@@ -1039,18 +1039,24 @@ struct OriginalsView: View {
         Task {
             defer { busy = false; migrationProgress = nil }
             var copied = 0
+            var existing = 0
             for (index, source) in route.sources.enumerated() {
                 defer { migrationProgress = .init(completed: index + 1, total: plan.count) }
                 guard await validateBatchSource(source), let profileID = source.item.profile?.id,
                       archive.accounts.contains(where: { $0.id == route.target }) else { continue }
                 do {
-                    try await GalleryCloudMigration.shared.copy(source.cloud, to: route.target, profileID: profileID)
-                    copied += 1
+                    switch try await GalleryCloudMigration.shared.copy(source.cloud, to: route.target, profileID: profileID) {
+                    case .copied: copied += 1
+                    case .alreadyPresent: existing += 1
+                    }
                 } catch { continue }
             }
-            if copied > 0 { updateAfterCloudBatch([]) }
-            if copied == plan.count { resetSelection() }
-            message = "\(copied) de \(plan.count) cópia(s) confirmadas no destino. Nenhum original foi excluído."
+            if copied > 0 || existing > 0 { updateAfterCloudBatch([]) }
+            let failed = plan.count - copied - existing
+            if failed == 0 { resetSelection() }
+            message = "Copiadas: \(copied). Já estavam no destino: \(existing)."
+                + (failed > 0 ? " Não copiadas: \(failed)." : "")
+                + " Nenhum original foi excluído."
         }
     }
 

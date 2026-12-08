@@ -65,7 +65,7 @@ struct GalleryMigrationSheet: View {
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(route?.id == candidate.id ? .isSelected : [])
                     }
-                    Text("As fotos originais permanecem na conta de origem. Para removê-las depois, use a ação de Lixeira na galeria.")
+                    Text("Fotos que já estiverem no destino serão puladas. Os originais permanecem na conta de origem.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .padding(20)
