@@ -44,6 +44,11 @@ struct OriginalsView: View {
     @State private var shared: GalleryShareBatch?
     @State private var shareProgress: GalleryShareProgress?
     @State private var confirmBatch = false
+    @State private var migrationPlan: GalleryMigrationPlan?
+    @State private var migrationProgress: GalleryShareProgress?
+    @State private var bulkPlan: GalleryBulkTrashPlan?
+    @State private var showBulkConfirmation = false
+    @State private var bulkConfirmation = ""
     @State private var busy = false
     @State private var loading = false
     @State private var message: String?
@@ -112,6 +117,7 @@ struct OriginalsView: View {
                 .allowsHitTesting(galleryExit == nil)
         }
         .overlay { if let shareProgress { GalleryShareProgressOverlay(progress: shareProgress) } }
+        .overlay { if let migrationProgress { GalleryMigrationProgress(progress: migrationProgress) } }
         .presentationBackground(.clear)
         .task {
             guard !galleryVisible else { return }
@@ -142,6 +148,12 @@ struct OriginalsView: View {
         }
         .sheet(item: $trashItem) { item in trashDetail(item) }
         .sheet(item: $shared) { $0.sheet(onSuccess: resetSelection) }
+        .sheet(item: $migrationPlan) { plan in
+            GalleryMigrationSheet(plan: plan) { route in
+                migrationPlan = nil
+                runMigration(plan, route: route)
+            }.preferredColorScheme(.dark)
+        }
         .fullScreenCover(item: $pane, onDismiss: searchDismissed) { active in
             if active == .search {
                 GalleryContentSearch(items: Array(items.reversed()), keywords: \.keywordText,
@@ -161,6 +173,17 @@ struct OriginalsView: View {
             Button("Cancelar", role: .cancel) { FotomarcoHaptics.play(.gallery) }
         } message: {
             Text("A cópia exibida de cada foto vai para a lixeira da sua origem. As demais cópias continuam disponíveis.")
+        }
+        .alert("Excluir tudo do filtro?", isPresented: $showBulkConfirmation) {
+            TextField("Digite EXCLUIR", text: $bulkConfirmation)
+                .textInputAutocapitalization(.characters).autocorrectionDisabled()
+            Button("Mover para a lixeira", role: .destructive) { confirmBulkTrash() }
+                .disabled(bulkConfirmation.trimmingCharacters(in: .whitespacesAndNewlines) != "EXCLUIR")
+            Button("Cancelar", role: .cancel) { bulkPlan = nil; bulkConfirmation = "" }
+        } message: {
+            if let plan = bulkPlan {
+                Text("\(plan.items.count) foto(s) de \(plan.label), no filtro \(plan.filter), irão para a lixeira dessa conta. Outras cópias e fotos fora do filtro permanecem. Digite EXCLUIR para confirmar.")
+            }
         }
         .alert("Photomark", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK") { FotomarcoHaptics.play(.gallery); message = nil }
@@ -268,9 +291,12 @@ struct OriginalsView: View {
                 }
                 if selecting {
                     GallerySelectionBar(count: selected.count, busy: busy,
-                                        review: { pane = .selection }, delete: { confirmBatch = true }) {
+                                        review: { pane = .selection }, delete: { confirmBatch = true },
+                                        showsActionMenu: true, migrate: migrationAction(items),
+                                        deleteAll: bulkAction(items)) {
                         Button { FotomarcoHaptics.play(.gallery); shareSelection(items) } label: { GalleryShareIcon() }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { galleryFooterHeight = $0 }
                     .zIndex(1)
                 } else {
                     footer
@@ -883,6 +909,148 @@ struct OriginalsView: View {
             }
             if failed { message = "Alguns itens não puderam ser movidos. Verifique as permissões e os envios pendentes." }
             reloadVersion += 1
+        }
+    }
+
+    private func personalBatchItem(_ item: GalleryItem) -> Bool {
+        guard !stampProfiles.isOrganizationSelected, !item.isVideo, item.trashedAt == nil,
+              let profileID = item.profile?.id, stampProfiles.profiles.contains(where: { $0.id == profileID }),
+              let captureID = item.captureIDForUpload else { return false }
+        return !pendingUploadIDs.contains(captureID)
+    }
+
+    private func validateBatchSource(_ source: GalleryMigrationSource, requireRecord: Bool = false) async -> Bool {
+        guard personalBatchItem(source.item), let profileID = source.item.profile?.id,
+              archive.accounts.contains(where: { $0.id == source.cloud.destination }) else { return false }
+        let captureID = source.cloud.captureID
+        let valid = await Task.detached(priority: .utility) {
+            PhotoProfileIndex.permitsPersonalBatch(captureID: captureID, profileID: profileID, requireRecord: requireRecord)
+        }.value
+        return valid && personalBatchItem(source.item)
+            && archive.accounts.contains(where: { $0.id == source.cloud.destination })
+    }
+
+    private func accountLabel(_ account: CloudArchiveAccounts.Account) -> String {
+        let provider = account.id.provider == .googleDrive ? "Google Drive" : "OneDrive"
+        return "\(provider) · \(account.label)"
+    }
+
+    private func migrationAction(_ items: [GalleryItem]) -> (() -> Void)? {
+        guard (tab == .captures || tab == .favorites), !selected.isEmpty,
+              !stampProfiles.isOrganizationSelected else { return nil }
+        let chosen = items.filter { selected.contains($0.id) }
+        guard !chosen.isEmpty, chosen.count == selected.count else { return nil }
+        return {
+            FotomarcoHaptics.play(.gallery)
+            guard !busy, chosen.allSatisfy(personalBatchItem) else {
+                message = "Selecione fotos de perfis pessoais, sem envios pendentes. Fotos de organizações seguem as permissões da organização."
+                return
+            }
+            let accounts = archive.accounts
+            let routes = accounts.flatMap { originAccount -> [GalleryMigrationRoute] in
+                if let destination, originAccount.id != destination { return [] }
+                if origin == .local || (origin == .google && originAccount.id.provider != .googleDrive)
+                    || (origin == .oneDrive && originAccount.id.provider != .oneDrive) { return [] }
+                let sources = chosen.compactMap { item -> GalleryMigrationSource? in
+                    for copy in [item.source] + item.copies {
+                        if case .cloud(let cloud) = copy, cloud.destination == originAccount.id, cloud.trashedAt == nil {
+                            return .init(item: item, cloud: cloud)
+                        }
+                    }
+                    return nil
+                }
+                guard sources.count == chosen.count else { return [] }
+                return accounts.filter { $0.id.provider != originAccount.id.provider }.map { target in
+                    .init(sources: sources, from: accountLabel(originAccount), target: target.id, to: accountLabel(target))
+                }
+            }
+            guard !routes.isEmpty else {
+                message = "Selecione fotos da mesma conta de origem e conecte uma conta do outro serviço em Configurações."
+                return
+            }
+            migrationPlan = .init(routes: routes, count: chosen.count)
+        }
+    }
+
+    private func bulkAction(_ items: [GalleryItem]) -> (() -> Void)? {
+        guard tab == .captures, let accountID = destination,
+              let account = archive.accounts.first(where: { $0.id == accountID }),
+              catalogLoaded, !cloudSyncing, !cloudError, !items.isEmpty else { return nil }
+        let sources = items.compactMap { item -> GalleryMigrationSource? in
+            guard personalBatchItem(item), case .cloud(let cloud) = item.source, cloud.destination == accountID else { return nil }
+            return .init(item: item, cloud: cloud)
+        }
+        guard sources.count == items.count else { return nil }
+        return {
+            guard !busy else { return }
+            FotomarcoHaptics.play(.gallery)
+            bulkConfirmation = ""
+            bulkPlan = .init(items: sources, account: accountID, label: accountLabel(account), filter: dateFilterLabel)
+            showBulkConfirmation = true
+        }
+    }
+
+    private func confirmBulkTrash() {
+        defer { bulkPlan = nil; bulkConfirmation = "" }
+        guard !busy, let plan = bulkPlan, bulkConfirmation.trimmingCharacters(in: .whitespacesAndNewlines) == "EXCLUIR",
+              tab == .captures, destination == plan.account, dateFilterLabel == plan.filter,
+              !cloudError, !cloudSyncing else { return }
+        let shown = Set(projection.items.map(\.storageID))
+        guard shown == Set(plan.items.map { $0.item.storageID }) else {
+            message = "A galeria mudou. Confira o filtro e confirme novamente."
+            return
+        }
+        busy = true
+        Task {
+            defer { busy = false }
+            // Authorize the full frozen batch before making the first change.
+            for source in plan.items {
+                guard await validateBatchSource(source, requireRecord: true) else {
+                    message = "Nenhuma foto foi excluída. Há itens sem permissão ou com envio pendente."
+                    return
+                }
+            }
+            var removed = Set<String>()
+            for source in plan.items {
+                guard await validateBatchSource(source, requireRecord: true) else { continue }
+                do {
+                    try await source.cloud.moveToTrash()
+                    removed.insert(source.item.storageID)
+                } catch { continue }
+            }
+            updateAfterCloudBatch(removed)
+            if removed.count == plan.items.count { resetSelection() }
+            message = "\(removed.count) de \(plan.items.count) foto(s) movidas para a lixeira. Outras cópias e fotos fora do filtro foram mantidas."
+        }
+    }
+
+    private func updateAfterCloudBatch(_ removed: Set<String>) {
+        remote.removeAll { removed.contains($0.storageID) }
+        catalogLoaded = false
+        cloudRefresh += 1
+        updateProjection()
+    }
+
+    private func runMigration(_ plan: GalleryMigrationPlan, route: GalleryMigrationRoute) {
+        guard !busy, route.sources.count == plan.count, plan.count > 0,
+              archive.accounts.contains(where: { $0.id == route.target }) else { return }
+        busy = true
+        migrationProgress = .init(completed: 0, total: plan.count)
+        Task {
+            defer { busy = false; migrationProgress = nil }
+            var copied = 0
+            for (index, source) in route.sources.enumerated() {
+                defer { migrationProgress = .init(completed: index + 1, total: plan.count) }
+                guard await validateBatchSource(source), let profileID = source.item.profile?.id,
+                      archive.accounts.contains(where: { $0.id == route.target }) else { continue }
+                do {
+                    try await GalleryCloudMigration.shared.copy(source.cloud, to: route.target, profileID: profileID)
+                    copied += 1
+                } catch { continue }
+            }
+            if copied > 0 { updateAfterCloudBatch([]) }
+            if copied == plan.count { resetSelection() }
+            message = "\(copied) de \(plan.count) cópia(s) confirmadas no destino. Nenhum original foi excluído."
         }
     }
 

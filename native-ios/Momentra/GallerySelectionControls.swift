@@ -5,6 +5,9 @@ struct GallerySelectionBar<Share: View>: View {
     let busy: Bool
     let review: () -> Void
     let delete: () -> Void
+    var showsActionMenu = false
+    var migrate: (() -> Void)? = nil
+    var deleteAll: (() -> Void)? = nil
     @ViewBuilder let share: () -> Share
     @AppStorage("native.gallery.selectionGestureTipSeen.v1") private var tipSeen = false
     @State private var showTip = false
@@ -14,6 +17,7 @@ struct GallerySelectionBar<Share: View>: View {
         HStack(spacing: 12) {
             share()
                 .accessibilityLabel("Compartilhar seleção")
+                .disabled(count == 0)
             Spacer(minLength: 0)
             Button(action: { FotomarcoHaptics.play(.gallery); review() }) {
                 Text("Mostrar seleção (\(count))").font(.subheadline.weight(.semibold))
@@ -21,16 +25,42 @@ struct GallerySelectionBar<Share: View>: View {
                     .frame(minHeight: 44).padding(.horizontal, 12)
                     .modifier(GalleryControlSurface(rounded: true, tint: .yellow))
             }
+            .disabled(count == 0)
             Spacer(minLength: 0)
-            Button(role: .destructive, action: { FotomarcoHaptics.play(.gallery); delete() }) {
-                Image(systemName: "trash").frame(width: 44, height: 44)
-                    .modifier(GalleryControlSurface(rounded: true, tint: .red))
+            if showsActionMenu {
+                Menu {
+                    if let migrate {
+                        Button(action: migrate) { Label("Migrar", systemImage: "arrow.left.arrow.right") }
+                    }
+                    Button(role: .destructive, action: delete) {
+                        Label("Excluir seleção", systemImage: "trash")
+                    }.disabled(count == 0)
+                    if let deleteAll {
+                        Section {
+                            Button(role: .destructive, action: deleteAll) {
+                                Label("Excluir tudo do filtro", systemImage: "trash")
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                        .modifier(GalleryControlSurface(rounded: true))
+                }
+                .accessibilityLabel("Ações da galeria")
+                .accessibilityIdentifier("gallery.batch.actions")
+                .disabled(count == 0 && deleteAll == nil)
+            } else {
+                Button(role: .destructive, action: { FotomarcoHaptics.play(.gallery); delete() }) {
+                    Image(systemName: "trash").frame(width: 44, height: 44)
+                        .modifier(GalleryControlSurface(rounded: true, tint: .red))
+                }
+                .accessibilityLabel("Excluir seleção")
+                .disabled(count == 0)
             }
-            .accessibilityLabel("Excluir seleção")
         }
         .buttonStyle(.plain)
-        .disabled(count == 0 || busy)
-        .opacity(count == 0 ? 0.52 : 1)
+        .disabled(busy)
+        .opacity(count == 0 && deleteAll == nil ? 0.52 : 1)
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(.background)
         .overlay(alignment: .top) {
