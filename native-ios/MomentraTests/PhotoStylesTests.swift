@@ -40,6 +40,17 @@ final class PhotoStylesTests: XCTestCase {
         XCTAssertEqual(gray.x, gray.z, accuracy: 0.000001)
     }
 
+    func testUsageRanksActualCapturesAndHonorsManualOrder() {
+        let date = Date(timeIntervalSince1970: 100)
+        var usage = PhotoStyleOrder.recording(.night, at: date, in: Data())
+        usage = PhotoStyleOrder.recording(.portrait, at: date.addingTimeInterval(1), in: usage)
+        XCTAssertEqual(PhotoStyleOrder.resolve("", usage: usage).first, .portrait)
+        usage = PhotoStyleOrder.recording(.night, at: date.addingTimeInterval(2), in: usage)
+        XCTAssertEqual(Array(PhotoStyleOrder.resolve("", usage: usage).prefix(2)), [.night, .portrait])
+        XCTAssertEqual(PhotoStyleOrder.resolve("Obra|Retrato", usage: usage).first, .jobsite)
+        XCTAssertEqual(PhotoStyleOrder.recording(.disabled, at: date, in: usage), usage)
+    }
+
     func testColorPresetsKeepBlackAndMakeBoundedChanges() {
         let bounds = CGRect(x: 0, y: 0, width: 2, height: 1)
         let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: CGRect(x: 0, y: 0, width: 1, height: 1))

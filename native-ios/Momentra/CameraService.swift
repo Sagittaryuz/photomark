@@ -614,7 +614,10 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             finishPhotoWork()
             return
         }
-        DispatchQueue.main.async { self.capturedPhoto.send(()) }
+        DispatchQueue.main.async {
+            PhotoStyleOrder.recordCapture(request.style, at: request.capturedAt)
+            self.capturedPhoto.send(())
+        }
         if let source = CGImageSourceCreateWithData(data as CFData, nil),
            let preview = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                kCGImageSourceCreateThumbnailFromImageAlways: true,

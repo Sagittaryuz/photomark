@@ -2,11 +2,46 @@ import SwiftUI
 
 enum PhotoStyleOrder {
     static let storageKey = "native.camera.photoStyleOrder"
+    static let usageKey = "native.camera.photoStyleUsage"
 
-    static func resolve(_ saved: String) -> [MomentraPhotoStyle] {
+    struct Usage: Codable {
+        var count: Int
+        var last: Date
+    }
+
+    static func resolve(_ saved: String, usage: Data = Data()) -> [MomentraPhotoStyle] {
         var seen = Set<String>()
         let valid = saved.split(separator: "|").compactMap { MomentraPhotoStyle(rawValue: String($0)) }
-        return (valid + MomentraPhotoStyle.allCases).filter { seen.insert($0.rawValue).inserted }
+        let stats = usages(usage)
+        let ranked = MomentraPhotoStyle.allCases.enumerated().sorted { a, b in
+            let lhs = stats[a.element.rawValue], rhs = stats[b.element.rawValue]
+            if (lhs?.count ?? 0) != (rhs?.count ?? 0) { return (lhs?.count ?? 0) > (rhs?.count ?? 0) }
+            if (lhs?.last ?? .distantPast) != (rhs?.last ?? .distantPast) {
+                return (lhs?.last ?? .distantPast) > (rhs?.last ?? .distantPast)
+            }
+            return a.offset < b.offset
+        }.map(\.element)
+        return (valid + ranked).filter { seen.insert($0.rawValue).inserted }
+    }
+
+    static func recording(_ style: MomentraPhotoStyle, at date: Date, in data: Data) -> Data {
+        guard style != .disabled else { return data }
+        var stats = usages(data)
+        let prior = stats[style.rawValue]
+        let count = min(1_000_000, max(0, prior?.count ?? 0)) + 1
+        stats[style.rawValue] = Usage(count: count, last: max(prior?.last ?? .distantPast, date))
+        return (try? JSONEncoder().encode(stats)) ?? data
+    }
+
+    private static func usages(_ data: Data) -> [String: Usage] {
+        (try? JSONDecoder().decode([String: Usage].self, from: data)) ?? [:]
+    }
+
+    @MainActor
+    static func recordCapture(_ style: MomentraPhotoStyle, at date: Date, defaults: UserDefaults = .standard) {
+        let prior = defaults.data(forKey: usageKey) ?? Data()
+        let next = recording(style, at: date, in: prior)
+        if next != prior { defaults.set(next, forKey: usageKey) }
     }
 
     static func store(_ order: [MomentraPhotoStyle]) -> String {
@@ -16,6 +51,7 @@ enum PhotoStyleOrder {
 
 private struct PhotoStyleOrderOverlay: View {
     @Binding var savedOrder: String
+    @AppStorage(PhotoStyleOrder.usageKey) private var styleUsage = Data()
     let onClose: () -> Void
 
     var body: some View {
@@ -32,12 +68,12 @@ private struct PhotoStyleOrderOverlay: View {
                 Text("Arraste pelas alças. Para sair, toque fora.")
                     .font(.footnote).foregroundStyle(.secondary)
                 List {
-                    ForEach(PhotoStyleOrder.resolve(savedOrder)) { style in
+                    ForEach(PhotoStyleOrder.resolve(savedOrder, usage: styleUsage)) { style in
                         Text(style.rawValue).font(.subheadline)
                             .listRowBackground(Color.clear)
                     }
                     .onMove { source, target in
-                        var order = PhotoStyleOrder.resolve(savedOrder)
+                        var order = PhotoStyleOrder.resolve(savedOrder, usage: styleUsage)
                         order.move(fromOffsets: source, toOffset: target)
                         savedOrder = PhotoStyleOrder.store(order)
                     }
@@ -45,13 +81,16 @@ private struct PhotoStyleOrderOverlay: View {
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
                 .environment(\.editMode, .constant(.active))
+                if !savedOrder.isEmpty {
+                    Button("Restaurar ordem") { savedOrder = "" }
+                        .font(.footnote).padding(.bottom, 4)
+                }
             }
             .padding(.vertical, 12)
             .frame(maxWidth: 345, maxHeight: 460)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 21))
             .padding(.horizontal, 24)
         }
-        .accessibilityAddTraits(.isModal)
     }
 }
 
@@ -63,6 +102,7 @@ struct CameraPhotoStylesView: View {
     @Binding var palette: Double
     @State private var customizing = false
     @AppStorage(PhotoStyleOrder.storageKey) private var savedOrder = ""
+    @AppStorage(PhotoStyleOrder.usageKey) private var styleUsage = Data()
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -114,7 +154,7 @@ struct CameraPhotoStylesView: View {
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
-                        ForEach(PhotoStyleOrder.resolve(savedOrder)) { style in
+                        ForEach(PhotoStyleOrder.resolve(savedOrder, usage: styleUsage)) { style in
                             Button {
                                 FotomarcoHaptics.play(.buttons)
                                 selected = style.rawValue
@@ -150,6 +190,7 @@ struct PhotoStylesView: View {
     @Binding var selected: String
     @State private var candidate: MomentraPhotoStyle = .natural
     @AppStorage(PhotoStyleOrder.storageKey) private var savedOrder = ""
+    @AppStorage(PhotoStyleOrder.usageKey) private var styleUsage = Data()
     @State private var reordering = false
     @Environment(\.dismiss) private var dismiss
 
@@ -158,7 +199,7 @@ struct PhotoStylesView: View {
             Text("Deslize para escolher um estilo. Toque e segure para reordenar.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary).padding(.horizontal)
             TabView(selection: $candidate) {
-                ForEach(PhotoStyleOrder.resolve(savedOrder)) { style in
+                ForEach(PhotoStyleOrder.resolve(savedOrder, usage: styleUsage)) { style in
                     StylePreview(style: style)
                         .onLongPressGesture(minimumDuration: 0.4) { startReordering() }
                         .accessibilityAction(named: Text("Reordenar estilos")) { startReordering() }
