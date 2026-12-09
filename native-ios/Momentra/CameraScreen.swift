@@ -224,6 +224,11 @@ struct CameraScreen: View {
     @State private var didEnterBackground = false
     @State private var launchMarkID = UUID()
     @State private var showLaunchMark = true
+    @State private var launchMinimumElapsed = false
+
+    private var waitingForLaunchProfile: Bool {
+        profileLocations.hasEnabledAreas && location.canResolveProfile && !profileLocationReady
+    }
 
     private var displaysLaunchMark: Bool {
         showLaunchMark && scenePhase == .active && !showOriginals
@@ -972,15 +977,24 @@ struct CameraScreen: View {
         .statusBarHidden()
         .overlay {
             if displaysLaunchMark {
-                PhotomarkLaunchMark()
+                PhotomarkLaunchMark(isWaiting: launchMinimumElapsed && waitingForLaunchProfile)
                     .id(launchMarkID)
                     .transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: displaysLaunchMark)
-        .task(id: launchMarkID) {
+        .task(id: displaysLaunchMark ? launchMarkID : nil) {
+            guard displaysLaunchMark else { return }
+            launchMinimumElapsed = false
             do { try await Task.sleep(for: .milliseconds(920)) } catch { return }
+            launchMinimumElapsed = true
+            if waitingForLaunchProfile {
+                do { try await Task.sleep(for: .milliseconds(2580)) } catch { return }
+            }
             showLaunchMark = false
+        }
+        .onChange(of: waitingForLaunchProfile) { _, waiting in
+            if displaysLaunchMark && launchMinimumElapsed && !waiting { showLaunchMark = false }
         }
         .overlay(alignment: .top) {
             if showSupportPanel {
@@ -1053,6 +1067,7 @@ struct CameraScreen: View {
                     zoomDrag = nil
                     profileLocations.beginSession()
                     profileLocationReady = false
+                    launchMinimumElapsed = false
                     launchMarkID = UUID()
                     showLaunchMark = true
                 }

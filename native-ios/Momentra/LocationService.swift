@@ -6,6 +6,12 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
     @Published private(set) var location: CLLocation?
     @Published private(set) var heading: CLHeading?
     private let manager = CLLocationManager()
+    @Published private(set) var canResolveProfile = true
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        canResolveProfile = status != .denied && status != .restricted
+    }
 
     override init() {
         super.init()
