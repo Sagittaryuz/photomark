@@ -147,3 +147,5 @@ A abertura usa a arte inteira do ícone Original do seletor, sem cortar a câmer
 ### Photomark 0.1.99: espelhamento de selfies
 
 Em Ajustes > Câmera, Espelhar câmera frontal controla somente a foto salva pela câmera frontal. A opção começa desligada e fica salva entre sessões. O espelhamento é aplicado à saída da foto, antes da aplicação do carimbo para manter seus textos legíveis; não muda o vídeo nem a prévia.
+
+A tela de loading permanece branca nas duas opções de aparência da câmera desenhada. A animação visual pressiona o botão, fecha a íris e a reabre para revelar a seta; sem áudio. Com Reduzir Movimento, a seta aparece sem animação.
