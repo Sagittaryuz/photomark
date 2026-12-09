@@ -12,6 +12,34 @@ final class PhotoStylesTests: XCTestCase {
         XCTAssertEqual(PhotoStyleOrder.resolve(PhotoStyleOrder.store(order)), order)
     }
 
+    func testProfessionalGradesMaintainEndpointsAndBoundedColors() {
+        let grades = [PhotomarkGrade.night, .jobsite, .cinema, .portrait]
+        for grade in grades {
+            XCTAssertEqual(grade.color(.zero), .zero)
+            XCTAssertEqual(grade.color(SIMD3(repeating: 1)), SIMD3(repeating: 1))
+            var previous: Float = -1
+            for step in 0...256 {
+                let l = grade.tone(Float(step) / 256)
+                XCTAssertGreaterThanOrEqual(l, previous - 0.000001)
+                XCTAssertTrue(l.isFinite && l >= 0 && l <= 1)
+                previous = l
+            }
+            let saturatedSamples: [SIMD3<Float>] = [
+                SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1),
+                SIMD3(0.7, 0.3, 0.15), SIMD3(0.96, 0.97, 0.99)
+            ]
+            for sample in saturatedSamples {
+                let result = grade.color(sample)
+                for k in 0..<3 {
+                    XCTAssertTrue(result[k].isFinite && result[k] >= -0.000001 && result[k] <= 1.000001)
+                }
+            }
+        }
+        XCTAssertGreaterThan(PhotomarkGrade.night.tone(0.14), 0.16)
+        let gray = PhotomarkGrade.jobsite.color(SIMD3(repeating: 0.35))
+        XCTAssertEqual(gray.x, gray.z, accuracy: 0.000001)
+    }
+
     func testColorPresetsKeepBlackAndMakeBoundedChanges() {
         let bounds = CGRect(x: 0, y: 0, width: 2, height: 1)
         let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: CGRect(x: 0, y: 0, width: 1, height: 1))

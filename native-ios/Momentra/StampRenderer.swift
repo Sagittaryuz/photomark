@@ -16,7 +16,7 @@ struct PhotoStyleAdjustments: Equatable {
 
 enum MomentraPhotoStyle: String, CaseIterable, Identifiable {
     case disabled = "Desativado", natural = "Natural", brilliance = "Brilho", vivid = "Vibrante", soft = "Suave", dramatic = "Contraste", mono = "P&B", warm = "Quente"
-    case night = "Noite", jobsite = "Obra", cinema = "Cinema"
+    case night = "Noite", jobsite = "Obra", cinema = "Cinema", portrait = "Retrato"
     var id: String { rawValue }
     var detail: String {
         switch self {
@@ -30,7 +30,8 @@ enum MomentraPhotoStyle: String, CaseIterable, Identifiable {
         case .warm: return "Acrescenta uma tonalidade quente."
         case .night: return "Abre as sombras e suaviza luzes fortes. Não altera o tempo de exposição."
         case .jobsite: return "Realça detalhes e texturas com cores próximas das originais."
-        case .cinema: return "Cria um contraste suave com uma paleta mais fria."
+        case .cinema: return "Esfria as sombras e aquece suavemente as luzes."
+        case .portrait: return "Suaviza a luz e preserva tons naturais no rosto."
         }
     }
     private static let styleContext = CIContext(options: nil)
@@ -74,20 +75,14 @@ enum MomentraPhotoStyle: String, CaseIterable, Identifiable {
                 "inputNeutral": CIVector(x: 6500, y: 0), "inputTargetNeutral": CIVector(x: 6750, y: 0)
             ])
         case .night:
-            output = output.applyingFilter("CIHighlightShadowAdjust", parameters: [
-                "inputShadowAmount": 0.32, "inputHighlightAmount": 0.86
-            ])
-            output = output.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0.95])
+            output = Self.cube(PhotomarkGrade.nightCube, on: output)
         case .jobsite:
-            output = output.applyingFilter("CISharpenLuminance", parameters: [kCIInputSharpnessKey: 0.26])
-            output = output.applyingFilter("CIColorControls", parameters: [kCIInputContrastKey: 1.025])
+            output = Self.cube(PhotomarkGrade.jobsiteCube, on: output)
+                .applyingFilter("CISharpenLuminance", parameters: [kCIInputSharpnessKey: 0.19])
         case .cinema:
-            output = output.applyingFilter("CITemperatureAndTint", parameters: [
-                "inputNeutral": CIVector(x: 6500, y: 0), "inputTargetNeutral": CIVector(x: 6110, y: 0)
-            ])
-            output = output.applyingFilter("CIColorControls", parameters: [
-                kCIInputSaturationKey: 0.87, kCIInputContrastKey: 1.04
-            ])
+            output = Self.cube(PhotomarkGrade.cinemaCube, on: output)
+        case .portrait:
+            output = Self.cube(PhotomarkGrade.portraitCube, on: output)
         }
         let tone = adjustments.tone.isFinite ? max(-100, min(100, adjustments.tone)) : 0
         let color = adjustments.color.isFinite ? max(-100, min(100, adjustments.color)) : 0
@@ -108,6 +103,108 @@ enum MomentraPhotoStyle: String, CaseIterable, Identifiable {
         ])
         return output.cropped(to: input.extent)
     }
+
+    private static func cube(_ data: Data, on input: CIImage) -> CIImage {
+        input.applyingFilter("CIColorCube", parameters: [
+            "inputCubeDimension": PhotomarkGrade.size, "inputCubeData": data
+        ])
+    }
+}
+
+/// Original Lightroom-inspired recipes for already-developed SDR input.
+struct PhotomarkGrade {
+    static let size = 33
+    private static let knots: [Float] = [0, 0.08, 0.22, 0.50, 0.75, 1]
+    // Luminance curves, chroma controls and split tone are deliberately independent.
+    let targets: [Float]
+    let saturation: Float
+    let shadowColor: SIMD3<Float>
+    let highlightColor: SIMD3<Float>
+
+    static let night = PhotomarkGrade(
+        targets: [0, 0.110, 0.279, 0.549, 0.768, 1], saturation: 0.96,
+        shadowColor: SIMD3(-0.006, 0.001, 0.010), highlightColor: .zero
+    )
+    static let jobsite = PhotomarkGrade(
+        targets: [0, 0.085, 0.241, 0.515, 0.743, 1], saturation: 1,
+        shadowColor: .zero, highlightColor: .zero
+    )
+    static let cinema = PhotomarkGrade(
+        targets: [0, 0.068, 0.211, 0.522, 0.766, 1], saturation: 0.89,
+        shadowColor: SIMD3(-0.019, 0.005, 0.021),
+        highlightColor: SIMD3(0.015, 0.003, -0.018)
+    )
+    static let portrait = PhotomarkGrade(
+        targets: [0, 0.085, 0.234, 0.534, 0.774, 1], saturation: 0.98,
+        shadowColor: .zero, highlightColor: SIMD3(0.009, 0.001, -0.009)
+    )
+
+    private static func smooth(_ edge0: Float, _ edge1: Float, _ value: Float) -> Float {
+        let t = max(0, min(1, (value - edge0) / (edge1 - edge0)))
+        return t * t * (3 - 2 * t)
+    }
+
+    /// Monotone interpolation between the designated black, shadow, middle and white points.
+    func tone(_ input: Float) -> Float {
+        let x = max(0, min(1, input))
+        let knots = Self.knots
+        let i = (0..<(knots.count - 1)).first { x <= knots[$0 + 1] } ?? knots.count - 2
+        func secant(_ index: Int) -> Float {
+            (targets[index + 1] - targets[index]) / (knots[index + 1] - knots[index])
+        }
+        func slope(_ index: Int) -> Float {
+            if index == 0 { return secant(0) }
+            if index == knots.count - 1 { return secant(index - 1) }
+            let a = secant(index - 1), b = secant(index)
+            return a > 0 && b > 0 ? 2 * a * b / (a + b) : 0
+        }
+        let width = knots[i + 1] - knots[i]
+        let t = (x - knots[i]) / width
+        let square = t * t, cube = square * t
+        let lower = (2 * cube - 3 * square + 1) * targets[i] + (cube - 2 * square + t) * width * slope(i)
+        let upper = (-2 * cube + 3 * square) * targets[i + 1] + (cube - square) * width * slope(i + 1)
+        return max(targets[i], min(targets[i + 1], lower + upper))
+    }
+
+    func color(_ rgb: SIMD3<Float>) -> SIMD3<Float> {
+        let l = rgb.x * 0.2126 + rgb.y * 0.7152 + rgb.z * 0.0722
+        let y = tone(l)
+        let gray = SIMD3<Float>(repeating: l)
+        let shadowWeight = Self.smooth(0.005, 0.08, l) * (1 - Self.smooth(0.18, 0.53, l))
+        let highlightWeight = Self.smooth(0.40, 0.74, l) * (1 - Self.smooth(0.85, 1, l))
+        let chroma = (rgb - gray) * saturation + shadowColor * shadowWeight + highlightColor * highlightWeight
+        var factor: Float = 1
+        // Compress the entire chroma vector, rather than clipping the channels independently.
+        for k in 0..<3 {
+            let delta = chroma[k]
+            if delta > 0 { factor = min(factor, (1 - y) / delta) }
+            else if delta < 0 { factor = min(factor, y / -delta) }
+        }
+        return SIMD3(repeating: y) + chroma * max(0, factor)
+    }
+
+    func cubeData() -> Data {
+        var values: [Float] = []
+        let dimension = Self.size
+        values.reserveCapacity(dimension * dimension * dimension * 4)
+        let last = Float(dimension - 1)
+        // Core Image cube memory order is red fastest, then green, then blue.
+        for b in 0..<dimension {
+            for g in 0..<dimension {
+                for r in 0..<dimension {
+                    let rgb = color(SIMD3(Float(r) / last, Float(g) / last, Float(b) / last))
+                    values.append(rgb.x); values.append(rgb.y); values.append(rgb.z); values.append(1)
+                }
+            }
+        }
+        return values.withUnsafeBufferPointer { Data(buffer: $0) }
+    }
+
+    // Each cube is generated at most once and shared by preview and capture.
+    static let nightCube = night.cubeData()
+    static let jobsiteCube = jobsite.cubeData()
+    static let cinemaCube = cinema.cubeData()
+    static let portraitCube = portrait.cubeData()
 }
 
 struct StampSnapshot {
