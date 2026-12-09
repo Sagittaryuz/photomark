@@ -365,6 +365,15 @@ struct CameraScreen: View {
                         showCameraOptions = false
                     } label: { cameraOptionLabel("Mapa", symbol: "map") }
                     .accessibilityIdentifier("camera.options.map")
+                    if mode != .video {
+                        Button { FotomarcoHaptics.play(.buttons); mirrorFrontPhoto.toggle() } label: {
+                            cameraOptionLabel("Espelhar frontal", symbol: "arrow.left.and.right", active: mirrorFrontPhoto)
+                        }
+                        .accessibilityLabel("Espelhar câmera frontal")
+                        .accessibilityValue(mirrorFrontPhoto ? "Ativado" : "Desativado")
+                        .accessibilityIdentifier("camera.options.mirrorFront")
+                        .disabled(camera.isCapturing || camera.isSwitching || countdown > 0)
+                    }
                 }.padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 24)
             }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fechar") { showCameraOptions = false } } }
