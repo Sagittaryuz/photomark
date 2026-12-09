@@ -9,7 +9,7 @@ import CoreMotion
 
 enum CameraGallerySwipe {
     static func qualifies(_ translation: CGSize) -> Bool {
-        translation.width <= -82 && -translation.width > abs(translation.height) * 1.35
+        translation.width >= 82 && translation.width > abs(translation.height) * 1.35
     }
 }
 
@@ -640,8 +640,8 @@ struct CameraScreen: View {
                                       !camera.isRecording, !camera.isFinishingRecording, !camera.isCapturing,
                                       countdown == 0 else { return }
                                 let movement = gesture.translation
-                                guard movement.width < 0, -movement.width > abs(movement.height) * 1.35 else { return }
-                                if !reduceMotion { gallerySwipeProgress = min(1, -movement.width / 180) }
+                                guard movement.width > 0, movement.width > abs(movement.height) * 1.35 else { return }
+                                if !reduceMotion { gallerySwipeProgress = min(1, movement.width / 180) }
                             }
                             .onEnded { gesture in
                                 let shouldOpen = cameraSurfaceVisible && !showingZoomDial && pinchZoom == nil &&
@@ -835,15 +835,6 @@ struct CameraScreen: View {
                         Color.clear.frame(height: 190)
                     } else {
                     HStack(spacing: 10) {
-                        Button { FotomarcoHaptics.play(.cameraFlip); camera.flipCamera() } label: {
-                            Image(systemName: "camera.rotate").font(.title2).frame(width: 52, height: 52)
-                                .background(.white.opacity(0.10), in: Circle())
-                        }
-                        .disabled(!camera.ready || camera.isCapturing || camera.isSwitching || camera.isRecording || camera.isFinishingRecording || countdown > 0)
-                        .accessibilityLabel("Trocar câmera")
-                        Spacer(minLength: 0)
-                        captureModePicker
-                        Spacer(minLength: 0)
                         Button { FotomarcoHaptics.play(.buttons); openGallery() } label: {
                             ZStack {
                                 if sessionCaptureCount > 3 {
@@ -898,6 +889,15 @@ struct CameraScreen: View {
                                 Button(sessionCaptureCount > 0 ? "Compartilhar capturas da sessão" : "Compartilhar foto exibida", action: shareCameraThumbnail)
                             }
                         }
+                        Spacer(minLength: 0)
+                        captureModePicker
+                        Spacer(minLength: 0)
+                        Button { FotomarcoHaptics.play(.cameraFlip); camera.flipCamera() } label: {
+                            Image(systemName: "camera.rotate").font(.title2).frame(width: 52, height: 52)
+                                .background(.white.opacity(0.10), in: Circle())
+                        }
+                        .disabled(!camera.ready || camera.isCapturing || camera.isSwitching || camera.isRecording || camera.isFinishingRecording || countdown > 0)
+                        .accessibilityLabel("Trocar câmera")
                     }
                     .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 12)
                     .background(Color.black)
