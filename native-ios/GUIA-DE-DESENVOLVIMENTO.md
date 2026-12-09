@@ -138,3 +138,7 @@ A localizacao inicia antes da camera e reutiliza uma leitura recente (no maximo 
 ### Photomark 0.1.97: abertura adaptativa
 
 Na abertura, símbolo do ícone acima de Photomark; flash breve e clique local de obturador, sem mudar a sessão de áudio. Se a resolução do perfil por GPS não chegar no primeiro segundo, exibe indicador sem texto e aguarda no máximo 3,5 segundos antes de mostrar a câmera. Sem áreas ativas ou sem permissão para localização, não prolonga a abertura. A proteção contra capturar com o perfil errado segue ativa.
+
+### Photomark 0.1.98: ícone Original e abertura silenciosa
+
+A abertura usa a arte inteira do ícone Original do seletor, sem cortar a câmera para mostrar só a seta. Em Ajustes > Ícone do aplicativo > Aparência da abertura, Claro e Escuro selecionam a arte e o fundo correspondentes sem alterar o ícone da Tela de Início. Photomark continua abaixo do símbolo; o flash é somente visual e o indicador e o limite de espera do GPS são mantidos.

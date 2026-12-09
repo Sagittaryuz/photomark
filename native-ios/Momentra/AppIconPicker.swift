@@ -20,6 +20,7 @@ struct AppIconPicker: View {
         Choice(id: "MomentraIcon7", title: "Clássico"),
         Choice(id: "MomentraIcon8", title: "Monograma")
     ]
+    @AppStorage(PhotomarkLaunchAppearance.storageKey) private var launchAppearance = PhotomarkLaunchAppearance.dark
     @AppStorage("native.appIcon.lastApplied") private var lastApplied = ""
     @State private var selected = AppIconPicker.originalIconName
     @State private var changing = false
@@ -29,6 +30,19 @@ struct AppIconPicker: View {
 
     var body: some View {
         ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Aparência da abertura").font(.headline)
+                Picker("Aparência da abertura", selection: $launchAppearance) {
+                    ForEach(PhotomarkLaunchAppearance.allCases, id: \.self) { appearance in
+                        Text(appearance.title).tag(appearance)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Text("A abertura usa o ícone Original. Esta opção não muda o ícone da Tela de Início.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal)
+            .padding(.bottom, 12)
             Text(choices.first(where: { $0.id == selected }).map { "Ícone atual: \($0.title)" } ?? "Não foi possível identificar o ícone atual.")
                 .font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
             LazyVGrid(columns: columns, spacing: 20) {
