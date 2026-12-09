@@ -19,11 +19,37 @@ final class StampProfilesStoreTests: XCTestCase {
         super.tearDown()
     }
 
+    func testPersonalNameIsFixedAndCannotBeReused() {
+        let store = StampProfilesStore(defaults: defaults)
+        let personal = store.personalID
+        store.rename("Outro")
+        store.removeSelected()
+        XCTAssertEqual(store.selectedID, personal)
+        XCTAssertEqual(store.selected.name, "Pessoal")
+        XCTAssertFalse(store.create(named: "  PeSsOaL  "))
+        XCTAssertFalse(store.create(named: "  "))
+        XCTAssertTrue(store.create(named: "  Hamoa  "))
+        XCTAssertEqual(store.selected.name, "Hamoa")
+        store.rename("Pessoal")
+        XCTAssertEqual(store.selected.name, "Hamoa")
+    }
+
+    func testLocationTimeoutFallbackDoesNotReplaceSavedSelection() {
+        let store = StampProfilesStore(defaults: defaults)
+        XCTAssertTrue(store.create(named: "Obra"))
+        let work = store.selectedID
+        store.selectPersonalForThisSession()
+        XCTAssertTrue(store.isPersonalSelected)
+        let restarted = StampProfilesStore(defaults: defaults)
+        XCTAssertEqual(restarted.personalID, store.personalID)
+        XCTAssertEqual(restarted.selectedID, work)
+    }
+
     func testCameraProfileCycleUsesMenuOrderAndWraps() {
         let store = StampProfilesStore(defaults: defaults)
         let first = store.selectedID
         XCTAssertNil(store.nextProfileID)
-        XCTAssertTrue(store.create())
+        XCTAssertTrue(store.create(named: "Obra"))
         let second = store.selectedID
         let organization = UUID()
         store.replaceOrganizationProfiles([(organization.uuidString, StampProfile(name: "Obra"))])
@@ -53,7 +79,7 @@ final class StampProfilesStoreTests: XCTestCase {
         XCTAssertEqual(store.selectedID, organizationID)
         store.replaceOrganizationProfiles([])
         XCTAssertEqual(store.selectedID, personalID)
-        XCTAssertEqual(store.selected.name, "Pessoal editado")
+        XCTAssertEqual(store.selected.name, "Pessoal")
     }
 
     func testOrganizationStorageIdentityIsBoundToCurrentSnapshotAndUser() {
@@ -142,8 +168,8 @@ final class StampProfilesStoreTests: XCTestCase {
 
     func testSixProfilesPersistAndSeventhIsRejected() {
         let store = StampProfilesStore(defaults: defaults)
-        for _ in 0..<5 { XCTAssertTrue(store.create()) }
-        XCTAssertFalse(store.create())
+        for _ in 0..<5 { XCTAssertTrue(store.create(named: "Obra")) }
+        XCTAssertFalse(store.create(named: "Obra"))
         XCTAssertEqual(store.profiles.count, 6)
         store.rename("Projeto")
         let restored = StampProfilesStore(defaults: defaults)
@@ -155,7 +181,7 @@ final class StampProfilesStoreTests: XCTestCase {
         let store = StampProfilesStore(defaults: defaults)
         store.removeSelected()
         XCTAssertEqual(store.profiles.count, 1)
-        XCTAssertTrue(store.create())
+        XCTAssertTrue(store.create(named: "Obra"))
         store.removeSelected()
         XCTAssertEqual(store.profiles.count, 1)
         XCTAssertEqual(store.selected.name, "Pessoal")
@@ -258,7 +284,7 @@ final class StampProfilesStoreTests: XCTestCase {
     func testStartupCanUseLastProfileOrAFixedProfile() {
         let store = StampProfilesStore(defaults: defaults)
         let first = store.selectedID
-        XCTAssertTrue(store.create())
+        XCTAssertTrue(store.create(named: "Obra"))
         let second = store.selectedID
         store.setStartup(first.uuidString)
         let fixed = StampProfilesStore(defaults: defaults)
@@ -274,7 +300,7 @@ final class StampProfilesStoreTests: XCTestCase {
 
     func testDeletingFixedProfileFallsBackToLastSelection() {
         let store = StampProfilesStore(defaults: defaults)
-        XCTAssertTrue(store.create())
+        XCTAssertTrue(store.create(named: "Obra"))
         store.setStartup(store.selectedID.uuidString)
         store.removeSelected()
         XCTAssertEqual(store.startupSelection, "last")

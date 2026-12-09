@@ -38,7 +38,7 @@ struct AppIconPicker: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                Text("A abertura usa o ícone Original. Esta opção não muda o ícone da Tela de Início.")
+                Text("Altera o tom do obturador na abertura. O fundo continua branco e o ícone da Tela de Início não muda.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             .padding(.horizontal)

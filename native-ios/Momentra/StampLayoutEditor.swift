@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import CoreLocation
+import UIKit
 
 struct StampLayoutEditor: View {
     @ObservedObject private var originalStore: StampProfilesStore
@@ -18,6 +19,7 @@ struct StampLayoutEditor: View {
     @State private var chooseStartup = false
     @State private var confirmRemove = false
     @State private var renameProfile = false
+    @State private var namingNewProfile = false
     @State private var editNote = false
     @State private var draftName = ""
     @State private var draftNote = ""
@@ -152,8 +154,10 @@ struct StampLayoutEditor: View {
                         }
                     }
                     Divider()
-                    Button("Renomear perfil") { FotomarcoHaptics.play(.editor); draftName = store.selected.name; renameProfile = true }
-                    if store.profiles.count > 1 { Button("Apagar perfil", role: .destructive) { FotomarcoHaptics.play(.editor); confirmRemove = true } }
+                    if !store.isPersonalSelected {
+                        Button("Renomear perfil") { FotomarcoHaptics.play(.editor); draftName = store.selected.name; renameProfile = true }
+                        if store.profiles.count > 1 { Button("Apagar perfil", role: .destructive) { FotomarcoHaptics.play(.editor); confirmRemove = true } }
+                    }
                 } label: {
                     Label(store.selected.name.isEmpty ? "Sem nome" : store.selected.name, systemImage: "square.on.square")
                         .font(.headline).lineLimit(1)
@@ -163,8 +167,7 @@ struct StampLayoutEditor: View {
                 Spacer()
                 Button {
                     FotomarcoHaptics.play(.editor)
-                    let wasSingle = store.profiles.count == 1
-                    if store.create() { if wasSingle { chooseStartup = true } } else { showLimit = true }
+                    if store.canCreateProfile { namingNewProfile = true } else { showLimit = true }
                 } label: {
                     Image(systemName: "plus").frame(width: 44, height: 44)
                         .modifier(GalleryControlSurface(rounded: true))
@@ -172,6 +175,7 @@ struct StampLayoutEditor: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Criar perfil")
             }
+            if store.isPersonalSelected { Spacer(minLength: 0) } else {
             Button {
                 FotomarcoHaptics.play(.editor)
                 locationProfile = store.selected
@@ -304,6 +308,7 @@ struct StampLayoutEditor: View {
                 }.frame(maxHeight: 220)
                     .scrollDismissesKeyboard(.interactively)
             }
+            }
         }.padding(.horizontal, 12).padding(.vertical, 6)
     }
 
@@ -394,6 +399,10 @@ struct StampLayoutEditor: View {
             Button("OK", role: .cancel) { FotomarcoHaptics.play(.editor); importMessage = nil }
         } message: { Text(importMessage ?? "") }
         .onChange(of: layout.wrappedValue.mode) { _, mode in if mode == .separate && editingElement == .combined { editingElement = .map } }
+        .sheet(isPresented: $namingNewProfile) {
+            StampProfileNamingSheet { name in store.create(named: name) }
+                .presentationDetents([.medium])
+        }
         .alert("Renomear perfil", isPresented: $renameProfile) {
             TextField("Nome", text: $draftName)
             Button("Salvar") { FotomarcoHaptics.play(.editor); store.rename(draftName) }
@@ -635,5 +644,75 @@ private struct StampLayoutPreview: View {
             .foregroundStyle(.white)
             .multilineTextAlignment(textAlignment)
             .shadow(color: .black, radius: 2)
+    }
+}
+
+
+private struct StampProfileNamingSheet: View {
+    let create: (String) -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var fieldFocused: Bool
+    @State private var name = ""
+    @State private var message: String?
+    @State private var attempts = 0
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Escreva o nome do perfil").font(.title2.weight(.semibold))
+                TextField("Nome do perfil", text: $name)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($fieldFocused)
+                    .submitLabel(.done)
+                    .onSubmit(submit)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6)
+                            .strokeBorder(message == nil ? Color.clear : Color.red, lineWidth: 1.5)
+                            .allowsHitTesting(false)
+                    }
+                    .modifier(NameFieldShake(phase: reduceMotion ? 0 : Double(attempts)))
+                    .accessibilityLabel("Nome do perfil")
+                if let message {
+                    Text(message).font(.footnote).foregroundStyle(.red)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(24)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Criar", action: submit)
+                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .onAppear { fieldFocused = true }
+        .onChange(of: name) { _, _ in message = nil }
+        .sensoryFeedback(.error, trigger: attempts)
+    }
+
+    private func submit() {
+        if StampProfilesStore.isReservedPersonalName(name) {
+            message = "Pessoal é um perfil reservado, sem carimbo."
+            fieldFocused = true
+            withAnimation(reduceMotion ? nil : .linear(duration: 0.32)) { attempts += 1 }
+            UIAccessibility.post(notification: .announcement, argument: message)
+            return
+        }
+        guard StampProfilesStore.requestedStampName(name) != nil else { return }
+        if create(name) { dismiss() }
+    }
+}
+
+private struct NameFieldShake: GeometryEffect {
+    var phase: Double
+    var animatableData: Double {
+        get { phase }
+        set { phase = newValue }
+    }
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: CGFloat(sin(phase * 6 * Double.pi)) * 7, y: 0))
     }
 }

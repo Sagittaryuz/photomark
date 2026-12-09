@@ -23,6 +23,8 @@ struct StampProfile: Identifiable, Codable, Equatable {
 final class StampProfilesStore: ObservableObject {
     // The personal default must not displace any of the five existing profiles.
     static let maximumProfiles = 6
+    let personalID: UUID
+    private var selectingTemporaryFallback = false
     private let defaults: UserDefaults
     private let isDraft: Bool
     private let profilesKey = "native.stamp.layoutProfiles.v1"
@@ -36,7 +38,7 @@ final class StampProfilesStore: ObservableObject {
     private(set) var organizationStorageProviders: [UUID: CloudDeliveryPlan.Provider] = [:]
     private(set) var organizationIdentityUserID: String?
     @Published private(set) var selectedID: UUID {
-        didSet { if !isDraft && profiles.contains(where: { $0.id == selectedID }) { defaults.set(selectedID.uuidString, forKey: selectedKey) } }
+        didSet { if !isDraft && !selectingTemporaryFallback && profiles.contains(where: { $0.id == selectedID }) { defaults.set(selectedID.uuidString, forKey: selectedKey) } }
     }
     /// "last" or a profile UUID; only applied on a new app launch.
     @Published private(set) var startupSelection: String {
@@ -51,10 +53,11 @@ final class StampProfilesStore: ObservableObject {
         let startupKey = "native.stamp.startupProfile.v1"
         let migrationKey = "native.stamp.profileSettingsMigrated.v1"
         let personalDefaultKey = "native.stamp.personalDefaultCreated.v1"
+        let personalIDKey = "native.stamp.personalProfileID.v1"
         let data = defaults.data(forKey: profileKey)
         var loaded: [StampProfile]
         if let data, let saved = try? JSONDecoder().decode([StampProfile].self, from: data),
-           !saved.isEmpty, saved.count <= Self.maximumProfiles, Set(saved.map(\.id)).count == saved.count {
+           !saved.isEmpty, saved.count <= Self.maximumProfiles + 1, Set(saved.map(\.id)).count == saved.count {
             loaded = saved
         } else {
             let previous = defaults.string(forKey: "native.profile") ?? "HAMOA"
@@ -68,21 +71,24 @@ final class StampProfilesStore: ObservableObject {
         }
         let hasLegacyData = data != nil || defaults.object(forKey: "native.profile") != nil
         let previousFirstID = loaded[0].id
-        if !defaults.bool(forKey: personalDefaultKey) {
-            if let index = loaded.firstIndex(where: { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).localizedCaseInsensitiveCompare("Pessoal") == .orderedSame }) {
-                let existing = loaded.remove(at: index)
-                loaded.insert(existing, at: 0)
-            } else {
-                var layout = StampLayout()
-                layout.mode = .separate
-                layout.showsLogo = false
-                layout.showsMap = true
-                layout.showsInformation = true
-                layout.map = StampPoint(x: 0.15, y: 0.88)
-                let personal = StampProfile(name: "Pessoal", layout: layout)
-                if hasLegacyData { loaded.insert(personal, at: 0) } else { loaded = [personal] }
-            }
+        let savedPersonal = defaults.string(forKey: personalIDKey).flatMap(UUID.init(uuidString:))
+        if let index = loaded.firstIndex(where: { $0.id == savedPersonal })
+            ?? loaded.firstIndex(where: { Self.isReservedPersonalName($0.name) }) {
+            var personal = loaded.remove(at: index)
+            personal.name = "Pessoal"
+            loaded.insert(personal, at: 0)
+        } else {
+            var layout = StampLayout()
+            layout.mode = .separate
+            layout.showsLogo = false
+            layout.showsMap = true
+            layout.showsInformation = true
+            layout.map = StampPoint(x: 0.15, y: 0.88)
+            let personal = StampProfile(name: "Pessoal", layout: layout)
+            if hasLegacyData { loaded.insert(personal, at: 0) } else { loaded = [personal] }
         }
+        self.personalID = loaded[0].id
+        defaults.set(loaded[0].id.uuidString, forKey: personalIDKey)
         let last = defaults.string(forKey: selectionKey).flatMap(UUID.init(uuidString:))
         let lastID = loaded.first(where: { $0.id == last })?.id ?? (hasLegacyData ? previousFirstID : loaded[0].id)
         if !defaults.bool(forKey: migrationKey), let index = loaded.firstIndex(where: { $0.id == lastID }) {
@@ -120,6 +126,7 @@ final class StampProfilesStore: ObservableObject {
     init(draftOf source: StampProfilesStore) {
         defaults = source.defaults
         isDraft = true
+        personalID = source.personalID
         profiles = source.profiles
         let previous = source.defaults.string(forKey: "native.stamp.selectedLayoutProfile.v1").flatMap(UUID.init(uuidString:))
         selectedID = source.profiles.contains(where: { $0.id == source.selectedID }) ? source.selectedID :
@@ -140,6 +147,26 @@ final class StampProfilesStore: ObservableObject {
         guard ordered.count > 1 else { return nil }
         guard let current = ordered.firstIndex(where: { $0.id == selectedID }) else { return ordered.first?.id }
         return ordered[(current + 1) % ordered.count].id
+    }
+
+    var isPersonalSelected: Bool { selectedID == personalID }
+    var canCreateProfile: Bool { profiles.count < Self.maximumProfiles }
+
+    static func isReservedPersonalName(_ raw: String) -> Bool {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .compare("Pessoal", options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+    }
+
+    static func requestedStampName(_ raw: String) -> String? {
+        let name = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        return name.isEmpty || isReservedPersonalName(name) ? nil : name
+    }
+
+    func selectPersonalForThisSession() {
+        guard !isPersonalSelected else { return }
+        selectingTemporaryFallback = true
+        defer { selectingTemporaryFallback = false }
+        selectedID = personalID
     }
 
     var isOrganizationSelected: Bool { organizationProfiles.contains(where: { $0.id == selectedID }) }
@@ -189,23 +216,26 @@ final class StampProfilesStore: ObservableObject {
     }
 
     @discardableResult
-    func create() -> Bool {
-        guard profiles.count < Self.maximumProfiles else { return false }
-        let newProfile = StampProfile(name: "Novo perfil")
+    func create(named value: String) -> Bool {
+        guard canCreateProfile, let name = Self.requestedStampName(value) else { return false }
+        let newProfile = StampProfile(name: name)
         profiles.append(newProfile)
         selectedID = newProfile.id
         return true
     }
 
     func removeSelected() {
-        guard profiles.count > 1, let index = profiles.firstIndex(where: { $0.id == selectedID }) else { return }
+        guard !isPersonalSelected, profiles.count > 1, let index = profiles.firstIndex(where: { $0.id == selectedID }) else { return }
         let removed = selectedID
         profiles.remove(at: index)
         selectedID = profiles[min(index, profiles.count - 1)].id
         if startupSelection == removed.uuidString || profiles.count == 1 { startupSelection = "last" }
     }
 
-    func rename(_ value: String) { update { $0.name = String(value.prefix(60)) } }
+    func rename(_ value: String) {
+        guard !isPersonalSelected, let name = Self.requestedStampName(value) else { return }
+        update { $0.name = name }
+    }
     func setNote(_ value: String) { update { $0.note = String(value.prefix(96)) } }
     func setLayout(_ value: StampLayout) { update { $0.layout = value } }
 

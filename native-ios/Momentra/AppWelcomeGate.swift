@@ -3,14 +3,12 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.96"
+    static let version = "0.1.100"
     static let items = [
-        "Ao voltar ao Photomark, a tela abre em Foto com a lente traseira em 1x.",
-        "O perfil por localização é identificado mais cedo, com uma abertura breve.",
-        "Na câmera, toque para passar ao próximo perfil ou segure para abrir o menu de perfis.",
-        "Busque fotos por objetos, cores e, no iOS 27 com Apple Intelligence, por frases do que aparece na cena.",
-        "As capturas salvas no aparelho aparecem primeiro na galeria, sem esperar o envio para a nuvem.",
-        "A câmera exibe a miniatura da foto assim que a cópia local é salva, inclusive nas capturas feitas com a tela bloqueada."
+        "A tela de carregamento só aparece se a localização do perfil demorar mais de um segundo.",
+        "Se a localização não for definida em três segundos, a câmera fica no perfil Pessoal, sem carimbo.",
+        "Crie carimbos com um perfil nomeado. O nome Pessoal é reservado.",
+        "Deslize para a direita na câmera para avançar ao próximo estilo fotográfico."
     ]
 
     static func items(for version: String) -> [String] {

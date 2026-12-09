@@ -7,9 +7,14 @@ import PhotosUI
 import ImageIO
 import CoreMotion
 
-enum CameraGallerySwipe {
-    static func qualifies(_ translation: CGSize) -> Bool {
-        translation.width >= 82 && translation.width > abs(translation.height) * 1.35
+enum CameraHorizontalSwipe: Equatable {
+    case openGallery
+    case nextStyle
+
+    static func route(_ translation: CGSize) -> Self? {
+        let width = abs(translation.width)
+        guard width >= 82, width > abs(translation.height) * 1.35 else { return nil }
+        return translation.width > 0 ? .nextStyle : .openGallery
     }
 }
 
@@ -224,16 +229,17 @@ struct CameraScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var didEnterBackground = false
     @State private var launchMarkID = UUID()
-    @State private var showLaunchMark = true
-    @State private var launchMinimumElapsed = false
+    @State private var showLaunchMark = false
 
     private var waitingForLaunchProfile: Bool {
-        profileLocations.hasEnabledAreas && location.canResolveProfile && !profileLocationReady
+        profileLocations.hasEnabledAreas && !profileLocationReady
     }
 
     private var displaysLaunchMark: Bool {
         showLaunchMark && scenePhase == .active && !showOriginals
     }
+
+    private var activeStampEnabled: Bool { stampEnabled && !stampProfiles.isPersonalSelected }
 
     private var photoStyleActive: Bool {
         let style = MomentraPhotoStyle(rawValue: photoStyle) ?? .natural
@@ -441,7 +447,7 @@ struct CameraScreen: View {
                     FotomarcoHaptics.play(.buttons)
                     setSupportPanel(true)
                 } label: {
-                    MomentraWordmark()
+                    PhotomarkCameraWordmark()
                         .fixedSize()
                         .onGeometryChange(for: CGFloat.self) { proxy in
                             proxy.frame(in: .named("MomentraCamera")).maxY
@@ -551,7 +557,7 @@ struct CameraScreen: View {
                     .overlay {
                         StampOrientationContainer(deviceOrientation: stampDeviceOrientation) {
                         ZStack {
-                        if stampEnabled && profileCaptureAllowed && stampProfiles.selected.layout.template.hasFixedRenderer {
+                        if activeStampEnabled && profileCaptureAllowed && stampProfiles.selected.layout.template.hasFixedRenderer {
                             TimelineView(.periodic(from: .now, by: 1)) { timeline in
                                 GeometryReader { geometry in
                                     let snapshot = makeSnapshot(at: timeline.date)
@@ -602,21 +608,21 @@ struct CameraScreen: View {
                                     }
                                 }
                             }
-                        } else if stampEnabled && profileCaptureAllowed && stampProfiles.selected.layout.mode == .separate {
+                        } else if activeStampEnabled && profileCaptureAllowed && stampProfiles.selected.layout.mode == .separate {
                             TimelineView(.periodic(from: .now, by: 1)) { timeline in
                                 SeparateLiveStamp(snapshot: makeSnapshot(at: timeline.date),
                                                   editMap: { openStampEditor(.map) },
                                                   editInformation: { openStampEditor(.information) },
                                                   editLogo: { openStampEditor(.logo) })
                             }
-                        } else if stampEnabled && profileCaptureAllowed && stampProfiles.selected.layout.template == .original {
+                        } else if activeStampEnabled && profileCaptureAllowed && stampProfiles.selected.layout.template == .original {
                             VStack(spacing: 0) {
                                 if stampProfiles.selected.layout.position == "top" { liveStamp }
                                 Spacer(minLength: 0)
                                 if stampProfiles.selected.layout.position != "top" && !showingZoomDial { liveStamp }
                             }
                         }
-                        if stampEnabled && profileCaptureAllowed && stampProfiles.selected.layout.template == .original && stampProfiles.selected.layout.showsLocationQR {
+                        if activeStampEnabled && profileCaptureAllowed && stampProfiles.selected.layout.template == .original && stampProfiles.selected.layout.showsLocationQR {
                             TimelineView(.periodic(from: .now, by: 1)) { timeline in
                                 GeometryReader { proxy in
                                     let snapshot = makeSnapshot(at: timeline.date)
@@ -649,15 +655,25 @@ struct CameraScreen: View {
                                       !camera.isRecording, !camera.isFinishingRecording, !camera.isCapturing,
                                       countdown == 0 else { return }
                                 let movement = gesture.translation
-                                guard movement.width > 0, movement.width > abs(movement.height) * 1.35 else { return }
-                                if !reduceMotion { gallerySwipeProgress = min(1, movement.width / 180) }
+                                let leftDistance = -movement.width
+                                if !reduceMotion {
+                                    gallerySwipeProgress = leftDistance > abs(movement.height) * 1.35
+                                        ? min(1, leftDistance / 180) : 0
+                                }
                             }
                             .onEnded { gesture in
-                                let shouldOpen = cameraSurfaceVisible && !showingZoomDial && pinchZoom == nil &&
-                                    !camera.isRecording && !camera.isFinishingRecording && !camera.isCapturing &&
-                                    countdown == 0 && CameraGallerySwipe.qualifies(gesture.translation)
                                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { gallerySwipeProgress = 0 }
-                                if shouldOpen { FotomarcoHaptics.play(.gallery); openGallery() }
+                                guard cameraSurfaceVisible, !showingZoomDial, pinchZoom == nil,
+                                      !camera.isRecording, !camera.isFinishingRecording, !camera.isCapturing,
+                                      countdown == 0,
+                                      let action = CameraHorizontalSwipe.route(gesture.translation) else { return }
+                                switch action {
+                                case .openGallery:
+                                    FotomarcoHaptics.play(.gallery)
+                                    openGallery()
+                                case .nextStyle:
+                                    advancePhotoStyle()
+                                }
                             }
                     )
                     .position(x: previewFrame.midX, y: previewFrame.midY)
@@ -987,24 +1003,31 @@ struct CameraScreen: View {
         .statusBarHidden()
         .overlay {
             if displaysLaunchMark {
-                PhotomarkLaunchMark(isWaiting: launchMinimumElapsed && waitingForLaunchProfile)
+                PhotomarkLaunchMark()
                     .id(launchMarkID)
                     .transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: displaysLaunchMark)
-        .task(id: displaysLaunchMark ? launchMarkID : nil) {
-            guard displaysLaunchMark else { return }
-            launchMinimumElapsed = false
-            do { try await Task.sleep(for: .milliseconds(920)) } catch { return }
-            launchMinimumElapsed = true
+        .task(id: scenePhase == .active ? launchMarkID : nil) {
+            guard scenePhase == .active else { return }
+            let clock = ContinuousClock()
+            let started = clock.now
+            do { try await clock.sleep(until: started.advanced(by: .seconds(1))) } catch { return }
+            guard waitingForLaunchProfile else { return }
+            showLaunchMark = true
+            do { try await clock.sleep(until: started.advanced(by: .seconds(3))) } catch { return }
             if waitingForLaunchProfile {
-                do { try await Task.sleep(for: .milliseconds(2580)) } catch { return }
+                // Do not silently switch to a work profile mid-capture if a late fix arrives.
+                profileLocations.manualSelection()
+                stampProfiles.selectPersonalForThisSession()
+                profileLocationReady = true
+                publishCaptureContext()
             }
             showLaunchMark = false
         }
         .onChange(of: waitingForLaunchProfile) { _, waiting in
-            if displaysLaunchMark && launchMinimumElapsed && !waiting { showLaunchMark = false }
+            if !waiting { showLaunchMark = false }
         }
         .overlay(alignment: .top) {
             if showSupportPanel {
@@ -1077,9 +1100,8 @@ struct CameraScreen: View {
                     zoomDrag = nil
                     profileLocations.beginSession()
                     profileLocationReady = false
-                    launchMinimumElapsed = false
+                    showLaunchMark = false
                     launchMarkID = UUID()
-                    showLaunchMark = true
                 }
                 location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas)
                 resolveLocationProfile()
@@ -1458,6 +1480,15 @@ struct CameraScreen: View {
         }
     }
 
+    private func advancePhotoStyle() {
+        let defaults = UserDefaults.standard
+        let order = PhotoStyleOrder.resolve(defaults.string(forKey: PhotoStyleOrder.storageKey) ?? "",
+                                           usage: defaults.data(forKey: PhotoStyleOrder.usageKey) ?? Data())
+        guard let next = PhotoStyleOrder.next(after: photoStyle, in: order) else { return }
+        FotomarcoHaptics.play(.buttons)
+        photoStyle = next.rawValue
+    }
+
     private func openGallery() {
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
@@ -1640,7 +1671,9 @@ struct CameraScreen: View {
                                             }
                                         }
                                     }
-                                    Toggle("Carimbo", isOn: $stampEnabled)
+                                    if !stampProfiles.isPersonalSelected {
+                                        Toggle("Carimbo", isOn: $stampEnabled)
+                                    }
                                 }
                             }.toggleStyle(DirectionalSwitchStyle()).navigationTitle("Layout e perfis").onAppear { FotomarcoHaptics.play(.buttons) }
                         } label: { settingsRootLabel("Layout e perfis", symbol: "square.grid.2x2.fill", color: .orange) }
@@ -1910,7 +1943,7 @@ struct CameraScreen: View {
             businessCaptureNotice = "O envio de vídeos da equipe ainda não está disponível. Escolha um perfil pessoal para gravar."
             return
         }
-        let snapshot = stampEnabled ? makeSnapshot(at: Date()) : nil
+        let snapshot = activeStampEnabled ? makeSnapshot(at: Date()) : nil
         let profile = CaptureProfileTag(id: stampProfiles.selected.id, name: stampProfiles.selected.name)
         camera.startRecording(saveToPhotos: effectiveLocalStorage, snapshot: snapshot, profile: profile)
     }
@@ -1934,7 +1967,7 @@ struct CameraScreen: View {
             target = BusinessCaptureTarget(organizationID: stampProfiles.selectedID, userID: userID, keepsOriginal: keepArchiveOriginal,
                                            provider: provider, storageIdentity: storageIdentity)
         } else { target = nil }
-        let snapshot = stampEnabled ? makeSnapshot(at: Date()) : nil
+        let snapshot = activeStampEnabled ? makeSnapshot(at: Date()) : nil
         let archivePlan: CloudDeliveryPlan?
         if let target { archivePlan = businessPersonalArchivePlan(target: target) }
         else { archivePlan = currentArchivePlan }
@@ -2161,11 +2194,11 @@ struct CameraScreen: View {
     }
 
     private var wantsPressure: Bool {
-        cameraSurfaceVisible && stampEnabled && stampProfiles.selected.layout.showsInformation
+        cameraSurfaceVisible && activeStampEnabled && stampProfiles.selected.layout.showsInformation
     }
 
     private var canConsultForecast: Bool {
-        scenePhase == .active && gpsEnabled && stampEnabled && stampProfiles.selected.layout.showsInformation &&
+        scenePhase == .active && gpsEnabled && activeStampEnabled && stampProfiles.selected.layout.showsInformation &&
             stampProfiles.selected.layout.showsForecast
     }
 
@@ -2189,7 +2222,7 @@ struct CameraScreen: View {
     private func publishCaptureContext() -> Task<Bool, Never>? {
         guard #available(iOS 18.0, *) else { return nil }
         let plan = pendingArchivePolicy ?? currentArchivePlan
-        let context = MomentraCaptureContext(stampEnabled: stampEnabled, gpsEnabled: gpsEnabled,
+        let context = MomentraCaptureContext(stampEnabled: activeStampEnabled, gpsEnabled: gpsEnabled,
             title: "", note: LockedCaptureMetadata.safeNote(stampProfiles.selected.note),
             compact: stampProfiles.selected.layout.compact, position: stampProfiles.selected.layout.position,
             horizontal: stampProfiles.selected.layout.horizontal, longDate: stampProfiles.selected.layout.dateFormat == "long",
@@ -2233,7 +2266,7 @@ struct CameraScreen: View {
     }
 
     private var canPreviewAddress: Bool {
-        scenePhase == .active && gpsEnabled && stampEnabled && stampProfiles.selected.layout.showsAddress
+        scenePhase == .active && gpsEnabled && activeStampEnabled && stampProfiles.selected.layout.showsAddress
     }
 
     private func refreshAddress() { addressPreview.update(location: location.location, enabled: canPreviewAddress) }

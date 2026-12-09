@@ -44,6 +44,12 @@ enum PhotoStyleOrder {
         if next != prior { defaults.set(next, forKey: usageKey) }
     }
 
+    static func next(after current: String, in order: [MomentraPhotoStyle]) -> MomentraPhotoStyle? {
+        guard let first = order.first else { return nil }
+        guard let index = order.firstIndex(where: { $0.rawValue == current }) else { return first }
+        return order[(index + 1) % order.count]
+    }
+
     static func store(_ order: [MomentraPhotoStyle]) -> String {
         order.map(\.rawValue).joined(separator: "|")
     }
