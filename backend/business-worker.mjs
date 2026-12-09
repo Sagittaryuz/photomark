@@ -84,7 +84,8 @@ export function createBusinessWorker(env, overrides = {}) {
     if (verified.providerAccountId !== storage.providerAccountId || verified.ownerPermissionId !== storage.ownerPermissionId)
       throw new Error('provider-identity-mismatch');
     const result = await prepareGoogleDriveHierarchy({ accessToken: verified.accessToken, ownerPermissionId: verified.ownerPermissionId,
-      memberName: hierarchy.name, imagesMarker: hierarchy.imagesMarker, photomarkMarker: hierarchy.photomarkMarker,
+      memberName: verified.email, organizationName: hierarchy.name, organizationMarker: hierarchy.organizationMarker,
+      imagesMarker: hierarchy.imagesMarker, photomarkMarker: hierarchy.photomarkMarker,
       memberMarker: hierarchy.memberMarker, fetchImpl: boundedFetch });
     const sealed = await vault.seal(organizationId, org.ownerId,
       { refreshToken: verified.refreshToken, providerAccountId: verified.providerAccountId }, 'google-drive');
@@ -105,7 +106,7 @@ export function createBusinessWorker(env, overrides = {}) {
     if (verified.providerAccountId !== storage.providerAccountId || verified.ownerPermissionId !== storage.ownerPermissionId)
       throw new Error('provider-identity-mismatch');
     const folder = await prepareGoogleMemberFolder({ accessToken: verified.accessToken, parentId: hierarchy.parentId,
-      parentParentId: hierarchy.imagesId, ownerPermissionId: verified.ownerPermissionId, memberPermissionId: provider.permissionId,
+      parentParentId: hierarchy.photomarkId ?? hierarchy.imagesId, ownerPermissionId: verified.ownerPermissionId, memberPermissionId: provider.permissionId,
       name: memberStorage.name, marker: memberStorage.marker, ...(memberStorage.folderId ? { knownFolderId: memberStorage.folderId } : {}), fetchImpl: boundedFetch });
     const sealed = await vault.seal(organizationId, org.ownerId,
       { refreshToken: verified.refreshToken, providerAccountId: verified.providerAccountId }, 'google-drive');
@@ -138,7 +139,7 @@ export function createBusinessWorker(env, overrides = {}) {
     const verified = await googleBusinessDriveCredential({ clientId: env.BUSINESS_GOOGLE_CLIENT_ID, fetchImpl: fetcher })(saved.refreshToken);
     if (verified.providerAccountId !== storage.providerAccountId || verified.ownerPermissionId !== storage.ownerPermissionId)
       throw new Error('provider-identity-mismatch');
-    await prepareGoogleMemberFolder({ accessToken: verified.accessToken, parentId: hierarchy.parentId, parentParentId: hierarchy.imagesId,
+    await prepareGoogleMemberFolder({ accessToken: verified.accessToken, parentId: hierarchy.parentId, parentParentId: hierarchy.photomarkId ?? hierarchy.imagesId,
       ownerPermissionId: storage.ownerPermissionId, memberPermissionId: memberStorage.memberPermissionId, name: memberStorage.name,
       marker: memberStorage.marker, knownFolderId: memberStorage.folderId, allowReadOnlyGrant: true, fetchImpl: fetcher });
     await revokeGoogleDriveMember({ accessToken: verified.accessToken, folderId: memberStorage.folderId, parentId: hierarchy.parentId,

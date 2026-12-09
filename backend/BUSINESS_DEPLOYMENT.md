@@ -23,3 +23,12 @@ The current business service passed the Firestore emulator suite (9 tests, no sk
 The initial organization is named JMD Hamoa, but its initial storage is the owner's personal OneDrive account associated with `mrpires72@gmail.com`. The organization name must not be interpreted as a request to connect a JMD corporate Microsoft tenant. The storage account still needs to be connected and verified using the actual Microsoft identity and drive ID; the email alone does not prove ownership or access.
 
 A later change to another OneDrive account requires an explicit, separately verified migration. Preserve the originals and access to the existing drive until every copy and its ownership, metadata, integrity, member access, and gallery references have been checked. Do not switch the active drive or delete original photos merely because a new account has been connected. The current implementation intentionally rejects switching to a different account or drive; a migration workflow has not yet been implemented or validated.
+
+## Google Drive folder setup
+
+Connecting an owner's Google account starts setup automatically. New hierarchies use
+My Drive / Imagens / Photomark / organization name / verified Google account email.
+Only app-created folders are used and checked for unexpected grants. Creation is
+reconciled by stored markers, not by folder name. A pre-existing ready hierarchy stays
+in place, and queued OneDrive photos remain pinned to their original destination.
+An account connection is not confirmation that its folder or an upload is ready.

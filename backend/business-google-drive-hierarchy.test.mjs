@@ -72,3 +72,53 @@ test('real folder helpers recover the same hierarchy after an interrupted pass',
   assert.deepEqual(await prepareGoogleDriveHierarchy(args), result);
   assert.equal(created, 3);
 });
+
+test('scoped Drive creates and reuses Imagens/Photomark/organization/verified email without reading the root', async () => {
+  const files = new Map();
+  const posted = [];
+  const mimeType = 'application/vnd.google-apps.folder';
+  const rootId = 'actualMyDriveRootId';
+  let invalidAcl = false, rootLookup = 0;
+  const ok = object => new Response(JSON.stringify(object), { status: 200 });
+  const fake = async (input, options = {}) => {
+    const url = new URL(input);
+    assert.equal(options.headers.authorization, 'Bearer synthetic-token');
+    const key = url.pathname.split('/').at(-1);
+    if (key === 'root' || key === rootId || url.pathname.includes('/' + rootId + '/')) {
+      rootLookup++;
+      return new Response(null, { status: 404 });
+    }
+    if (key === 'permissions') {
+      const permissions = [{ id: 'owner', type: 'user', role: 'owner' }];
+      if (invalidAcl) permissions.push({ id: 'outside', type: 'user', role: 'reader' });
+      return ok({ permissions });
+    }
+    if (options.method === 'POST') {
+      const body = JSON.parse(options.body);
+      posted.push(body);
+      const folder = { ...body, parents: body.parents ?? [rootId], id: 'folder' + posted.length, mimeType, trashed: false, capabilities: { canListChildren: true } };
+      files.set(folder.id, folder);
+      return ok(folder);
+    }
+    if (key === 'files') {
+      const query = url.searchParams.get('q');
+      return ok({ files: [...files.values()].filter(file => {
+        const parent = file.parents[0] === rootId ? 'root' : file.parents[0];
+        return query.includes("'" + parent + "' in parents") && query.includes("value='" + file.appProperties.photomarkMarker + "'");
+      }) });
+    }
+    return files.has(key) ? ok(files.get(key)) : new Response(null, { status: 404 });
+  };
+  const args = { ...markers, organizationMarker: '44444444-4444-4444-8444-444444444444',
+    organizationName: 'Equipe Hamoa', memberName: 'confirmed@example.com', accessToken: 'synthetic-token', ownerPermissionId: 'owner', fetchImpl: fake };
+  const result = await prepareGoogleDriveHierarchy(args);
+  assert.deepEqual(result, { rootId, imagesId: 'folder1', photomarkId: 'folder2', parentId: 'folder3', folderId: 'folder4' });
+  assert.deepEqual(posted.map(x => [x.name, x.parents]), [
+    ['Imagens', undefined], ['Photomark', ['folder1']], ['Equipe Hamoa', ['folder2']], ['confirmed@example.com', ['folder3']],
+  ]);
+  assert.deepEqual(await prepareGoogleDriveHierarchy(args), result);
+  invalidAcl = true;
+  await assert.rejects(prepareGoogleDriveHierarchy(args), /unsafe-google-folder/);
+  assert.equal(posted.length, 4);
+  assert.equal(rootLookup, 0);
+});

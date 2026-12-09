@@ -24,11 +24,7 @@ struct BusinessGoogleDriveView: View {
                     FotomarcoHaptics.play(.buttons)
                     Task { await connect() }
                 }.disabled(busy)
-                Button("Preparar minha pasta") {
-                    FotomarcoHaptics.play(.buttons)
-                    Task { await prepareFolder() }
-                }.disabled(busy)
-                if busy { ProgressView("Confirmando a conta…") }
+                if busy { ProgressView(connected ? "Verificando o armazenamento…" : "Confirmando a conta…") }
                 if connected { Label("Conta conectada", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
                 if folderReady { Label("Pasta preparada", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
             }
@@ -70,6 +66,7 @@ struct BusinessGoogleDriveView: View {
         defer { busy = false; pendingAccount = nil }
         do {
             let token = try await BusinessIdentity.shared.verifiedToken()
+            folderReady = false
             connected = try await api.connectGoogleDrive(organizationID: organizationID, refreshToken: account.credential.refreshToken, token: token).connected
             guard connected else { message = "Não foi possível confirmar a conexão."; return }
             try await prepareAndSelect(token: token)
@@ -80,20 +77,17 @@ struct BusinessGoogleDriveView: View {
         }
     }
 
-    @MainActor private func prepareFolder() async {
-        guard !busy else { return }
-        busy = true
-        defer { busy = false }
-        do { try await prepareAndSelect(token: BusinessIdentity.shared.verifiedToken()) }
-        catch { message = "Não foi possível preparar a pasta. Confira a conexão e as permissões." }
-    }
-
     @MainActor private func prepareAndSelect(token: String) async throws {
-        folderReady = try await api.provisionGoogleOwnerHierarchy(organizationID: organizationID, token: token).ready
-        guard folderReady else { message = "A pasta ainda está sendo preparada. Tente novamente em alguns instantes."; return }
-        _ = try await api.selectOrganizationStorage(organizationID: organizationID, provider: .googleDrive, token: token)
-        didChange()
-        message = "Google Drive selecionado para as próximas fotos da organização."
+        for delay in [0, 1, 2, 4] {
+            if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
+            guard try await api.provisionGoogleOwnerHierarchy(organizationID: organizationID, token: token).ready else { continue }
+            _ = try await api.selectOrganizationStorage(organizationID: organizationID, provider: .googleDrive, token: token)
+            folderReady = true
+            didChange()
+            message = "Google Drive selecionado para as próximas fotos da organização."
+            return
+        }
+        message = "A preparação ainda está em andamento. As fotos continuam no armazenamento atual até a pasta ser confirmada."
     }
 }
 

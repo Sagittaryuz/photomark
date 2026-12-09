@@ -110,7 +110,7 @@ test('Google owner provisioning retries with the same markers after an expired l
   service.prepareGoogleOwnerHierarchy = async ({ hierarchy }) => {
     seen.push(hierarchy);
     if (seen.length === 1) throw new Error('network-interrupted');
-    return { rootId: 'root', imagesId: 'images', parentId: 'photomark', folderId: 'member',
+    return { rootId: 'root', imagesId: 'images', photomarkId: 'photomark', parentId: 'organization-folder', folderId: 'member',
       providerAccountId: 'google-id', ownerPermissionId: 'permission-id', ownerCredential: google };
   };
   await assert.rejects(service.provisionGoogleOwnerHierarchy(owner, 'org'), /network-interrupted/);
@@ -119,7 +119,7 @@ test('Google owner provisioning retries with the same markers after an expired l
   now += 600001;
   assert.deepEqual(await service.provisionGoogleOwnerHierarchy(owner, 'org'), { ready: true });
   assert.equal(seen.length, 2);
-  for (const key of ['imagesMarker', 'photomarkMarker', 'memberMarker', 'name']) assert.equal(seen[0][key], seen[1][key]);
+  for (const key of ['imagesMarker', 'photomarkMarker', 'memberMarker', 'organizationMarker', 'name']) assert.equal(seen[0][key], seen[1][key]);
   assert.notEqual(seen[0].leaseId, seen[1].leaseId);
   assert.equal(storedGoogleHierarchy().status, 'ready');
   assert.deepEqual(storedCredential(), oneDrive);
@@ -142,7 +142,7 @@ test('Google owner provisioning cannot commit after ownership or lease changes',
   await assert.rejects(service.provisionGoogleOwnerHierarchy({ uid: 'member', emailVerified: true }, 'org'), /forbidden/);
   service.prepareGoogleOwnerHierarchy = async () => {
     now += 600001;
-    return { rootId: 'root', imagesId: 'images', parentId: 'photomark', folderId: 'member',
+    return { rootId: 'root', imagesId: 'images', photomarkId: 'photomark', parentId: 'organization-folder', folderId: 'member',
       providerAccountId: 'google-id', ownerPermissionId: 'permission-id', ownerCredential: google };
   };
   await assert.rejects(service.provisionGoogleOwnerHierarchy(owner, 'org'), /storage-configuration-changed/);
