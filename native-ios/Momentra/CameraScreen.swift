@@ -103,7 +103,6 @@ struct CameraScreen: View {
     @State private var locationProfile: StampProfile?
     @State private var showingCameraProfiles = false
     @State private var profileLocationReady = false
-    @State private var profileLocationNotice = false
     @State private var profileSessionStarted = false
     @ObservedObject private var businessIdentity = BusinessIdentity.shared
     @State private var sharedPhotoRequest: SharedPhotoIntake.Request?
@@ -227,8 +226,7 @@ struct CameraScreen: View {
     @State private var showLaunchMark = true
 
     private var displaysLaunchMark: Bool {
-        showLaunchMark && scenePhase == .active && !showOriginals &&
-            !(camera.ready && profileCaptureAllowed)
+        showLaunchMark && scenePhase == .active && !showOriginals
     }
 
     private var photoStyleActive: Bool {
@@ -656,10 +654,6 @@ struct CameraScreen: View {
                 }
                 VStack(spacing: 0) {
                     cameraHeader
-                    if !profileCaptureAllowed {
-                        Label("Verificando localização do perfil…", systemImage: "location.circle")
-                            .font(.caption).padding(8).background(.black.opacity(0.75), in: Capsule())
-                    }
                     if camera.processingPhotos > 0 && !camera.isRecording {
                         Text(camera.processingPhotos == 1 ? "Processando foto…" : "Processando \(camera.processingPhotos) fotos…")
                             .font(.caption).padding(8).background(.black.opacity(0.65), in: Capsule())
@@ -978,28 +972,15 @@ struct CameraScreen: View {
         .statusBarHidden()
         .overlay {
             if displaysLaunchMark {
-                ZStack {
-                    Color.black.ignoresSafeArea()
-                    VStack(spacing: 12) {
-                        Image("IconPreviewOriginal").resizable().scaledToFit()
-                            .frame(width: 82, height: 82)
-                            .environment(\.colorScheme, .dark)
-                        Text("Photomark").font(.system(size: 22, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white)
-                    }
-                }
-                .accessibilityHidden(true)
-                .allowsHitTesting(false)
-                .transition(.opacity)
+                PhotomarkLaunchMark()
+                    .id(launchMarkID)
+                    .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: displaysLaunchMark)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: displaysLaunchMark)
         .task(id: launchMarkID) {
-            do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
+            do { try await Task.sleep(for: .milliseconds(920)) } catch { return }
             showLaunchMark = false
-        }
-        .onChange(of: displaysLaunchMark) { _, visible in
-            if !visible && scenePhase == .active { showLaunchMark = false }
         }
         .overlay(alignment: .top) {
             if showSupportPanel {
@@ -1007,7 +988,7 @@ struct CameraScreen: View {
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
         }
-        .modifier(CameraHardwareCaptureModifier(enabled: scenePhase == .active && !showSettings && !showCameraOptions && stampEditorSection == nil && selectedRecognizedText == nil && !showOriginals && !showMap && !showSettingsImport && !showSupportPanel && cameraShareTask == nil && cameraShare == nil, action: handleHardwareCapture))
+        .modifier(CameraHardwareCaptureModifier(enabled: scenePhase == .active && !displaysLaunchMark && !showSettings && !showCameraOptions && stampEditorSection == nil && selectedRecognizedText == nil && !showOriginals && !showMap && !showSettingsImport && !showSupportPanel && cameraShareTask == nil && cameraShare == nil, action: handleHardwareCapture))
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 Task { await updates.check() }
@@ -1287,11 +1268,6 @@ struct CameraScreen: View {
         .alert("Captura da equipe", isPresented: Binding(get: { businessCaptureNotice != nil }, set: { if !$0 { businessCaptureNotice = nil } })) {
             Button("OK", role: .cancel) { businessCaptureNotice = nil }
         } message: { Text(businessCaptureNotice ?? "") }
-        .alert("Localização do perfil", isPresented: $profileLocationNotice) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Aguarde a localização precisa para confirmar o perfil. Se ela não estiver disponível, confira a permissão de localização ou escolha um perfil manualmente para esta sessão.")
-        }
         .alert("Atualização do Photomark", isPresented: $showUpdateMessage) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -1879,8 +1855,7 @@ struct CameraScreen: View {
 
     private func ensureLocationProfileReady() -> Bool {
         resolveLocationProfile()
-        guard profileCaptureAllowed else { profileLocationNotice = true; return false }
-        return true
+        return profileCaptureAllowed
     }
 
     private func schedulePhoto() {
