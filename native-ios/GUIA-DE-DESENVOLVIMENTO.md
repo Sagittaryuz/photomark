@@ -142,3 +142,8 @@ Na abertura, símbolo do ícone acima de Photomark; flash breve e clique local d
 ### Photomark 0.1.98: ícone Original e abertura silenciosa
 
 A abertura usa a arte inteira do ícone Original do seletor, sem cortar a câmera para mostrar só a seta. Em Ajustes > Ícone do aplicativo > Aparência da abertura, Claro e Escuro selecionam a arte e o fundo correspondentes sem alterar o ícone da Tela de Início. Photomark continua abaixo do símbolo; o flash é somente visual e o indicador e o limite de espera do GPS são mantidos.
+
+
+### Photomark 0.1.99: espelhamento de selfies
+
+Em Ajustes > Câmera, Espelhar câmera frontal controla somente a foto salva pela câmera frontal. A opção começa desligada e fica salva entre sessões. O espelhamento é aplicado à saída da foto, antes da aplicação do carimbo para manter seus textos legíveis; não muda o vídeo nem a prévia.

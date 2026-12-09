@@ -112,6 +112,7 @@ struct CameraScreen: View {
     @AppStorage("native.camera.styleTone") private var styleTone = 0.0
     @AppStorage("native.camera.styleColor") private var styleColor = 0.0
     @AppStorage("native.camera.stylePalette") private var stylePalette = 100.0
+    @AppStorage("native.camera.mirrorFrontPhoto") private var mirrorFrontPhoto = false
     @AppStorage("native.camera.grid") private var showGrid = false
     @AppStorage("native.camera.scanQR") private var scanQR = true
     @AppStorage("native.camera.scanText") private var scanText = true
@@ -1597,6 +1598,9 @@ struct CameraScreen: View {
                             Form {
                                 Section("Câmera") {
                                     NavigationLink { PhotoStylesView(selected: $photoStyle).onAppear { FotomarcoHaptics.play(.buttons) } } label: { settingsRowLabel("Estilos fotográficos") }
+                                    Toggle("Espelhar câmera frontal", isOn: $mirrorFrontPhoto)
+                                    Text("Salva as selfies invertidas na horizontal, como na prévia.")
+                                        .font(.footnote).foregroundStyle(.secondary)
                                     Toggle("Grade", isOn: $showGrid)
                                     Toggle("Localização", isOn: $gpsEnabled)
                                     Text("A localização também é usada pelo mapa e pelas informações das capturas.")
@@ -1930,7 +1934,8 @@ struct CameraScreen: View {
                        style: MomentraPhotoStyle(rawValue: photoStyle) ?? .natural,
                        styleAdjustments: PhotoStyleAdjustments(tone: styleTone, color: styleColor, palette: stylePalette),
                        profile: CaptureProfileTag(id: stampProfiles.selected.id, name: stampProfiles.selected.name),
-                       archivePlan: archivePlan, businessTarget: target, sessionID: captureSessionID)
+                       archivePlan: archivePlan, businessTarget: target, sessionID: captureSessionID,
+                       mirrorFrontPhoto: mirrorFrontPhoto)
         if camera.isCapturing { sessionStartedCount += 1 }
     }
 

@@ -222,7 +222,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         return true
     }
 
-    func capture(snapshot: StampSnapshot?, aspect: PhotoAspect, saveToPhotos: Bool, style: MomentraPhotoStyle = .natural, styleAdjustments: PhotoStyleAdjustments = .init(), profile: CaptureProfileTag? = nil, archivePlan: CloudDeliveryPlan? = nil, businessTarget: BusinessCaptureTarget? = nil, sessionID: UUID? = nil) {
+    func capture(snapshot: StampSnapshot?, aspect: PhotoAspect, saveToPhotos: Bool, style: MomentraPhotoStyle = .natural, styleAdjustments: PhotoStyleAdjustments = .init(), profile: CaptureProfileTag? = nil, archivePlan: CloudDeliveryPlan? = nil, businessTarget: BusinessCaptureTarget? = nil, sessionID: UUID? = nil, mirrorFrontPhoto: Bool = false) {
         guard canStartPhoto() else { return }
         isCapturing = true
         let selectedFlash = flashMode
@@ -242,6 +242,10 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                                              snapshot: snapshot, aspect: aspect, style: style, styleAdjustments: styleAdjustments, saveToPhotos: saveToPhotos,
                                              profile: profile, archivePlan: archivePlan, businessTarget: businessTarget, sessionID: sessionID)
             self.applyCaptureRotation(to: connection)
+            if connection.isVideoMirroringSupported {
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = mirrorFrontPhoto && self.input?.device.position == .front
+            }
             if self.input?.device.hasFlash == true,
                self.photoOutput.supportedFlashModes.contains(selectedFlash) {
                 settings.flashMode = selectedFlash
