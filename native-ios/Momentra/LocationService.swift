@@ -21,10 +21,12 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
             heading = nil
             return
         }
-        manager.requestWhenInUseAuthorization()
+        if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
         if (manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways),
-           let recent = manager.location, recent.horizontalAccuracy >= 0,
-           abs(recent.timestamp.timeIntervalSinceNow) <= 5 {
+           let recent = manager.location,
+           recent.horizontalAccuracy >= 0, recent.horizontalAccuracy <= 100,
+           abs(recent.timestamp.timeIntervalSinceNow) <= 10,
+           recent.timestamp >= (location?.timestamp ?? .distantPast) {
             location = recent
         }
         manager.startUpdatingLocation()

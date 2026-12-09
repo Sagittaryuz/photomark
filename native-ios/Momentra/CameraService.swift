@@ -19,6 +19,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
     private var microphoneInput: AVCaptureDeviceInput?
     private var configured = false
     private var wantsSession = false
+    private var needsRearWideReset = false
     private var startingRecording = false
     private var stopRequested = false
     private struct PhotoRequest {
@@ -84,22 +85,46 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
     @Published private(set) var activeDevice: AVCaptureDevice?
     @Published var flashMode: AVCaptureDevice.FlashMode = .off
 
-    func start() {
+    func start(resetToRearWide: Bool = false) {
         queue.async {
+            if resetToRearWide { self.needsRearWideReset = true }
             self.wantsSession = true
             AVCaptureDevice.requestAccess(for: .video) { [weak self] allowed in
                 guard let self else { return }
                 self.queue.async {
                     guard self.wantsSession else { return }
                     guard allowed else { self.report("Permita o acesso à câmera nos Ajustes do iPhone."); return }
-                    do {
-                        if !self.configured { try self.configure() }
-                        if !self.session.isRunning { self.session.startRunning() }
-                        let running = self.session.isRunning
-                        DispatchQueue.main.async { self.ready = running }
-                    } catch { self.report(error.localizedDescription) }
+                    self.startAuthorizedSession()
                 }
             }
+        }
+    }
+
+    // All camera changes and readiness publication are serialized with capture.
+    private func startAuthorizedSession() {
+        guard wantsSession, AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { return }
+        if needsRearWideReset && (pendingPhoto != nil || movieOutput.isRecording || startingRecording || stopRequested) { return }
+        do {
+            if !configured {
+                try configure() // New sessions already start rear-wide.
+            } else if needsRearWideReset, let device = input?.device {
+                if session.isRunning { session.stopRunning() }
+                if device.position == .back {
+                    resetZoom(for: device)
+                } else if let rear = preferredCamera(position: .back),
+                          let replacement = try? AVCaptureDeviceInput(device: rear), let previous = input {
+                    guard replaceCameraInput(previous, with: replacement) else { throw CameraError.configuration }
+                } else {
+                    throw CameraError.unavailable
+                }
+            }
+            needsRearWideReset = false
+            if !session.isRunning { session.startRunning() }
+            let running = session.isRunning
+            DispatchQueue.main.async { self.ready = running }
+        } catch {
+            DispatchQueue.main.async { self.ready = false }
+            report(error.localizedDescription)
         }
     }
 
@@ -241,31 +266,42 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                 self.report("A outra câmera não está disponível.")
                 return
             }
-            self.session.beginConfiguration()
-            self.session.removeInput(previous)
-            if self.session.canAddInput(replacement) {
-                self.session.addInput(replacement)
-                self.input = replacement
-                self.configureLowLight(for: device)
-                self.configureCameraControl(for: device)
-                self.session.commitConfiguration()
-                DispatchQueue.main.async { self.hasFlash = device.hasFlash; self.activeDevice = device }
-                self.resetZoom(for: device)
-                self.publishFlashModes(for: device)
-            } else {
-                if self.session.canAddInput(previous) { self.session.addInput(previous) }
-                else {
-                    self.input = nil
-                    self.configured = false
-                    self.session.removeOutput(self.photoOutput)
-                    if self.session.outputs.contains(self.movieOutput) { self.session.removeOutput(self.movieOutput) }
-                    if let microphone = self.microphoneInput { self.session.removeInput(microphone); self.microphoneInput = nil }
-                    DispatchQueue.main.async { self.ready = false; self.activeDevice = nil }
-                }
-                self.session.commitConfiguration()
+            if !self.replaceCameraInput(previous, with: replacement) {
                 self.report("Não foi possível trocar de câmera.")
             }
         }
+    }
+
+    @discardableResult
+    private func replaceCameraInput(_ previous: AVCaptureDeviceInput, with replacement: AVCaptureDeviceInput) -> Bool {
+        let device = replacement.device
+        session.beginConfiguration()
+        session.removeInput(previous)
+        guard session.canAddInput(replacement) else {
+            if session.canAddInput(previous) { session.addInput(previous) }
+            else {
+                input = nil
+                configured = false
+                session.removeOutput(photoOutput)
+                if session.outputs.contains(movieOutput) { session.removeOutput(movieOutput) }
+                if session.outputs.contains(recognitionOutput) { session.removeOutput(recognitionOutput) }
+                if let microphone = microphoneInput { session.removeInput(microphone); microphoneInput = nil }
+                DispatchQueue.main.async { self.ready = false; self.activeDevice = nil }
+            }
+            session.commitConfiguration()
+            return false
+        }
+        session.addInput(replacement)
+        input = replacement
+        configureLowLight(for: device)
+        configureCameraControl(for: device)
+        session.commitConfiguration()
+        applyCaptureRotation(to: recognitionOutput.connection(with: .video))
+        applyRecognitionDemand()
+        DispatchQueue.main.async { self.hasFlash = device.hasFlash; self.activeDevice = device }
+        resetZoom(for: device)
+        publishFlashModes(for: device)
+        return true
     }
 
     func updateCaptureRotation(_ angle: CGFloat) {
@@ -444,6 +480,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         queue.async {
             self.startingRecording = false
             self.stopRequested = false
+            defer { if self.needsRearWideReset { self.startAuthorizedSession() } }
             if !self.wantsSession && self.session.isRunning { self.session.stopRunning() }
             let completed = (error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool ?? (error == nil)
             let snapshot = self.pendingVideoSnapshot
@@ -519,6 +556,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             let data = self.pendingPhotoData
             self.pendingPhoto = nil
             self.pendingPhotoData = nil
+            defer { if self.needsRearWideReset { self.startAuthorizedSession() } }
             guard error == nil, let data else {
                 self.report("Não foi possível capturar a foto.")
                 DispatchQueue.main.async { self.isCapturing = false }

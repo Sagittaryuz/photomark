@@ -3,8 +3,10 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.95"
+    static let version = "0.1.96"
     static let items = [
+        "Ao voltar ao Photomark, a tela abre em Foto com a lente traseira em 1x.",
+        "O perfil por localização é identificado mais cedo, com uma abertura breve.",
         "Na câmera, toque para passar ao próximo perfil ou segure para abrir o menu de perfis.",
         "Busque fotos por objetos, cores e, no iOS 27 com Apple Intelligence, por frases do que aparece na cena.",
         "As capturas salvas no aparelho aparecem primeiro na galeria, sem esperar o envio para a nuvem.",

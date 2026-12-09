@@ -223,6 +223,13 @@ struct CameraScreen: View {
     @State private var suppressQuickPhoto = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var didEnterBackground = false
+    @State private var launchMarkID = UUID()
+    @State private var showLaunchMark = true
+
+    private var displaysLaunchMark: Bool {
+        showLaunchMark && scenePhase == .active && !showOriginals &&
+            !(camera.ready && profileCaptureAllowed)
+    }
 
     private var photoStyleActive: Bool {
         let style = MomentraPhotoStyle(rawValue: photoStyle) ?? .natural
@@ -969,6 +976,31 @@ struct CameraScreen: View {
     private var observedCamera: some View {
         cameraContent
         .statusBarHidden()
+        .overlay {
+            if displaysLaunchMark {
+                ZStack {
+                    Color.black.ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        Image("IconPreviewOriginal").resizable().scaledToFit()
+                            .frame(width: 82, height: 82)
+                            .environment(\.colorScheme, .dark)
+                        Text("Photomark").font(.system(size: 22, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white)
+                    }
+                }
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: displaysLaunchMark)
+        .task(id: launchMarkID) {
+            do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
+            showLaunchMark = false
+        }
+        .onChange(of: displaysLaunchMark) { _, visible in
+            if !visible && scenePhase == .active { showLaunchMark = false }
+        }
         .overlay(alignment: .top) {
             if showSupportPanel {
                 MomentraSupportPanel { setSupportPanel(false) }
@@ -1000,6 +1032,10 @@ struct CameraScreen: View {
             if UIDevice.current.orientation.isPortrait || UIDevice.current.orientation.isLandscape {
                 stampDeviceOrientation = UIDevice.current.orientation
             }
+            if scenePhase == .active {
+                location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas)
+                resolveLocationProfile()
+            }
             camera.setRecognition(qr: recognitionDemand.qr, text: recognitionDemand.text)
             camera.start()
             if scenePhase == .active { cloudNetwork.start() }
@@ -1011,8 +1047,6 @@ struct CameraScreen: View {
                 addressPreviewMigrated = true
             }
             refreshGalleryThumbnail()
-            location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas)
-            resolveLocationProfile()
             pressure.setEnabled(wantsPressure)
             refreshLogo()
             refreshAddress()
@@ -1029,13 +1063,22 @@ struct CameraScreen: View {
                 cloudNetwork.start()
                 let orientation = UIDevice.current.orientation
                 if orientation.isPortrait || orientation.isLandscape { stampDeviceOrientation = orientation }
-                if didEnterBackground {
+                let returningFromBackground = didEnterBackground
+                if returningFromBackground {
                     didEnterBackground = false
                     returnToCamera()
+                    mode = .photo
+                    pinchZoom = nil
+                    zoomDrag = nil
                     profileLocations.beginSession()
                     profileLocationReady = false
+                    launchMarkID = UUID()
+                    showLaunchMark = true
                 }
-                camera.start(); location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas); resolveLocationProfile(); refreshAddress(); retryCloudCaptures()
+                location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas)
+                resolveLocationProfile()
+                camera.start(resetToRearWide: returningFromBackground)
+                refreshAddress(); retryCloudCaptures()
                 Task { await scanSharedPhotos() }
             } else {
                 cloudNetwork.stop()
@@ -1046,8 +1089,9 @@ struct CameraScreen: View {
                     sessionCaptureCount = 0
                     sessionCaptures.removeAll()
                     sessionCaptureFiles.removeAll()
+                    location.setEnabled(false)
                 }
-                finishPhotoFlight(); dismissZoomDial(); CloudBackgroundScheduler.scheduleIfNeeded(); cancelCountdown(); camera.stop(); location.setEnabled(false); pressure.setEnabled(false); weather.cancel(); addressPreview.clear()
+                finishPhotoFlight(); dismissZoomDial(); CloudBackgroundScheduler.scheduleIfNeeded(); cancelCountdown(); camera.stop(); pressure.setEnabled(false); weather.cancel(); addressPreview.clear()
             }
         }
     }
@@ -1828,14 +1872,9 @@ struct CameraScreen: View {
         guard scenePhase == .active, !showSettings, stampEditorSection == nil, locationProfile == nil,
               !camera.isCapturing, !camera.isRecording, !camera.isFinishingRecording, countdown == 0 else { return }
         let available = Set(stampProfiles.availableProfiles.map(\.id))
-        guard profileLocations.isReady(for: location.location, available: available) else {
-            profileLocationReady = false
-            return
-        }
-        if let selected = profileLocations.selection(for: location.location, available: available, current: stampProfiles.selectedID) {
-            stampProfiles.select(selected)
-        }
-        profileLocationReady = true
+        let result = profileLocations.resolve(for: location.location, available: available, current: stampProfiles.selectedID)
+        if let selected = result.selection { stampProfiles.select(selected) }
+        profileLocationReady = result.ready
     }
 
     private func ensureLocationProfileReady() -> Bool {

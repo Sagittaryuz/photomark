@@ -87,6 +87,28 @@ final class ProfileLocationRulesTests: XCTestCase {
         XCTAssertFalse(rules.isReady(for: boundary, available: [personal, work]))
         XCTAssertNil(rules.selection(for: boundary, available: [personal, work], current: personal))
     }
+    func testCombinedStartupResolutionUsesRecentFixAndHonorsManualSelection() throws {
+        let suite = "ProfileLocationRulesTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let rules = ProfileLocationRules(defaults: defaults)
+        let personal = UUID(), work = UUID()
+        rules.save(work, areas: [.init(profileID: work, name: "Obra", latitude: 0, longitude: 0, radius: 200)], fallback: personal)
+        let recent = CLLocation(coordinate: .init(latitude: 0, longitude: 0), altitude: 0,
+                                horizontalAccuracy: 5, verticalAccuracy: 5,
+                                timestamp: Date(timeIntervalSinceNow: -7))
+        let missing = rules.resolve(for: recent, available: [personal], current: personal)
+        XCTAssertFalse(missing.ready)
+        XCTAssertNil(missing.selection)
+        let result = rules.resolve(for: recent, available: [personal, work], current: personal)
+        XCTAssertTrue(result.ready)
+        XCTAssertEqual(result.selection, work)
+        rules.manualSelection()
+        let manual = rules.resolve(for: recent, available: [personal, work], current: personal)
+        XCTAssertTrue(manual.ready)
+        XCTAssertNil(manual.selection)
+    }
+
     func testInaccuratePositionDoesNotChangeProfile() throws {
         let suite = "ProfileLocationRulesTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

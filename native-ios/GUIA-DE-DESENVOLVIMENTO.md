@@ -127,3 +127,10 @@ A busca por frase pula os rótulos do Vision. Ao registrar a foto, a ausência d
 ### Photomark 0.1.95: gestos do botão de perfil
 
 Na câmera principal, um toque avança para o próximo perfil na ordem do seletor, voltando ao primeiro no final. Se houver só um perfil, o toque não altera nada. Segurar abre o menu sem trocar de perfil, com retorno tátil ajustável em Vibrações. Ativação por localização e a proteção durante a captura são mantidas. O ícone, a cápsula e a câmera bloqueada não foram alterados.
+
+
+### Photomark 0.1.96: retorno da camera e perfil inicial
+
+Na abertura normal e ao retornar do segundo plano, a camera principal volta a Foto, lente traseira e zoom 1x. A fila da sessao configura a lente antes de liberar a captura e preserva fotos e gravacoes em finalizacao. Pausas breves do sistema que nao entram em segundo plano preservam as escolhas. O atalho explicito para Capturas na tela bloqueada continua funcionando.
+
+A localizacao inicia antes da camera e reutiliza uma leitura recente (no maximo 10 segundos) que ja atenda ao limite de precisao. Cada area tem sua distancia calculada uma vez por decisao. Limites de precisao, sobreposicao e escolha manual nao mudam. A abertura com logomarca e Photomark desaparece assim que a camera e o perfil estao prontos, ou apos 650 ms mais a transicao. Nao segura o visor ate o GPS confirmar. Validar retorno de video/frontal/zoom, galeria, tela bloqueada, reducao de movimento, GPS demorado e preservacao dos arquivos no iPhone.
