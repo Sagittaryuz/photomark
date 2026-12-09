@@ -33,7 +33,10 @@ struct OriginalsView: View {
     @State private var uploadFilter: GalleryUploadFilter = .all
     @State private var pendingUploadIDs = Set<UUID>()
     @State private var profile: UUID?
-    @State private var dateFilter: GalleryDateFilter? = .today()
+    @State private var dateFilter: GalleryDateFilter?
+    @State private var visibleHistoryCount = 90
+    @State private var manualRefreshGeneration = 0
+    @State private var showsManualRefresh = false
     @State private var showDateFilter = false
     @State private var columns = 3
     @State private var selecting = false
@@ -85,6 +88,7 @@ struct OriginalsView: View {
     private struct GalleryProjection {
         var items: [GalleryItem] = []
         var sections: [GalleryGroup<GalleryItem>] = []
+        var hasOlderItems = false
     }
 
     private func updateProjection() {
@@ -98,10 +102,11 @@ struct OriginalsView: View {
             if $0.date == $1.date { return $0.id < $1.id }
             return ($0.date ?? .distantPast) < ($1.date ?? .distantPast)
         }
-        let sections = GalleryGrouping.groups(items, date: \.date, profile: { _ in nil }).reversed().map {
+        let shown = tab == .captures ? Array(items.suffix(visibleHistoryCount)) : items
+        let sections = GalleryGrouping.groups(shown, date: \.date, profile: { _ in nil }).reversed().map {
             GalleryGroup(date: $0.date, profile: nil, items: $0.items, showsProfile: false)
         }
-        projection = GalleryProjection(items: items, sections: sections)
+        projection = GalleryProjection(items: items, sections: sections, hasOlderItems: shown.count < items.count)
         projectionVersion += 1
     }
 
@@ -245,6 +250,16 @@ struct OriginalsView: View {
         .onChange(of: uploadFilter) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .onChange(of: profile) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .onChange(of: dateFilter) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
+        .task(id: manualRefreshGeneration) {
+            guard showsManualRefresh else { return }
+            do {
+                while loading || cloudSyncing || (!archive.accounts.isEmpty && cloudRefresh != lastCatalogRefresh) {
+                    try await Task.sleep(for: .milliseconds(200))
+                }
+                try await Task.sleep(for: .seconds(4))
+                showsManualRefresh = false
+            } catch { /* a new refresh or navigation supersedes the previous feedback */ }
+        }
         .modifier(GalleryPendingObserver { ids in
             pendingUploadIDs = ids
             if uploadFilter != .all { updateProjection() }
@@ -280,16 +295,27 @@ struct OriginalsView: View {
                     emptyState
                         .contentShape(Rectangle())
                         .simultaneousGesture(gallerySwipe(toward: .left))
+                        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
+                            let movement = CGPoint(x: value.translation.width, y: value.translation.height)
+                            if tab == .captures && GalleryEndRefresh.reached(offset: 0, maximum: 0,
+                                                                            initialDistance: 0, fingerMovement: movement) {
+                                refreshFromEnd()
+                            }
+                        })
                 } else {
                     GalleryGrid(groups: projection.sections, selecting: $selecting, selected: $selected, columns: $columns,
                                 contentVersion: projectionVersion, newestScrollRequest: scrollRequest,
                                 bottomInset: galleryFooterHeight,
                                 tile: tile, open: open, longPress: { _ in pane = .shareSelection },
                                 dragItems: makeDragItems,
-                                reachedEnd: tab == .captures && !archive.accounts.isEmpty ? refreshFromEnd : nil,
+                                reachedStart: tab == .captures && projection.hasOlderItems ? showOlderCaptures : nil,
+                                reachedEnd: tab == .captures ? refreshFromEnd : nil,
                                 dragToCamera: { distance, ended in trackSwipe(distance, toward: .left, ended: ended) },
                                 userStartedScrolling: { openedAtNewest = false })
                         .accessibilityIdentifier("momentra-gallery-grid")
+                }
+                if showsManualRefresh, tab == .captures, !selecting {
+                    refreshPill.padding(.bottom, galleryFooterHeight + 8).zIndex(2)
                 }
                 if selecting {
                     GallerySelectionBar(count: selected.count, busy: busy,
@@ -605,9 +631,45 @@ struct OriginalsView: View {
         withTransaction(transaction) { dismiss() }
     }
 
+    private func showOlderCaptures() {
+        guard tab == .captures, !selecting, projection.hasOlderItems else { return }
+        openedAtNewest = false
+        visibleHistoryCount += 90
+        updateProjection()
+    }
+
     private func refreshFromEnd() {
-        guard !cloudSyncing, !quotaSyncing, cloudRefresh == lastCatalogRefresh else { return }
-        cloudRefresh += 1
+        guard tab == .captures, !selecting, !busy, !loading, !cloudSyncing, !quotaSyncing,
+              archive.accounts.isEmpty || cloudRefresh == lastCatalogRefresh else { return }
+        FotomarcoHaptics.play(.gallery)
+        openedAtNewest = true
+        reloadVersion += 1
+        if !archive.accounts.isEmpty { cloudRefresh += 1 }
+        showsManualRefresh = true
+        manualRefreshGeneration += 1
+    }
+
+    private var refreshPill: some View {
+        let updating = loading || cloudSyncing || (!archive.accounts.isEmpty && cloudRefresh != lastCatalogRefresh)
+        return HStack(spacing: 8) {
+            if updating { ProgressView().controlSize(.small) }
+            else { Image(systemName: cloudError ? "exclamationmark.icloud" : "checkmark.circle") }
+            if updating {
+                Text("Atualizando galeria…")
+            } else if cloudError {
+                Text("Algumas contas não responderam")
+            } else if !pendingUploadIDs.isEmpty {
+                Text(pendingUploadIDs.count == 1 ? "1 foto com envio pendente" :
+                     "\(pendingUploadIDs.count) fotos com envio pendente")
+            } else {
+                Text("Galeria atualizada")
+            }
+        }
+        .font(.caption.weight(.semibold))
+        .padding(.horizontal, 13).padding(.vertical, 8)
+        .background(.regularMaterial, in: Capsule())
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
     }
 
     private struct CatalogRequest: Equatable {
@@ -991,7 +1053,7 @@ struct OriginalsView: View {
     private func bulkAction(_ items: [GalleryItem]) -> (() -> Void)? {
         guard tab == .captures, let accountID = destination,
               let account = archive.accounts.first(where: { $0.id == accountID }),
-              catalogLoaded, !cloudSyncing, !cloudError, !items.isEmpty else { return nil }
+              catalogLoaded, !cloudSyncing, !cloudError, !projection.hasOlderItems, !items.isEmpty else { return nil }
         let sources = items.compactMap { item -> GalleryMigrationSource? in
             guard personalBatchItem(item), case .cloud(let cloud) = item.source, cloud.destination == accountID else { return nil }
             return .init(item: item, cloud: cloud)
@@ -1010,7 +1072,7 @@ struct OriginalsView: View {
         defer { bulkPlan = nil; bulkConfirmation = "" }
         guard !busy, let plan = bulkPlan, bulkConfirmation.trimmingCharacters(in: .whitespacesAndNewlines) == "EXCLUIR",
               tab == .captures, destination == plan.account, dateFilterLabel == plan.filter,
-              !cloudError, !cloudSyncing else { return }
+              !cloudError, !cloudSyncing, !projection.hasOlderItems else { return }
         let shown = Set(projection.items.map(\.storageID))
         guard shown == Set(plan.items.map { $0.item.storageID }) else {
             message = "A galeria mudou. Confira o filtro e confirme novamente."

@@ -26,6 +26,13 @@ enum GalleryEndRefresh {
     }
 }
 
+enum GalleryOlderPull {
+    static func reached(offset: CGFloat, minimum: CGFloat, initialDistance: CGFloat, fingerMovement: CGPoint) -> Bool {
+        let down = fingerMovement.y
+        return offset <= minimum + 2 && down - initialDistance >= 48 && down > abs(fingerMovement.x) * 1.35
+    }
+}
+
 private final class GalleryCollectionView: UICollectionView {
     var onLayout: (() -> Void)?
     override func layoutSubviews() {
@@ -49,6 +56,7 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
     let open: (Item) -> Void
     var longPress: ((Item) -> Void)? = nil
     var dragItems: (([Item]) -> [UIDragItem])? = nil
+    var reachedStart: (() -> Void)? = nil
     var reachedEnd: (() -> Void)? = nil
     var dragToCamera: ((CGFloat, Bool) -> Void)? = nil
     var userStartedScrolling: (() -> Void)? = nil
@@ -112,6 +120,9 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
             contentChanged = old.groups.map { $0.items.map(\.id) } != groups.map { $0.items.map(\.id) } ||
                 old.groups.map(\.title) != groups.map(\.title)
         }
+        let prepending = old.reachedStart != nil && contentChanged &&
+            old.groups.first?.items.first?.id != groups.first?.items.first?.id
+        let anchor = prepending ? coordinator.visibleAnchor(in: view) : nil
         coordinator.parent = self
         coordinator.updateBottomInset(bottomInset)
         if view.isEditing != selecting { view.isEditing = selecting }
@@ -120,6 +131,7 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
             old.showsSectionHeaders != showsSectionHeaders {
             view.collectionViewLayout.invalidateLayout()
             view.reloadData()
+            if let anchor { coordinator.restore(anchor, in: view) }
         }
         coordinator.synchronizeSelection()
         if let request = newestScrollRequest { coordinator.scrollToLastIfRequested(request) }
@@ -151,24 +163,53 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
         private var scrollGeneration = 0
         private var refreshedThisDrag = false
         private var initialEndDistance: CGFloat?
+        private var initialStartDistance: CGFloat?
 
         @objc func refreshAtEnd(_ pan: UIPanGestureRecognizer) {
-            guard let collection, let refresh = parent.reachedEnd, !parent.selecting else { return }
+            guard let collection, !parent.selecting, parent.reachedStart != nil || parent.reachedEnd != nil else { return }
             let maximum = maximumOffset(in: collection)
+            let minimum = -collection.adjustedContentInset.top
             switch pan.state {
             case .began:
                 initialEndDistance = max(0, maximum - collection.contentOffset.y)
+                initialStartDistance = max(0, collection.contentOffset.y - minimum)
                 refreshedThisDrag = false
             case .changed, .ended:
-                guard !refreshedThisDrag, let initialEndDistance,
-                      GalleryEndRefresh.reached(offset: collection.contentOffset.y, maximum: maximum,
-                                                initialDistance: initialEndDistance,
-                                                fingerMovement: pan.translation(in: collection.window)) else { return }
-                refreshedThisDrag = true
-                refresh()
+                guard !refreshedThisDrag else { return }
+                let movement = pan.translation(in: collection.window)
+                if let load = parent.reachedStart, let initialStartDistance,
+                   GalleryOlderPull.reached(offset: collection.contentOffset.y, minimum: minimum,
+                                            initialDistance: initialStartDistance, fingerMovement: movement) {
+                    refreshedThisDrag = true
+                    load()
+                } else if let refresh = parent.reachedEnd, let initialEndDistance,
+                          GalleryEndRefresh.reached(offset: collection.contentOffset.y, maximum: maximum,
+                                                   initialDistance: initialEndDistance, fingerMovement: movement) {
+                    refreshedThisDrag = true
+                    refresh()
+                }
             default:
                 initialEndDistance = nil
+                initialStartDistance = nil
             }
+        }
+
+        func visibleAnchor(in view: UICollectionView) -> (Item.ID, CGFloat)? {
+            let paths = view.indexPathsForVisibleItems.sorted()
+            for path in paths where parent.groups.indices.contains(path.section)
+                && parent.groups[path.section].items.indices.contains(path.item) {
+                guard let frame = view.layoutAttributesForItem(at: path)?.frame else { continue }
+                return (parent.groups[path.section].items[path.item].id, frame.minY - view.contentOffset.y)
+            }
+            return nil
+        }
+
+        func restore(_ anchor: (Item.ID, CGFloat), in view: UICollectionView) {
+            guard let path = positions[anchor.0] else { return }
+            view.layoutIfNeeded()
+            guard let frame = view.layoutAttributesForItem(at: path)?.frame else { return }
+            let y = min(maximumOffset(in: view), max(-view.adjustedContentInset.top, frame.minY - anchor.1))
+            view.setContentOffset(CGPoint(x: view.contentOffset.x, y: y), animated: false)
         }
 
         func updateBottomInset(_ inset: CGFloat) {
