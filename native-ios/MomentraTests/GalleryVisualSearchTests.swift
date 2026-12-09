@@ -51,6 +51,32 @@ final class GalleryVisualSearchTests: XCTestCase {
         XCTAssertEqual(GalleryVisualInspector.colors(in: try XCTUnwrap(ctx.makeImage()), stamped: true), ["azul", "amarelo"])
     }
 
+    func testWeekOfSemanticPhotosWithNoVisionLabelsPersistsWithoutExclusiveAccessConflict() async {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let index = GalleryVisualIndex(cacheURL: url)
+        let query = GalleryVisualVocabulary.query("homem trabalhando")
+        let description = GalleryVisualVocabulary.query("homem trabalhando na forma")
+        let oldLabels: [Set<String>] = [["pessoa"]]
+
+        for day in 0..<7 {
+            for photo in 0..<12 {
+                let key = "\(day)/\(photo)"
+                if photo == 0 {
+                    await index.record(.init(colors: ["verde"], labels: oldLabels, phrases: nil), for: key)
+                }
+                await index.record(.init(colors: ["verde"], labels: nil, phrases: [description]), for: key)
+            }
+        }
+        await index.flush()
+        let reopened = GalleryVisualIndex(cacheURL: url)
+        let cached = await reopened.snapshot()
+        XCTAssertEqual(cached.count, 84)
+        XCTAssertEqual(cached.values.filter { $0.matches(query) }.count, 84)
+        XCTAssertEqual(cached["0/0"]?.labels, oldLabels)
+        XCTAssertNil(cached["0/1"]?.labels)
+    }
+
     func testCacheKeyScopesTheSameIDBySourceAndRevision() {
         XCTAssertNotEqual(GalleryVisualIndex.key(for: "local/a|v1"), GalleryVisualIndex.key(for: "cloud/a|v1"))
         XCTAssertNotEqual(GalleryVisualIndex.key(for: "cloud/a|v1"), GalleryVisualIndex.key(for: "cloud/a|v2"))

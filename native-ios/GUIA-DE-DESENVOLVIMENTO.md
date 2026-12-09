@@ -119,3 +119,7 @@ Verificação em iPhone: com upload em andamento e depois sem rede, fotografar e
 A busca analisa pixels, sem OCR ou correspondência com nome/carimbo. Reaproveita miniaturas; para arquivos exclusivamente remotos, solicita somente a miniatura ao provedor existente. As classificações e as cores ficam no cache protegido do app, separado por identidade e revisão. No iOS 27 com Apple Intelligence, o modelo local gera frases curtas que mantêm a cor e a ação ligadas ao próprio objeto. Nenhuma foto ou consulta é enviada a um serviço de IA. Fotos indisponíveis não são marcadas como analisadas.
 
 Validar com Xcode 27 e no iPhone com Apple Intelligence: comparar a primeira análise com uma nova busca e com reabertura da galeria, além de testar fotos só na nuvem, modo avião, trator amarelo em fundo verde, caminhonete branca, pessoa realmente trabalhando e betoneiras paradas/em descarga.
+
+### Photomark 0.1.94: fechamento durante a busca visual
+
+A busca por frase pula os rótulos do Vision. Ao registrar a foto, a ausência de rótulos disparava uma leitura no mesmo dicionário que já estava aberto para escrita. Reproduzido como conflito fatal de acesso exclusivo em Swift. A mesclagem agora lê o valor anterior antes da escrita e preserva rótulos já salvos. O teste cobre 84 fotos sintéticas distribuídas por sete dias, a frase “homem trabalhando” e a reabertura do índice. Não é necessário apagar fotos nem limpar o cache.

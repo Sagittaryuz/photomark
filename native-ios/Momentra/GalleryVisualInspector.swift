@@ -160,7 +160,11 @@ actor GalleryVisualIndex {
     static let shared = GalleryVisualIndex()
     private var entries: [String: GalleryVisualFeatures]?
     private var writes = 0
-    private let url = URL.cachesDirectory.appendingPathComponent("Photomark-VisualSearch-v1.json")
+    private let url: URL
+
+    init(cacheURL: URL = URL.cachesDirectory.appendingPathComponent("Photomark-VisualSearch-v1.json")) {
+        self.url = cacheURL
+    }
 
     nonisolated static func key(for fingerprint: String) -> String {
         SHA256.hash(data: Data(fingerprint.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -176,11 +180,15 @@ actor GalleryVisualIndex {
 
     func record(_ features: GalleryVisualFeatures, for key: String) {
         if entries == nil { _ = snapshot() }
-        if let old = entries?[key], old.phrases != nil && features.phrases == nil { return }
-        if let count = entries?.count, count >= 20_000, entries?[key] == nil,
+        // Read before the dictionary subscript's exclusive write. The nil-label
+        // fallback runs for color and relation queries, including their first result.
+        let previous = entries?[key]
+        if previous?.phrases != nil && features.phrases == nil { return }
+        if let count = entries?.count, count >= 20_000, previous == nil,
            let discard = entries?.keys.first { entries?.removeValue(forKey: discard) }
-        entries?[key] = .init(colors: features.colors, labels: features.labels ?? entries?[key]?.labels,
-                             phrases: features.phrases)
+        let merged = GalleryVisualFeatures(colors: features.colors, labels: features.labels ?? previous?.labels,
+                                           phrases: features.phrases)
+        entries?[key] = merged
         writes += 1
         if writes >= 32 { flush() }
     }
