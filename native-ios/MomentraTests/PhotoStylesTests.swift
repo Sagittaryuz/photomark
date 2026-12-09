@@ -4,6 +4,14 @@ import CoreImage
 @testable import Momentra
 
 final class PhotoStylesTests: XCTestCase {
+    func testOrderRestoresValidPresetsAndAppendsNewOnesOnce() {
+        let order = PhotoStyleOrder.resolve("Noite|Obra|Noite|Removido|Natural")
+        XCTAssertEqual(Array(order.prefix(3)), [.night, .jobsite, .natural])
+        XCTAssertEqual(Set(order.map(\.rawValue)), Set(MomentraPhotoStyle.allCases.map(\.rawValue)))
+        XCTAssertEqual(order.count, MomentraPhotoStyle.allCases.count)
+        XCTAssertEqual(PhotoStyleOrder.resolve(PhotoStyleOrder.store(order)), order)
+    }
+
     func testColorPresetsKeepBlackAndMakeBoundedChanges() {
         let bounds = CGRect(x: 0, y: 0, width: 2, height: 1)
         let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: CGRect(x: 0, y: 0, width: 1, height: 1))

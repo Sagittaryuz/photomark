@@ -1,5 +1,60 @@
 import SwiftUI
 
+enum PhotoStyleOrder {
+    static let storageKey = "native.camera.photoStyleOrder"
+
+    static func resolve(_ saved: String) -> [MomentraPhotoStyle] {
+        var seen = Set<String>()
+        let valid = saved.split(separator: "|").compactMap { MomentraPhotoStyle(rawValue: String($0)) }
+        return (valid + MomentraPhotoStyle.allCases).filter { seen.insert($0.rawValue).inserted }
+    }
+
+    static func store(_ order: [MomentraPhotoStyle]) -> String {
+        order.map(\.rawValue).joined(separator: "|")
+    }
+}
+
+private struct PhotoStyleOrderOverlay: View {
+    @Binding var savedOrder: String
+    let onClose: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.40).ignoresSafeArea()
+                .onTapGesture(perform: onClose)
+                .accessibilityHidden(true)
+            VStack(spacing: 9) {
+                HStack {
+                    Text("Ordem dos estilos").font(.headline)
+                    Spacer()
+                    Button("Concluir", action: onClose).font(.subheadline.weight(.semibold))
+                }.padding(.horizontal, 14)
+                Text("Arraste pelas alças. Para sair, toque fora.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                List {
+                    ForEach(PhotoStyleOrder.resolve(savedOrder)) { style in
+                        Text(style.rawValue).font(.subheadline)
+                            .listRowBackground(Color.clear)
+                    }
+                    .onMove { source, target in
+                        var order = PhotoStyleOrder.resolve(savedOrder)
+                        order.move(fromOffsets: source, toOffset: target)
+                        savedOrder = PhotoStyleOrder.store(order)
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .environment(\.editMode, .constant(.active))
+            }
+            .padding(.vertical, 12)
+            .frame(maxWidth: 345, maxHeight: 460)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 21))
+            .padding(.horizontal, 24)
+        }
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
 /// Camera tray editor; changes are stored immediately and frozen for each capture.
 struct CameraPhotoStylesView: View {
     @Binding var selected: String
@@ -7,6 +62,7 @@ struct CameraPhotoStylesView: View {
     @Binding var color: Double
     @Binding var palette: Double
     @State private var customizing = false
+    @AppStorage(PhotoStyleOrder.storageKey) private var savedOrder = ""
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -58,7 +114,7 @@ struct CameraPhotoStylesView: View {
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
-                        ForEach(MomentraPhotoStyle.allCases) { style in
+                        ForEach(PhotoStyleOrder.resolve(savedOrder)) { style in
                             Button {
                                 FotomarcoHaptics.play(.buttons)
                                 selected = style.rawValue
@@ -93,15 +149,20 @@ struct CameraPhotoStylesView: View {
 struct PhotoStylesView: View {
     @Binding var selected: String
     @State private var candidate: MomentraPhotoStyle = .natural
+    @AppStorage(PhotoStyleOrder.storageKey) private var savedOrder = ""
+    @State private var reordering = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(spacing: 20) {
-            Text("Passe o dedo para escolher um estilo fotográfico.")
+            Text("Deslize para escolher um estilo. Toque e segure para reordenar.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary).padding(.horizontal)
             TabView(selection: $candidate) {
-                ForEach(MomentraPhotoStyle.allCases) { style in
-                    StylePreview(style: style).tag(style).padding(.horizontal, 16)
+                ForEach(PhotoStyleOrder.resolve(savedOrder)) { style in
+                    StylePreview(style: style)
+                        .onLongPressGesture(minimumDuration: 0.4) { startReordering() }
+                        .accessibilityAction(named: Text("Reordenar estilos")) { startReordering() }
+                        .tag(style).padding(.horizontal, 16)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .always))
@@ -123,9 +184,20 @@ struct PhotoStylesView: View {
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal)
         }
         .padding(.vertical)
+        .overlay {
+            if reordering {
+                PhotoStyleOrderOverlay(savedOrder: $savedOrder) { reordering = false }
+            }
+        }
         .navigationTitle("Estilos fotográficos")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { candidate = MomentraPhotoStyle(rawValue: selected) ?? .natural }
+    }
+
+    private func startReordering() {
+        guard !reordering else { return }
+        FotomarcoHaptics.play(.galleryHold)
+        reordering = true
     }
 }
 

@@ -151,3 +151,5 @@ Em Ajustes > Câmera, Espelhar câmera frontal controla somente a foto salva pel
 A tela de loading permanece branca nas duas opções de aparência da câmera desenhada. A animação visual pressiona o botão, fecha a íris e a reabre para revelar a seta; sem áudio. Com Reduzir Movimento, a seta aparece sem animação.
 
 A câmera tem a galeria à esquerda e o botão de troca de lente à direita. Deslizar a prévia da esquerda para a direita abre a galeria; o gesto contrário não abre.
+
+Estilos Noite, Obra e Cinema usam a mesma receita no visor e na cópia capturada. O modo Noite não aciona exposição longa. A ordem é definida segurando um cartão em Estilos fotográficos e vale também no painel rápido. Na galeria, segurar seleciona e arrastar amplia o intervalo; segurar a mesma foto de novo abre o seletor de compartilhamento, inclusive para uma foto. Nada é enviado até confirmar no seletor do sistema.

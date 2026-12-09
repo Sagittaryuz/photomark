@@ -94,12 +94,14 @@ struct GalleryShareIcon: View {
 struct GallerySelectionSheet<Item: Identifiable, Tile: View>: View {
     let items: [Item]
     @Binding var selected: Set<Item.ID>
+    var onShare: (() -> Void)? = nil
     @ViewBuilder let tile: (Item) -> Tile
     @State private var columns = 3
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let selection = items.filter { selected.contains($0.id) }
+        let shown = onShare == nil ? selection : items
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Button { FotomarcoHaptics.play(.gallery); columns = columns == 3 ? 2 : 3 } label: {
@@ -120,11 +122,11 @@ struct GallerySelectionSheet<Item: Identifiable, Tile: View>: View {
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 14).padding(.vertical, 12)
-            if selection.isEmpty {
+            if shown.isEmpty {
                 ContentUnavailableView("Nenhum item selecionado", systemImage: "checkmark.circle")
                     .frame(maxHeight: .infinity)
             } else {
-                GalleryGrid(groups: [GalleryGroup(date: nil, profile: nil, items: selection)], selecting: .constant(true),
+                GalleryGrid(groups: [GalleryGroup(date: nil, profile: nil, items: shown)], selecting: .constant(true),
                             selected: $selected, columns: $columns, showsSectionHeaders: false,
                             tile: tile, open: { _ in })
             }
@@ -135,7 +137,19 @@ struct GallerySelectionSheet<Item: Identifiable, Tile: View>: View {
             }
             .buttonStyle(.plain).disabled(selection.isEmpty)
             .opacity(selection.isEmpty ? 0.52 : 1)
-            .padding(.vertical, 12)
+            .padding(.top, 8)
+            if let onShare {
+                Button(action: onShare) {
+                    Label("Compartilhar", systemImage: "square.and.arrow.up")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 22).frame(minHeight: 44)
+                        .modifier(GalleryControlSurface(rounded: true, tint: .yellow))
+                }
+                .buttonStyle(.plain)
+                .disabled(selection.isEmpty)
+                .padding(.top, 4)
+            }
+            Spacer(minLength: 10)
         }
         .background(.background)
         .preferredColorScheme(.dark)

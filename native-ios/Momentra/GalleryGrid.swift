@@ -138,7 +138,8 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
         private var dragAdds = true
         private var lastPoint: CGPoint?
         private var timer: CADisplayLink?
-        private var shareHold: DispatchWorkItem?
+        private var lastHeldPhoto: Item.ID?
+        private var heldForSharing: Item?
         private var holdPoint: CGPoint?
         private var holdDragging = false
         private var positions: [Item.ID: IndexPath] = [:]
@@ -222,7 +223,7 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
             // UIKit invokes this delegate once for every selected index path.
             let selectedItems = GalleryDragSelection.item(item, selected: parent.selected, selecting: parent.selecting)
             guard !selectedItems.isEmpty else { return [] }
-            shareHold?.cancel(); shareHold = nil
+            heldForSharing = nil
             return makeItems(selectedItems)
         }
         func collectionView(_ collectionView: UICollectionView, dragSessionWillBegin session: UIDragSession) {
@@ -247,7 +248,7 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
                         self?.parent.selecting = true; self?.parent.selected.insert(item.id)
                         self?.synchronizeSelection(); return true
                     },
-                    UIAccessibilityCustomAction(name: "Compartilhar seleção") { [weak self] _ in
+                    UIAccessibilityCustomAction(name: "Compartilhar esta foto") { [weak self] _ in
                         guard let self, self.parent.selected.contains(item.id) else { return false }
                         self.parent.longPress?(item); return true
                     }
@@ -314,7 +315,7 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
                                 self?.parent.selecting = true; self?.parent.selected.insert(item.id)
                                 self?.synchronizeSelection(); return true
                             },
-                            UIAccessibilityCustomAction(name: "Compartilhar seleção") { [weak self] _ in
+                            UIAccessibilityCustomAction(name: "Compartilhar esta foto") { [weak self] _ in
                                 guard let self, self.parent.selected.contains(item.id) else { return false }
                                 self.parent.longPress?(item); return true
                             }
@@ -327,7 +328,7 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
             guard let collection else { return false }
             if let swipe = cameraSwipeRecognizer, gestureRecognizer === swipe {
                 let velocity = swipe.velocity(in: collection)
-                return !parent.selecting && parent.dragToCamera != nil && velocity.x > abs(velocity.y) * 1.35
+                return !parent.selecting && parent.dragToCamera != nil && -velocity.x > abs(velocity.y) * 1.35
             }
             if gestureRecognizer is UIPinchGestureRecognizer { return !parent.selecting }
             guard collection.indexPathForItem(at: gestureRecognizer.location(in: collection)) != nil else { return false }
@@ -339,7 +340,7 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
         }
         @objc func cameraSwipe(_ swipe: UIPanGestureRecognizer) {
             // The collection moves during this gesture. Measure the finger in fixed window coordinates.
-            let distance = swipe.translation(in: swipe.view?.window).x
+            let distance = -swipe.translation(in: swipe.view?.window).x
             switch swipe.state {
             case .began, .changed: parent.dragToCamera?(distance, false)
             case .ended: parent.dragToCamera?(distance, true)
@@ -367,18 +368,14 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
                 dragOrigin = path; holdPoint = point; holdDragging = false
                 lastPoint = point
                 FotomarcoHaptics.play(.galleryHold)
-                if parent.longPress != nil {
-                    let work = DispatchWorkItem { [weak self] in
-                        guard let self, self.parent.selecting, self.parent.selected.contains(item.id), !self.holdDragging else { return }
-                        self.parent.longPress?(item)
-                    }
-                    shareHold = work
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.65, execute: work)
-                }
+                heldForSharing = parent.longPress != nil && wasSelecting &&
+                    dragInitial.contains(item.id) && lastHeldPhoto == item.id ? item : nil
+                lastHeldPhoto = item.id
             case .changed:
                 lastPoint = point
                 if let start = holdPoint, hypot(point.x - start.x, point.y - start.y) > 12 {
-                    shareHold?.cancel(); shareHold = nil
+                    heldForSharing = nil
+                    lastHeldPhoto = nil
                     if !holdDragging {
                         holdDragging = true
                         let displayLink = CADisplayLink(target: self, selector: #selector(autoScroll))
@@ -386,8 +383,17 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
                     }
                 }
                 if holdDragging, let path = collection.indexPathForItem(at: point) { applyRange(to: path) }
+            case .ended:
+                let item = heldForSharing
+                heldForSharing = nil
+                if let item, parent.selecting, parent.selected.contains(item.id), !holdDragging {
+                    lastHeldPhoto = nil
+                    parent.longPress?(item)
+                }
+                holdPoint = nil
+                timer?.invalidate(); timer = nil; dragOrigin = nil; lastPoint = nil
             default:
-                shareHold?.cancel(); shareHold = nil; holdPoint = nil
+                heldForSharing = nil; lastHeldPhoto = nil; holdPoint = nil
                 timer?.invalidate(); timer = nil; dragOrigin = nil; lastPoint = nil
             }
         }
@@ -411,8 +417,8 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
             lastPoint = CGPoint(x: point.x, y: point.y + delta)
             if let next = lastPoint, let path = collection.indexPathForItem(at: next) { applyRange(to: path) }
         }
-        func stopAutoScroll() { shareHold?.cancel(); shareHold = nil; timer?.invalidate(); timer = nil; dragOrigin = nil; lastPoint = nil }
-        deinit { shareHold?.cancel(); timer?.invalidate() }
+        func stopAutoScroll() { heldForSharing = nil; timer?.invalidate(); timer = nil; dragOrigin = nil; lastPoint = nil }
+        deinit { timer?.invalidate() }
     }
 }
 

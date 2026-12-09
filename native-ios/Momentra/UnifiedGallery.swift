@@ -62,7 +62,7 @@ struct OriginalsView: View {
     @State private var galleryExit: ExitDirection?
     @State private var galleryFooterHeight: CGFloat = 74
 
-    private enum ExitDirection { case right, down }
+    private enum ExitDirection { case left, down }
 
     private enum Tab: String, CaseIterable {
         case captures = "Capturas", favorites = "Favoritos", map = "Mapa", trash = "Lixeira"
@@ -78,7 +78,7 @@ struct OriginalsView: View {
     }
 
     private enum Pane: String, Identifiable {
-        case search, selection
+        case search, selection, shareSelection
         var id: Self { self }
     }
 
@@ -112,7 +112,7 @@ struct OriginalsView: View {
             galleryContent
                 .blur(radius: reduceMotion ? 0 : !galleryVisible || galleryExit != nil ? 16 : min(9, distance / 20))
                 .opacity(reduceMotion ? 1 : !galleryVisible || galleryExit != nil ? 0 : dragOpacity)
-                .offset(x: galleryExit == .right || (!galleryVisible && !reduceMotion) ? geometry.size.width + 30 : galleryDrag.width,
+                .offset(x: galleryExit == .left || (!galleryVisible && !reduceMotion) ? -geometry.size.width - 30 : galleryDrag.width,
                         y: galleryExit == .down ? geometry.size.height + 30 : galleryDrag.height)
                 .allowsHitTesting(galleryExit == nil)
         }
@@ -154,7 +154,7 @@ struct OriginalsView: View {
                 runMigration(plan, route: route)
             }.preferredColorScheme(.dark)
         }
-        .fullScreenCover(item: $pane, onDismiss: searchDismissed) { active in
+        .fullScreenCover(item: $pane, onDismiss: selectionCoverDismissed) { active in
             if active == .search {
                 GalleryContentSearch(items: Array(items.reversed()), keywords: \.keywordText,
                                      visualKey: \.visualSearchKey,
@@ -163,7 +163,11 @@ struct OriginalsView: View {
                                          pane = nil
                                      }) { item in item.thumbnail() }
             } else {
-                GallerySelectionSheet(items: items, selected: $selected) { $0.thumbnail() }
+                GallerySelectionSheet(items: items, selected: $selected,
+                                      onShare: active == .shareSelection ? {
+                                          pendingSelectionShare = items.filter { selected.contains($0.id) }
+                                          pane = nil
+                                      } : nil) { $0.thumbnail() }
             }
         }
         .confirmationDialog("Mover a seleção para a lixeira?", isPresented: $confirmBatch, titleVisibility: .visible) {
@@ -275,15 +279,15 @@ struct OriginalsView: View {
                 } else if items.isEmpty {
                     emptyState
                         .contentShape(Rectangle())
-                        .simultaneousGesture(gallerySwipe(toward: .right))
+                        .simultaneousGesture(gallerySwipe(toward: .left))
                 } else {
                     GalleryGrid(groups: projection.sections, selecting: $selecting, selected: $selected, columns: $columns,
                                 contentVersion: projectionVersion, newestScrollRequest: scrollRequest,
                                 bottomInset: galleryFooterHeight,
-                                tile: tile, open: open, longPress: { _ in shareSelection(items) },
+                                tile: tile, open: open, longPress: { _ in pane = .shareSelection },
                                 dragItems: makeDragItems,
                                 reachedEnd: tab == .captures && !archive.accounts.isEmpty ? refreshFromEnd : nil,
-                                dragToCamera: { distance, ended in trackSwipe(distance, toward: .right, ended: ended) },
+                                dragToCamera: { distance, ended in trackSwipe(distance, toward: .left, ended: ended) },
                                 userStartedScrolling: { openedAtNewest = false })
                         .accessibilityIdentifier("momentra-gallery-grid")
                 }
@@ -306,6 +310,7 @@ struct OriginalsView: View {
     }
 
     @State private var pendingSearchResult: GalleryItem?
+    @State private var pendingSelectionShare: [GalleryItem] = []
 
     private func header(total: Int, latest: Date?) -> some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -546,7 +551,12 @@ struct OriginalsView: View {
         return items.contains { $0.id == fallback.id } ? items : [fallback]
     }
 
-    private func searchDismissed() {
+    private func selectionCoverDismissed() {
+        if !pendingSelectionShare.isEmpty {
+            let items = pendingSelectionShare
+            pendingSelectionShare = []
+            shareItems(items)
+        }
         if let item = pendingSearchResult {
             pendingSearchResult = nil
             open(item)
@@ -562,8 +572,8 @@ struct OriginalsView: View {
     }
 
     private func swipeDistance(_ translation: CGSize, toward direction: ExitDirection) -> CGFloat {
-        let primary = direction == .right ? translation.width : translation.height
-        let cross = direction == .right ? translation.height : translation.width
+        let primary = direction == .left ? -translation.width : translation.height
+        let cross = direction == .left ? translation.height : translation.width
         return primary > abs(cross) * 1.35 ? primary : 0
     }
 
@@ -574,7 +584,7 @@ struct OriginalsView: View {
             else { withAnimation(.easeOut(duration: 0.19)) { galleryDrag = .zero } }
         } else if !reduceMotion {
             let movement = min(220, max(0, distance) * 0.76)
-            galleryDrag = direction == .right ? CGSize(width: movement, height: 0) : CGSize(width: 0, height: movement)
+            galleryDrag = direction == .left ? CGSize(width: -movement, height: 0) : CGSize(width: 0, height: movement)
         }
     }
 

@@ -16,6 +16,7 @@ struct PhotoStyleAdjustments: Equatable {
 
 enum MomentraPhotoStyle: String, CaseIterable, Identifiable {
     case disabled = "Desativado", natural = "Natural", brilliance = "Brilho", vivid = "Vibrante", soft = "Suave", dramatic = "Contraste", mono = "P&B", warm = "Quente"
+    case night = "Noite", jobsite = "Obra", cinema = "Cinema"
     var id: String { rawValue }
     var detail: String {
         switch self {
@@ -27,6 +28,9 @@ enum MomentraPhotoStyle: String, CaseIterable, Identifiable {
         case .dramatic: return "Destaca o contraste e as sombras."
         case .mono: return "Cria uma fotografia em preto e branco."
         case .warm: return "Acrescenta uma tonalidade quente."
+        case .night: return "Abre as sombras e suaviza luzes fortes. Não altera o tempo de exposição."
+        case .jobsite: return "Realça detalhes e texturas com cores próximas das originais."
+        case .cinema: return "Cria um contraste suave com uma paleta mais fria."
         }
     }
     private static let styleContext = CIContext(options: nil)
@@ -68,6 +72,21 @@ enum MomentraPhotoStyle: String, CaseIterable, Identifiable {
         case .warm:
             output = output.applyingFilter("CITemperatureAndTint", parameters: [
                 "inputNeutral": CIVector(x: 6500, y: 0), "inputTargetNeutral": CIVector(x: 6750, y: 0)
+            ])
+        case .night:
+            output = output.applyingFilter("CIHighlightShadowAdjust", parameters: [
+                "inputShadowAmount": 0.32, "inputHighlightAmount": 0.86
+            ])
+            output = output.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0.95])
+        case .jobsite:
+            output = output.applyingFilter("CISharpenLuminance", parameters: [kCIInputSharpnessKey: 0.26])
+            output = output.applyingFilter("CIColorControls", parameters: [kCIInputContrastKey: 1.025])
+        case .cinema:
+            output = output.applyingFilter("CITemperatureAndTint", parameters: [
+                "inputNeutral": CIVector(x: 6500, y: 0), "inputTargetNeutral": CIVector(x: 6110, y: 0)
+            ])
+            output = output.applyingFilter("CIColorControls", parameters: [
+                kCIInputSaturationKey: 0.87, kCIInputContrastKey: 1.04
             ])
         }
         let tone = adjustments.tone.isFinite ? max(-100, min(100, adjustments.tone)) : 0
