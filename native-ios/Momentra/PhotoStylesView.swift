@@ -221,7 +221,7 @@ struct PhotoStylesView: View {
             }
             .buttonStyle(.plain)
             .frame(maxWidth: .infinity)
-            Text("Efeitos aplicados à cópia fotografada pelo Photomark. O original é preservado.")
+            Text("O estilo é aplicado à foto processada. Para guardar também a versão sem estilo e sem carimbo, ative “Manter também o original sem carimbo” nos ajustes de armazenamento.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal)
         }
         .padding(.vertical)
