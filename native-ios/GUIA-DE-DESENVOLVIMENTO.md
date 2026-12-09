@@ -123,3 +123,7 @@ Validar com Xcode 27 e no iPhone com Apple Intelligence: comparar a primeira an�
 ### Photomark 0.1.94: fechamento durante a busca visual
 
 A busca por frase pula os rótulos do Vision. Ao registrar a foto, a ausência de rótulos disparava uma leitura no mesmo dicionário que já estava aberto para escrita. Reproduzido como conflito fatal de acesso exclusivo em Swift. A mesclagem agora lê o valor anterior antes da escrita e preserva rótulos já salvos. O teste cobre 84 fotos sintéticas distribuídas por sete dias, a frase “homem trabalhando” e a reabertura do índice. Não é necessário apagar fotos nem limpar o cache.
+
+### Photomark 0.1.95: gestos do botão de perfil
+
+Na câmera principal, um toque avança para o próximo perfil na ordem do seletor, voltando ao primeiro no final. Se houver só um perfil, o toque não altera nada. Segurar abre o menu sem trocar de perfil, com retorno tátil ajustável em Vibrações. Ativação por localização e a proteção durante a captura são mantidas. O ícone, a cápsula e a câmera bloqueada não foram alterados.

@@ -3,8 +3,9 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.94"
+    static let version = "0.1.95"
     static let items = [
+        "Na câmera, toque para passar ao próximo perfil ou segure para abrir o menu de perfis.",
         "Busque fotos por objetos, cores e, no iOS 27 com Apple Intelligence, por frases do que aparece na cena.",
         "As capturas salvas no aparelho aparecem primeiro na galeria, sem esperar o envio para a nuvem.",
         "A câmera exibe a miniatura da foto assim que a cópia local é salva, inclusive nas capturas feitas com a tela bloqueada."

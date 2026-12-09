@@ -135,6 +135,13 @@ final class StampProfilesStore: ObservableObject {
     }
 
     var availableProfiles: [StampProfile] { profiles + organizationProfiles }
+    var nextProfileID: UUID? {
+        let ordered = availableProfiles
+        guard ordered.count > 1 else { return nil }
+        guard let current = ordered.firstIndex(where: { $0.id == selectedID }) else { return ordered.first?.id }
+        return ordered[(current + 1) % ordered.count].id
+    }
+
     var isOrganizationSelected: Bool { organizationProfiles.contains(where: { $0.id == selectedID }) }
     var selected: StampProfile { availableProfiles.first(where: { $0.id == selectedID }) ?? profiles[0] }
 

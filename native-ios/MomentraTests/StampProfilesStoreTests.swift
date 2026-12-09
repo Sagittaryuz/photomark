@@ -19,6 +19,21 @@ final class StampProfilesStoreTests: XCTestCase {
         super.tearDown()
     }
 
+    func testCameraProfileCycleUsesMenuOrderAndWraps() {
+        let store = StampProfilesStore(defaults: defaults)
+        let first = store.selectedID
+        XCTAssertNil(store.nextProfileID)
+        XCTAssertTrue(store.create())
+        let second = store.selectedID
+        let organization = UUID()
+        store.replaceOrganizationProfiles([(organization.uuidString, StampProfile(name: "Obra"))])
+        XCTAssertEqual(store.nextProfileID, organization)
+        store.select(organization)
+        XCTAssertEqual(store.nextProfileID, first)
+        store.select(first)
+        XCTAssertEqual(store.nextProfileID, second)
+    }
+
     func testOrganizationProfileIsReadOnlyAndDoesNotOverwritePersonalSelection() {
         let store = StampProfilesStore(defaults: defaults)
         let personalID = store.selectedID

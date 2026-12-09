@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 enum HapticEvent: String, CaseIterable, Identifiable {
-    case buttons, switches, focus, zoom, photo, mode, stopVideo, quickShare, cameraFlip, gallery, galleryHold, editor
+    case buttons, switches, focus, zoom, photo, mode, stopVideo, quickShare, cameraFlip, gallery, galleryHold, editor, profileMenu
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -17,10 +17,11 @@ enum HapticEvent: String, CaseIterable, Identifiable {
         case .cameraFlip: return "Alternar câmera"
         case .gallery: return "Ações da galeria"
         case .galleryHold: return "Pressionar foto na galeria"
+        case .profileMenu: return "Abrir menu de perfis"
         case .editor: return "Edição e carimbos"
         }
     }
-    var defaultIntensity: Double { self == .galleryHold ? 0.65 : self == .quickShare ? 0.4 : 0.2 }
+    var defaultIntensity: Double { self == .galleryHold ? 0.65 : self == .quickShare || self == .profileMenu ? 0.4 : 0.2 }
     var storageKey: String { "native.haptics." + rawValue }
 }
 

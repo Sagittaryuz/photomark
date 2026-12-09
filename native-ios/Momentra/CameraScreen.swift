@@ -101,6 +101,7 @@ struct CameraScreen: View {
     @StateObject private var stampProfiles = StampProfilesStore()
     @ObservedObject private var profileLocations = ProfileLocationRules.shared
     @State private var locationProfile: StampProfile?
+    @State private var showingCameraProfiles = false
     @State private var profileLocationReady = false
     @State private var profileLocationNotice = false
     @State private var profileSessionStarted = false
@@ -231,6 +232,74 @@ struct CameraScreen: View {
     private var cameraOptionsActive: Bool {
         camera.flashMode != .off || timerSeconds > 0 || photoAspect != PhotoAspect.standard.rawValue ||
         photoStyleActive || showGrid
+    }
+
+    private func selectCameraProfile(_ id: UUID) {
+        profileLocations.manualSelection()
+        stampProfiles.select(id)
+        profileLocationReady = true
+    }
+
+    private func openCameraProfileMenu() {
+        guard !camera.isRecording, !camera.isFinishingRecording, !camera.isCapturing, countdown == 0 else { return }
+        FotomarcoHaptics.play(.profileMenu)
+        showingCameraProfiles = true
+    }
+
+    private var cameraProfilesMenu: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Espaço pessoal").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 12).padding(.top, 6)
+                ForEach(stampProfiles.profiles) { profile in
+                    cameraProfileRow(profile, organization: false)
+                }
+                if !stampProfiles.organizationProfiles.isEmpty {
+                    Divider()
+                    Text("Organizações").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 12).padding(.top, 6)
+                    ForEach(stampProfiles.organizationProfiles) { profile in
+                        cameraProfileRow(profile, organization: true)
+                    }
+                }
+                Divider()
+                Button {
+                    showingCameraProfiles = false
+                    FotomarcoHaptics.play(.buttons)
+                    locationProfile = stampProfiles.selected
+                } label: {
+                    Label("Ativação por localização", systemImage: "location.circle")
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("camera.profile.location")
+            }
+            .padding(8)
+        }
+        .frame(width: 250, height: min(340, CGFloat(stampProfiles.availableProfiles.count + 1) * 48 +
+                                       (stampProfiles.organizationProfiles.isEmpty ? 52 : 78)))
+    }
+
+    private func cameraProfileRow(_ profile: StampProfile, organization: Bool) -> some View {
+        let isSelected = profile.id == stampProfiles.selectedID
+        return Button {
+            selectCameraProfile(profile.id)
+            showingCameraProfiles = false
+        } label: {
+            HStack {
+                if organization { Image(systemName: "building.2.fill") }
+                Text(profile.name.isEmpty ? "Sem nome" : profile.name)
+                Spacer(minLength: 8)
+                if isSelected { Image(systemName: "checkmark").accessibilityHidden(true) }
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func cameraOptionLabel(_ title: String, symbol: String, active: Bool = false) -> some View {
@@ -628,27 +697,9 @@ struct CameraScreen: View {
                         if !active { finishZoomDrag() }
                     }
                     HStack {
-                        Menu {
-                            Picker("Perfil", selection: Binding(
-                                get: { stampProfiles.selectedID },
-                                set: { profileLocations.manualSelection(); stampProfiles.select($0); profileLocationReady = true }
-                            )) {
-                                Section("Espaço pessoal") {
-                                    ForEach(stampProfiles.profiles) { item in
-                                        Text(item.name.isEmpty ? "Sem nome" : item.name).tag(item.id)
-                                    }
-                                }
-                                if !stampProfiles.organizationProfiles.isEmpty {
-                                    Section("Organizações") {
-                                        ForEach(stampProfiles.organizationProfiles) { item in
-                                            Label(item.name.isEmpty ? "Sem nome" : item.name, systemImage: "building.2.fill").tag(item.id)
-                                        }
-                                    }
-                                }
-                            }
-                            .pickerStyle(.inline)
-                            Button { FotomarcoHaptics.play(.buttons); locationProfile = stampProfiles.selected } label: {
-                                Label("Ativação por localização", systemImage: "location.circle")
+                        Button {
+                            if let next = stampProfiles.nextProfileID {
+                                selectCameraProfile(next)
                             }
                         } label: {
                             ProfileLayoutIcon()
@@ -659,8 +710,15 @@ struct CameraScreen: View {
                                 .frame(width: profileControlWidth, height: profileControlWidth)
                                 .contentShape(Rectangle())
                         }
+                        .buttonStyle(CameraProfilePressStyle(openMenu: openCameraProfileMenu))
+                        .popover(isPresented: $showingCameraProfiles, arrowEdge: .bottom) {
+                            cameraProfilesMenu
+                                .presentationCompactAdaptation(.popover)
+                        }
                         .disabled(camera.isRecording || camera.isFinishingRecording || camera.isCapturing || countdown > 0)
-                        .accessibilityLabel("Escolher espaço e perfil")
+                        .accessibilityLabel("Trocar perfil")
+                        .accessibilityHint("Alterna para o próximo perfil")
+                        .accessibilityAction(named: Text("Abrir menu de perfis")) { openCameraProfileMenu() }
                         .accessibilityValue(cameraProfileName)
                         .accessibilityIdentifier("camera.profile.select")
                         .overlay(alignment: .top) {
@@ -2243,5 +2301,24 @@ private struct LiveStampView: View {
         .padding(10)
         .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 12))
         .accessibilityElement(children: .contain)
+    }
+}
+
+
+private struct CameraProfilePressStyle: PrimitiveButtonStyle {
+    let openMenu: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture())
+                .onEnded { result in
+                    guard enabled else { return }
+                    switch result {
+                    case .first: openMenu()
+                    case .second: configuration.trigger()
+                    }
+                })
+            .accessibilityAction { if enabled { configuration.trigger() } }
     }
 }

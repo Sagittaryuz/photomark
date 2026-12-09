@@ -174,6 +174,23 @@ final class SettingsNavigationTests: XCTestCase {
         add(screenshot)
     }
 
+    func testHoldingProfileOpensMenuWithoutChangingProfile() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.95"]
+        app.launch()
+
+        let button = app.buttons["camera.profile.select"]
+        XCTAssertTrue(button.waitForExistence(timeout: 20))
+        let menuAction = app.buttons["camera.profile.location"]
+        button.tap()
+        XCTAssertFalse(menuAction.exists)
+        let afterTap = button.value as? String
+        XCTAssertNotNil(afterTap)
+        button.press(forDuration: 0.65)
+        XCTAssertTrue(menuAction.waitForExistence(timeout: 5))
+        XCTAssertEqual(button.value as? String, afterTap)
+    }
+
     func testCameraOptionsTrayAndMap() {
         let app = XCUIApplication()
         app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.71"]
