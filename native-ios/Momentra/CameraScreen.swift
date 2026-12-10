@@ -1280,7 +1280,7 @@ struct CameraScreen: View {
         .onChange(of: reduceMotion) { _, enabled in if enabled { finishPhotoFlight() } }
     }
 
-    private var moreTrackedCamera: some View {
+    private var profileTrackedCamera: some View {
         trackedCamera
         .onChange(of: showMap) { _, _ in refreshAddress() }
         .onChange(of: stampProfiles.selectedID) { _, _ in refreshLogo(); refreshAddress(); publishCaptureContext() }
@@ -1290,6 +1290,10 @@ struct CameraScreen: View {
         .onChange(of: stampProfiles.selected.layout) { _, _ in publishCaptureContext() }
         .onChange(of: stampProfiles.selected.name) { _, _ in publishCaptureContext() }
         .onChange(of: stampProfiles.selected.note) { _, _ in publishCaptureContext() }
+    }
+
+    private var moreTrackedCamera: some View {
+        profileTrackedCamera
         .onChange(of: keepArchiveLocal) { _, _ in publishCaptureContext() }
         .onChange(of: keepArchiveOriginal) { _, _ in publishCaptureContext() }
         .onChange(of: canConsultForecast) { _, enabled in
