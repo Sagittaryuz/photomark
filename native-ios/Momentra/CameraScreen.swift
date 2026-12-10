@@ -1224,7 +1224,7 @@ struct CameraScreen: View {
         }
     }
 
-    private var trackedCamera: some View {
+    private var recognitionTrackedCamera: some View {
         locationObservedCamera
         .onChange(of: recognitionDemand) { _, demand in
             camera.setRecognition(qr: demand.qr, text: demand.text)
@@ -1240,6 +1240,10 @@ struct CameraScreen: View {
         }
         .onChange(of: stampProfiles.selected.layout.showsAddress) { _, _ in refreshAddress() }
         .onChange(of: stampEnabled) { _, _ in refreshAddress() }
+    }
+
+    private var modeTrackedCamera: some View {
+        recognitionTrackedCamera
         .onChange(of: mode) { _, _ in
             FotomarcoHaptics.play(.mode)
             refreshAddress()
@@ -1261,6 +1265,10 @@ struct CameraScreen: View {
         }
         .onChange(of: showSettings) { _, _ in refreshAddress() }
         .onChange(of: showOriginals) { _, showing in refreshAddress(); if !showing { refreshGalleryThumbnail() } }
+    }
+
+    private var trackedCamera: some View {
+        modeTrackedCamera
         .onChange(of: camera.isRecording) { _, recording in
             if recording {
                 if quickRecording && quickReleasePending && !quickRecordingLocked {
