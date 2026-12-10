@@ -131,7 +131,7 @@ struct StampLayoutEditor: View {
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 44)
+            .frame(minHeight: PhotomarkControlMetrics.controlHeight)
             .contentShape(Capsule())
             .modifier(GalleryControlSurface(rounded: true))
             .overlay {
@@ -160,22 +160,24 @@ struct StampLayoutEditor: View {
                     }
                 } label: {
                     Label(store.selected.name.isEmpty ? "Sem nome" : store.selected.name, systemImage: "square.on.square")
-                        .font(.headline).lineLimit(1)
-                        .padding(.horizontal, 14).frame(minHeight: 44)
+                        .font(.headline).lineLimit(1).truncationMode(.tail)
+                        .padding(.horizontal, 14).frame(minHeight: PhotomarkControlMetrics.controlHeight)
                         .modifier(GalleryControlSurface(rounded: true))
                 }
+                .accessibilityIdentifier("stamp.editor.profile")
                 Spacer()
                 Button {
                     FotomarcoHaptics.play(.editor)
                     if store.canCreateProfile { namingNewProfile = true } else { showLimit = true }
                 } label: {
-                    Image(systemName: "plus").frame(width: 44, height: 44)
+                    Image(systemName: "plus").frame(width: PhotomarkControlMetrics.controlHeight, height: PhotomarkControlMetrics.controlHeight)
                         .modifier(GalleryControlSurface(rounded: true))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Criar perfil")
+                .accessibilityIdentifier("stamp.editor.create")
             }
-            if store.isPersonalSelected { Spacer(minLength: 0) } else {
+            if !store.isPersonalSelected {
             Button {
                 FotomarcoHaptics.play(.editor)
                 locationProfile = store.selected
@@ -237,8 +239,9 @@ struct StampLayoutEditor: View {
             }
             StampLayoutPreview(layout: layout, selectedElement: editingElement, logo: previewLogo, extraLogos: previewExtraLogos)
                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(height: 220)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
+                .frame(maxWidth: .infinity)
                 .accessibilityLabel("Pré-visualização do carimbo")
             if layout.wrappedValue.template == .original {
             HStack(spacing: 4) {
@@ -258,7 +261,6 @@ struct StampLayoutEditor: View {
                     if template.usesLogo { elementButton(.logo) }
                     elementButton(.locationQR)
                 }
-                ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if editingElement == .locationQR {
                         Toggle("Mostrar QR Code da localização", isOn: flag(\.showsLocationQR)).toggleStyle(DirectionalSwitchStyle())
@@ -305,15 +307,17 @@ struct StampLayoutEditor: View {
                     }
                     }
                 }.padding(10).modifier(GalleryControlSurface(interactive: false))
-                }.frame(maxHeight: 220)
-                    .scrollDismissesKeyboard(.interactively)
             }
             }
         }.padding(.horizontal, 12).padding(.vertical, 6)
     }
 
     private var editorWithImporters: some View {
-        editorContent
+        ScrollView {
+            editorContent
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .accessibilityIdentifier("stamp.editor.scroll")
         .onChange(of: store.selectedID) { _, _ in
             let template = layout.wrappedValue.template
             if template != .original, (editingElement == .map && !template.usesMap) ||
@@ -369,25 +373,73 @@ struct StampLayoutEditor: View {
         }
     }
 
+    // The header is a real layout row, not a translucent navigation overlay.
+    // Its height is reserved even when the sheet is dragged down to the medium detent.
     private var editorWithToolbar: some View {
-        editorWithImporters
-        .navigationTitle("Carimbos")
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden()
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Voltar") { FotomarcoHaptics.play(.editor); dismiss() }.disabled(logoLoading)
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Salvar") {
-                    FotomarcoHaptics.play(.editor)
-                    if !originalStore.isOrganizationSelected && originalStore.selectedID != store.selectedID {
-                        ProfileLocationRules.shared.manualSelection()
+        VStack(spacing: 0) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: PhotomarkControlMetrics.headerSpacing) {
+                    editorBackButton
+                    Spacer(minLength: 0)
+                    editorTitle.fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                    editorSaveButton
+                }
+                VStack(spacing: 4) {
+                    editorTitle
+                    HStack(spacing: PhotomarkControlMetrics.headerSpacing) {
+                        editorBackButton
+                        Spacer(minLength: 0)
+                        editorSaveButton
                     }
-                    originalStore.applyDraft(store); dismiss()
-                }.disabled(logoLoading)
+                }
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 6)
+            .accessibilityIdentifier("stamp.editor.header")
+
+            editorWithImporters
         }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var editorTitle: some View {
+        Text("Carimbos")
+            .font(.headline)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var editorBackButton: some View {
+        editorHeaderButton("Voltar", identifier: "stamp.editor.back") {
+            FotomarcoHaptics.play(.editor)
+            dismiss()
+        }
+    }
+
+    private var editorSaveButton: some View {
+        editorHeaderButton("Salvar", identifier: "stamp.editor.save") {
+            FotomarcoHaptics.play(.editor)
+            if !originalStore.isOrganizationSelected && originalStore.selectedID != store.selectedID {
+                ProfileLocationRules.shared.manualSelection()
+            }
+            originalStore.applyDraft(store)
+            dismiss()
+        }
+    }
+
+    private func editorHeaderButton(_ title: String, identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(PhotomarkControlMetrics.headerActionFont)
+                .padding(.horizontal, 14)
+                .frame(minWidth: PhotomarkControlMetrics.controlHeight, minHeight: PhotomarkControlMetrics.controlHeight)
+                .fixedSize(horizontal: true, vertical: false)
+                .modifier(GalleryControlSurface(rounded: true))
+        }
+        .buttonStyle(.plain)
+        .disabled(logoLoading)
+        .accessibilityIdentifier(identifier)
     }
 
     var body: some View {
@@ -716,3 +768,46 @@ private struct NameFieldShake: GeometryEffect {
         ProjectionTransform(CGAffineTransform(translationX: CGFloat(sin(phase * 6 * Double.pi)) * 7, y: 0))
     }
 }
+
+
+#if DEBUG
+/// Exercises the real editor and both camera detents without using any real profile data.
+private struct StampEditorFixtureSheet: ViewModifier {
+    let store: StampProfilesStore
+    @Binding var presented: Bool
+    @Binding var detent: PresentationDetent
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $presented) {
+            NavigationStack { StampLayoutEditor(store: store, initialElement: .locationQR) }
+                .presentationDetents([.medium, .large], selection: $detent)
+                .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+struct StampEditorLayoutFixture: View {
+    @StateObject private var store: StampProfilesStore
+    @State private var presented = false
+    @State private var detent: PresentationDetent = .large
+
+    init() {
+        let defaults = UserDefaults(suiteName: "photomark.stamp-editor-layout-fixture.\(UUID().uuidString)")!
+        let store = StampProfilesStore(defaults: defaults)
+        _ = store.create(named: "Equipe de fiscalização e qualidade do Complexo Social")
+        var layout = store.selected.layout
+        layout.mode = .separate
+        layout.showsLocationQR = true
+        store.setLayout(layout)
+        _store = StateObject(wrappedValue: store)
+    }
+
+    var body: some View {
+        VStack {
+            Button("Carimbos médio") { detent = .medium; presented = true }
+            Button("Carimbos grande") { detent = .large; presented = true }
+        }
+        .modifier(StampEditorFixtureSheet(store: store, presented: $presented, detent: $detent))
+    }
+}
+#endif

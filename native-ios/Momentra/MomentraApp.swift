@@ -18,6 +18,8 @@ struct MomentraApp: App {
                 GalleryMapOverlapFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--test-style-preview") {
                 CameraStylePreviewFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--test-stamp-editor-layout") {
+                StampEditorLayoutFixture()
             } else {
                 applicationContent
             }

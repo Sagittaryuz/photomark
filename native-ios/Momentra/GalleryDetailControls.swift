@@ -11,8 +11,8 @@ struct GalleryDetailHeader<Actions: View>: View {
     var body: some View {
         HStack(spacing: 8) {
             Button(action: { FotomarcoHaptics.play(.gallery); close() }) {
-                Image(systemName: "chevron.left").font(.body.weight(.semibold))
-                    .frame(width: 44, height: 44)
+                Image(systemName: "chevron.left").font(PhotomarkControlMetrics.backSymbolFont)
+                    .frame(width: PhotomarkControlMetrics.controlHeight, height: PhotomarkControlMetrics.controlHeight)
                     .modifier(GalleryControlSurface(rounded: true, tint: .yellow))
             }
             .accessibilityLabel("Voltar à galeria")

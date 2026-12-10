@@ -2,8 +2,9 @@ import SwiftUI
 
 struct CameraProfileBadge: View {
     static let circleDiameter: CGFloat = 54
+    static let capsuleHeight: CGFloat = 24
     // Match the Personal badge: its bottom stays 1 pt inside the ring's top,
-    // regardless of name height, icon, or the surrounding hit area.
+    // regardless of profile name, icon, or the surrounding hit area.
     static func anchor(in controlHeight: CGFloat) -> CGFloat {
         (controlHeight - circleDiameter) / 2 + 1
     }
@@ -15,23 +16,26 @@ struct CameraProfileBadge: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: organization ? "building.2.fill" : "person.fill")
+                .frame(width: 12)
                 .accessibilityHidden(true)
             Text(verbatim: name)
-                .multilineTextAlignment(.center)
-                .lineLimit(nil)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .truncationMode(.tail)
                 .layoutPriority(1)
-            if automatic {
-                Image(systemName: "location.fill")
-                    .accessibilityLabel("Selecionado por localização")
-            }
+            Image(systemName: "location.fill")
+                .frame(width: 10)
+                .opacity(automatic ? 1 : 0)
+                .accessibilityHidden(true)
         }
         .font(.caption2.weight(.semibold))
         .foregroundStyle(.white)
         .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .modifier(GalleryControlSurface(rounded: true, interactive: false))
-        .accessibilityElement(children: .combine)
+        .frame(height: Self.capsuleHeight)
+        .modifier(GalleryControlSurface(rounded: true, tint: .white, interactive: false))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: name))
+        .accessibilityValue(automatic ? "Selecionado por localização" : "")
         .accessibilityIdentifier("camera.profile.name")
     }
 }

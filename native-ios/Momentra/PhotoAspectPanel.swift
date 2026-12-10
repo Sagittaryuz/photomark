@@ -20,8 +20,8 @@ struct PhotoAspectPanel: View {
                 Text("PROPORÇÃO").font(.subheadline.weight(.medium)).tracking(1.2)
                 HStack {
                     Button(action: { FotomarcoHaptics.play(.buttons); close() }) {
-                        Image(systemName: "chevron.left").font(.headline)
-                            .frame(width: 44, height: 44)
+                        Image(systemName: "chevron.left").font(PhotomarkControlMetrics.backSymbolFont)
+                            .frame(width: PhotomarkControlMetrics.controlHeight, height: PhotomarkControlMetrics.controlHeight)
                             .modifier(GalleryControlSurface(rounded: true))
                     }
                     .buttonStyle(.plain)

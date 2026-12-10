@@ -127,7 +127,7 @@ struct CameraPhotoStylesView: View {
                     FotomarcoHaptics.play(.buttons)
                     if customizing { withAnimation { customizing = false } } else { dismiss() }
                 } label: {
-                    Image(systemName: "chevron.left").frame(width: 40, height: 40)
+                    Image(systemName: "chevron.left").font(PhotomarkControlMetrics.backSymbolFont).frame(width: PhotomarkControlMetrics.controlHeight, height: PhotomarkControlMetrics.controlHeight)
                         .modifier(GalleryControlSurface(rounded: true, tint: .white))
                 }.accessibilityLabel("Voltar").accessibilityIdentifier("camera.styles.back")
                 Spacer(minLength: 0)
@@ -138,7 +138,7 @@ struct CameraPhotoStylesView: View {
                     CameraStyleName(name: selected)
                 }
                 Spacer(minLength: 0)
-                Color.clear.frame(width: 40, height: 40).accessibilityHidden(true)
+                Color.clear.frame(width: PhotomarkControlMetrics.controlHeight, height: PhotomarkControlMetrics.controlHeight).accessibilityHidden(true)
             }.padding(.horizontal, 16)
             if customizing {
                 GeometryReader { geometry in

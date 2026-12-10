@@ -11,16 +11,27 @@ final class CameraProfileBadgeTests: XCTestCase {
     }
 
     @MainActor
-    func testLongProfileNameWrapsRatherThanTruncatingAtCompactWidth() {
-        func height(_ name: String, width: CGFloat) -> CGFloat {
-            let view = CameraProfileBadge(name: name, organization: false, automatic: false)
-                .frame(width: width)
+    func testProfileNameOnlyChangesWidthWithinTheAvailableSpace() {
+        func size(_ name: String, width: CGFloat, organization: Bool = false, automatic: Bool = false) -> CGSize {
+            let view = CameraProfileBadge(name: name, organization: organization, automatic: automatic)
+                .frame(maxWidth: width)
             let host = UIHostingController(rootView: view)
-            return host.sizeThatFits(in: CGSize(width: width, height: 500)).height
+            return host.sizeThatFits(in: CGSize(width: width, height: 500))
         }
 
-        let name = "Equipe de fiscalização e qualidade do Complexo Social"
-        XCTAssertGreaterThan(height(name, width: 110), height("Pessoal", width: 110) + 8)
-        XCTAssertGreaterThan(height(name, width: 110), height(name, width: 400) + 8)
+        let longName = "Equipe de fiscalização e qualidade do Complexo Social"
+        for width in [CGFloat(110), 150, 400] {
+            for name in ["Pessoal", "JMD Hamoa", longName] {
+                for (organization, automatic) in [(false, false), (true, true)] {
+                    let badge = size(name, width: width, organization: organization, automatic: automatic)
+                    XCTAssertEqual(badge.height, CameraProfileBadge.capsuleHeight, accuracy: 0.5)
+                    XCTAssertLessThanOrEqual(badge.width, width)
+                }
+            }
+        }
+
+        XCTAssertGreaterThan(size(longName, width: 400).width, size("Pessoal", width: 400).width)
+        XCTAssertEqual(size("JMD Hamoa", width: 150).width,
+                       size("JMD Hamoa", width: 150, organization: true, automatic: true).width, accuracy: 0.5)
     }
 }

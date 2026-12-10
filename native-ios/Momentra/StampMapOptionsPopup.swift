@@ -14,7 +14,7 @@ struct StampMapOptionsPopup: View {
         VStack(spacing: 20) {
             HStack {
                 Button { FotomarcoHaptics.play(.editor); dismiss() } label: {
-                    Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                    Image(systemName: "chevron.left").font(PhotomarkControlMetrics.backSymbolFont).frame(width: PhotomarkControlMetrics.controlHeight, height: PhotomarkControlMetrics.controlHeight)
                         .modifier(GalleryControlSurface(rounded: true))
                 }.accessibilityLabel("Voltar")
                 Spacer()

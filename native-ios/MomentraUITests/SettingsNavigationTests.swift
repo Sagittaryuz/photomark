@@ -1,6 +1,44 @@
 import XCTest
 
 final class SettingsNavigationTests: XCTestCase {
+    func testStampEditorHeaderDoesNotOverlapProfileControlsAtEitherDetent() {
+        let app = XCUIApplication()
+        app.launchArguments += ["--test-stamp-editor-layout"]
+        app.launch()
+
+        for size in ["médio", "grande"] {
+            let launch = app.buttons["Carimbos \(size)"]
+            XCTAssertTrue(launch.waitForExistence(timeout: 8))
+            launch.tap()
+            let back = app.buttons["stamp.editor.back"]
+            let save = app.buttons["stamp.editor.save"]
+            let profile = app.descendants(matching: .any).matching(identifier: "stamp.editor.profile").firstMatch
+            let addProfile = app.buttons["stamp.editor.create"]
+            for control in [back, save, profile, addProfile] {
+                XCTAssertTrue(control.waitForExistence(timeout: 8))
+                XCTAssertTrue(control.isHittable)
+                XCTAssertGreaterThanOrEqual(control.frame.height, 44)
+            }
+            XCTAssertGreaterThanOrEqual(min(profile.frame.minY, addProfile.frame.minY)
+                - max(back.frame.maxY, save.frame.maxY), 4)
+            XCTAssertEqual(profile.frame.midY, addProfile.frame.midY, accuracy: 1)
+            XCTAssertEqual(back.frame.height, save.frame.height, accuracy: 1)
+            XCTAssertFalse(profile.frame.intersects(addProfile.frame))
+            let scroll = app.scrollViews["stamp.editor.scroll"]
+            XCTAssertTrue(scroll.exists)
+            for _ in 0..<3 where !app.sliders["Tamanho do QR Code"].isHittable {
+                scroll.swipeUp()
+            }
+            XCTAssertTrue(back.isHittable)
+            XCTAssertTrue(save.isHittable)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Editor Carimbos \(size), sem sobreposição"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            back.tap()
+        }
+    }
+
     func testLongPressOnMapShowsNearbyPhotosThatCanBeOpened() {
         let app = XCUIApplication()
         app.launchArguments += ["--test-map-overlap"]

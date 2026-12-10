@@ -163,6 +163,7 @@ struct CameraScreen: View {
     @State private var flashNoticeTask: Task<Void, Never>?
     @State private var selectedRecognizedText: RecognizedTextSelection?
     @State private var showSettings = false
+    @State private var stampEditorDetent: PresentationDetent = .large
     @State private var stampEditorSection: StampLayoutEditor.Element?
     @State private var showOrganizationReadOnly = false
     @State private var businessCaptureNotice: String?
@@ -336,7 +337,21 @@ struct CameraScreen: View {
 
     private var cameraOptionsTray: some View {
         NavigationStack {
-            ScrollView {
+            VStack(spacing: 0) {
+                HStack {
+                    Spacer(minLength: 0)
+                    Button { showCameraOptions = false } label: {
+                        Text("Fechar")
+                            .font(PhotomarkControlMetrics.headerActionFont)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: PhotomarkControlMetrics.controlHeight)
+                            .modifier(GalleryControlSurface(rounded: true))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 20) {
                     Button { FotomarcoHaptics.play(.buttons); cycleFlash() } label: {
                         cameraOptionLabel("Flash", symbol: camera.flashMode == .off ? "bolt.slash.fill" : "bolt.fill", active: camera.flashMode != .off)
@@ -355,7 +370,7 @@ struct CameraScreen: View {
                     .disabled(mode == .video || countdown > 0 || camera.isCapturing || camera.isSwitching)
                     NavigationLink {
                         CameraPhotoStylesView(selected: $photoStyle, tone: $styleTone, color: $styleColor, palette: $stylePalette)
-                            .onAppear { showingStyleEditor = true; cameraOptionsDetent = .height(260) }
+                            .onAppear { showingStyleEditor = true; cameraOptionsDetent = PhotomarkControlMetrics.compactTray }
                             .onDisappear { showingStyleEditor = false; cameraOptionsDetent = .medium }
                     } label: { cameraOptionLabel("Estilos", symbol: "camera.filters", active: photoStyleActive, showActiveRing: true) }
                     .accessibilityIdentifier("camera.options.styles")
@@ -382,14 +397,14 @@ struct CameraScreen: View {
                         .accessibilityIdentifier("camera.options.mirrorFront")
                         .disabled(camera.isCapturing || camera.isSwitching || countdown > 0)
                     }
-                }.padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 24)
+                }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
+                }
             }
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fechar") { showCameraOptions = false } } }
-            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar(.hidden, for: .navigationBar)
             .background(Color.clear)
         }
         .preferredColorScheme(.dark)
-        .presentationDetents([.height(260), .medium, .large], selection: $cameraOptionsDetent)
+        .presentationDetents([PhotomarkControlMetrics.compactTray, .medium, .large], selection: $cameraOptionsDetent)
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(30)
         .presentationBackground {
@@ -1345,7 +1360,7 @@ struct CameraScreen: View {
         .sheet(isPresented: $showSettings) { settingsSheet }
         .sheet(item: $stampEditorSection) { section in
             NavigationStack { StampLayoutEditor(store: stampProfiles, initialElement: section) }
-                .presentationDetents([.fraction(0.55), .large])
+                .presentationDetents([.medium, .large], selection: $stampEditorDetent)
                 .presentationDragIndicator(.visible)
         }
         .alert("Photomark", isPresented: Binding(get: { camera.errorMessage != nil }, set: { if !$0 { camera.clearError() } })) {
@@ -2160,6 +2175,7 @@ struct CameraScreen: View {
     private func openStampEditor(_ section: StampLayoutEditor.Element) {
         FotomarcoHaptics.play(.buttons)
         guard !stampProfiles.isOrganizationSelected else { showOrganizationReadOnly = true; return }
+        stampEditorDetent = .large
         stampEditorSection = section
     }
 
