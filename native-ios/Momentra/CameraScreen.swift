@@ -1026,6 +1026,8 @@ struct CameraScreen: View {
 
     private var observedCamera: some View {
         cameraContent
+        .allowsHitTesting(!displaysLaunchMark)
+        .accessibilityHidden(displaysLaunchMark)
         .statusBarHidden()
         .overlay {
             if displaysLaunchMark {
@@ -1035,8 +1037,9 @@ struct CameraScreen: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: displaysLaunchMark)
-        .task(id: launchMarkID) {
-            guard showLaunchMark else { return }
+        .task(id: scenePhase == .active ? launchMarkID : nil) {
+            guard scenePhase == .active, showLaunchMark else { return }
+            launchMinimumElapsed = false
             let clock = ContinuousClock()
             let started = clock.now
             do { try await clock.sleep(until: started.advanced(by: .seconds(1))) } catch { return }
