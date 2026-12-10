@@ -775,7 +775,7 @@ struct CameraScreen: View {
                                 automatic: profileLocationReady && profileLocations.isAutomaticallySelected(stampProfiles.selectedID)
                             )
                             .frame(width: profileBadgeWidth)
-                            .alignmentGuide(.top) { $0[.bottom] - CameraProfileBadge.dropIntoButton }
+                            .alignmentGuide(.top) { $0[.bottom] - CameraProfileBadge.dropIntoButton - 5 }
                             .allowsHitTesting(false)
                         }
                         .opacity(camera.isRecording ? 0 : 1)
