@@ -66,6 +66,9 @@ final class ProfileLocationRules: ObservableObject {
     }
     var hasEnabledAreas: Bool { areas.contains { $0.enabled && $0.isValid } }
     func isAutomaticallySelected(_ profileID: UUID) -> Bool { !manualOverride && activeID == profileID }
+    func isAutomaticallySelected(_ reference: StampProfilesStore.Reference) -> Bool {
+        !manualOverride && activeID == reference.id && (activeScope == nil || activeScope == reference.scope)
+    }
     func hasEnabledAreas(for ids: Set<UUID>) -> Bool {
         areas.contains { $0.enabled && $0.isValid && ids.contains($0.profileID) }
     }

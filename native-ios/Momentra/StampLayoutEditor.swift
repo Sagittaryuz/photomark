@@ -629,7 +629,7 @@ private struct StampLayoutPreview: View {
                 if layout.template.hasFixedRenderer {
                     let date = Date()
                     let location = CLLocation(coordinate: CLLocationCoordinate2D(latitude: 40.7812, longitude: -73.9665), altitude: 0, horizontalAccuracy: 10, verticalAccuracy: -1, timestamp: date)
-                    let sample = StampSnapshot(capturedAt: date, gpsEnabled: true, addressEnabled: true,
+                    let sample = StampSnapshot(capturedAt: date, gpsEnabled: true, mapEnabled: layout.showsMap, addressEnabled: true,
                                                logo: logo, extraLogos: extraLogos, location: location, heading: nil, layout: layout)
                     let map = layout.showsMap ? UIImage(named: layout.mapStyle == .map ? "StampSampleMap" : "StampSampleAerial") : nil
                     if let overlay = StampRenderer.overlay(size: size, snapshot: sample, map: map, address: "Central Park · Nova York") {

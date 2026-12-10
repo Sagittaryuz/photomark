@@ -794,7 +794,7 @@ struct CameraScreen: View {
                             CameraProfileBadge(
                                 name: cameraProfileName,
                                 organization: stampProfiles.isOrganizationSelected,
-                                automatic: profileLocationReady && profileLocations.isAutomaticallySelected(stampProfiles.selectedID)
+                                automatic: profileLocationReady && profileLocations.isAutomaticallySelected(stampProfiles.selectedReference)
                             )
                             .frame(width: profileBadgeWidth)
                             .alignmentGuide(.top) { $0[.bottom] - CameraProfileBadge.anchor(in: profileControlWidth) }
