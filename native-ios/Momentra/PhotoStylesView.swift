@@ -249,9 +249,25 @@ struct CameraStyleStrip: View {
                 }
                 .padding(.horizontal, 16)
             }
-            .onScrollPhaseChange { _, phase in onScrollActivity(phase != .idle) }
+            .modifier(CameraStyleScrollActivity(onActivity: onScrollActivity))
             .onAppear { scroll.scrollTo(selected, anchor: .center) }
             .onChange(of: selected) { _, value in scroll.scrollTo(value, anchor: .center) }
+        }
+    }
+}
+
+private struct CameraStyleScrollActivity: ViewModifier {
+    let onActivity: (Bool) -> Void
+    @GestureState private var dragging = false
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollPhaseChange { _, phase in onActivity(phase != .idle) }
+        } else {
+            content
+                .simultaneousGesture(DragGesture(minimumDistance: 5)
+                    .updating($dragging) { _, active, _ in active = true })
+                .onChange(of: dragging) { _, active in onActivity(active) }
         }
     }
 }
