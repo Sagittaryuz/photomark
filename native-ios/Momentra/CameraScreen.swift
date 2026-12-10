@@ -133,6 +133,7 @@ struct CameraScreen: View {
     @State private var archiveStatus = CloudArchiveDelivery.Summary()
     @State private var businessArchiveStatus = BusinessArchiveDelivery.Summary()
     @State private var archiveNotice: String?
+    @State private var archivePolicyNotice: String?
     @State private var archiveConnectionError: String?
     @State private var connectingArchive = false
     @State private var pendingArchivePolicy: CloudDeliveryPlan?
@@ -1494,24 +1495,34 @@ struct CameraScreen: View {
     @ViewBuilder private var archiveSettingsSection: some View {
         Section("Contas") {
             ForEach(archiveAccounts.accounts, id: \.id) { account in
-                NavigationLink {
-                    Form {
-                        Section {
-                            Toggle("Enviar fotos para esta conta", isOn: Binding(
-                                get: { archiveAccounts.accounts.first(where: { $0.id == account.id })?.enabled ?? false },
-                                set: { applyArchivePolicy(keepLocal: keepArchiveLocal, destination: account.id, enabled: $0) }
-                            )).disabled(pendingArchivePolicy != nil)
-                            LabeledContent("Conta", value: account.label)
-                            LabeledContent("Serviço", value: account.id.provider == .googleDrive ? "Google Drive" : "OneDrive")
+                let service = account.id.provider == .googleDrive ? "Google Drive" : "OneDrive"
+                VStack(alignment: .leading, spacing: 10) {
+                    NavigationLink {
+                        Form {
+                            Section {
+                                LabeledContent("Conta", value: account.label)
+                                LabeledContent("Serviço", value: service)
+                            }
+                        }.navigationTitle("Conta")
+                    } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(account.label)
+                            Text("\(service) · Conta conectada")
+                                .font(.subheadline).foregroundStyle(.secondary)
                         }
-                    }.toggleStyle(DirectionalSwitchStyle()).navigationTitle("Conta")
-                } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(account.label)
-                        Text(account.id.provider == .googleDrive ? "Google Drive" : "OneDrive")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    Toggle("Upload automático", isOn: Binding(
+                        get: { archiveAccounts.accounts.first(where: { $0.id == account.id })?.enabled ?? false },
+                        set: { applyArchivePolicy(keepLocal: keepArchiveLocal, destination: account.id, enabled: $0) }
+                    ))
+                    .disabled(pendingArchivePolicy != nil)
+                    .accessibilityLabel("Upload automático: \(service), \(account.label)")
                 }
+            }
+            if let archivePolicyNotice {
+                Text(archivePolicyNotice).font(.footnote).foregroundStyle(.secondary)
             }
             NavigationLink {
                 StorageProviderPicker {
@@ -2003,19 +2014,19 @@ struct CameraScreen: View {
         guard let proposed = CloudDeliveryPlan(keepLocal: keepLocal || destinations.isEmpty,
                                                destinations: destinations, keepOriginal: keepArchiveOriginal) else { return }
         pendingArchivePolicy = proposed
-        archiveNotice = nil
+        archivePolicyNotice = nil
         let sync = publishCaptureContext()
         Task { @MainActor in
             if let sync, !(await sync.value) {
                 pendingArchivePolicy = nil
-                archiveNotice = "Não foi possível atualizar os destinos da câmera bloqueada. Tente novamente."
+                archivePolicyNotice = "Não foi possível atualizar os destinos da câmera bloqueada. Tente novamente."
                 return
             }
             do {
                 if let destination { try archiveAccounts.setEnabled(enabled, for: destination) }
                 keepArchiveLocal = proposed.keepLocal
             } catch {
-                archiveNotice = "Não foi possível alterar o destino."
+                archivePolicyNotice = "Não foi possível alterar o destino."
             }
             pendingArchivePolicy = nil
             publishCaptureContext()

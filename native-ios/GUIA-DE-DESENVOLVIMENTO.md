@@ -165,3 +165,5 @@ A galeria de Capturas abre nas 90 mais recentes; no topo, continue rolando para 
 ### Photomark 0.1.103: controles da câmera
 
 Ao alternar, a frontal começa em 1,5× e a traseira em 1×, inclusive na captura bloqueada. O zoom continua ajustável. A cápsula de perfil tem a borda inferior ancorada ao círculo, na mesma posição do perfil Pessoal, com quebra de linha para cima quando necessário.
+
+Em Ajustes > Armazenamento, a lista mostra contas conectadas e o interruptor de upload automático por conta. O painel de detalhes não repete o controle. Desligar o upload não desconecta a conta nem altera capturas já feitas.
