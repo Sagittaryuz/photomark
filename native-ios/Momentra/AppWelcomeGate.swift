@@ -3,12 +3,9 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.105"
+    static let version = "0.1.106"
     static let items = [
-        "Perfis locais e de organizações permanecem separados, mesmo quando seus identificadores coincidem.",
-        "Carimbos usam controles de elementos e posições, também no espaço da organização.",
-        "Regras antigas de localização podem ter sua origem escolhida com segurança.",
-        "A cápsula do perfil fica acima do aro, com um pequeno espaço."
+        "Abra a galeria arrastando da borda direita da câmera para a esquerda, com transição ajustada ao gesto."
     ]
 
     static func items(for version: String) -> [String] {

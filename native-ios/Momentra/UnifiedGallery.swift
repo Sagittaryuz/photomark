@@ -5,6 +5,7 @@ import UIKit
 
 struct OriginalsView: View {
     @ObservedObject var stampProfiles: StampProfilesStore
+    var entryProgress: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -121,7 +122,8 @@ struct OriginalsView: View {
             galleryContent
                 .blur(radius: reduceMotion ? 0 : !galleryVisible || galleryExit != nil ? 16 : min(9, distance / 20))
                 .opacity(reduceMotion ? 1 : !galleryVisible || galleryExit != nil ? 0 : dragOpacity)
-                .offset(x: galleryExit == .right || (!galleryVisible && !reduceMotion) ? geometry.size.width + 30 : galleryDrag.width,
+                .offset(x: galleryExit == .right ? geometry.size.width + 30 :
+                            (!galleryVisible && !reduceMotion ? (geometry.size.width + 30) * (1 - min(1, max(0, entryProgress))) : galleryDrag.width),
                         y: galleryExit == .down ? geometry.size.height + 30 : galleryDrag.height)
                 .allowsHitTesting(galleryExit == nil)
         }

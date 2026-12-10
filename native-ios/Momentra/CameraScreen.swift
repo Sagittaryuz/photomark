@@ -10,9 +10,18 @@ import CoreMotion
 enum CameraHorizontalSwipe: Equatable {
     case openGallery
 
-    static func route(_ translation: CGSize) -> Self? {
+    static func progress(_ translation: CGSize, startX: CGFloat, width: CGFloat) -> CGFloat {
+        guard width.isFinite, width > 0, startX.isFinite, translation.width.isFinite,
+              translation.height.isFinite, startX >= width - min(120, max(64, width * 0.25)),
+              startX <= width else { return 0 }
         let distance = -translation.width
-        guard distance >= 82, distance > abs(translation.height) * 1.35 else { return nil }
+        guard distance > 0, distance > abs(translation.height) * 1.35 else { return 0 }
+        return min(1, distance / width)
+    }
+
+    static func route(_ translation: CGSize, startX: CGFloat, width: CGFloat) -> Self? {
+        let distance = -translation.width
+        guard progress(translation, startX: startX, width: width) > 0, distance >= 82 else { return nil }
         return .openGallery
     }
 }
@@ -206,6 +215,7 @@ struct CameraScreen: View {
     @State private var galleryThumbnailRevision = UUID()
     @State private var galleryThumbnailFrame: CGRect = .zero
     @State private var gallerySwipeProgress: CGFloat = 0
+    @State private var galleryEntryProgress: CGFloat = 0
     @State private var wordmarkBottom: CGFloat = 0
     @State private var shutterTop: CGFloat = 0
     @State private var shutterCenterX: CGFloat?
@@ -690,27 +700,38 @@ struct CameraScreen: View {
                             .opacity(modeTransitionBlur ? 1 : Double(gallerySwipeProgress) * 0.45)
                             .allowsHitTesting(false)
                     }
+                    .overlay(alignment: .trailing) {
+                        Color.black.opacity(0.8)
+                            .frame(width: previewFrame.width * gallerySwipeProgress)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 18)
                             .onChanged { gesture in
                                 guard cameraSurfaceVisible, !showingZoomDial, pinchZoom == nil,
                                       !camera.isRecording, !camera.isFinishingRecording, !camera.isCapturing,
                                       countdown == 0 else { return }
-                                let movement = gesture.translation
-                                let leftDistance = -movement.width
                                 if !reduceMotion {
-                                    gallerySwipeProgress = leftDistance > abs(movement.height) * 1.35
-                                        ? min(1, leftDistance / 180) : 0
+                                    let progress = CameraHorizontalSwipe.progress(gesture.translation,
+                                        startX: gesture.startLocation.x, width: previewFrame.width)
+                                    if progress == 0 && gallerySwipeProgress > 0 {
+                                        withAnimation(.easeOut(duration: 0.2)) { gallerySwipeProgress = 0 }
+                                    } else { gallerySwipeProgress = progress }
                                 }
                             }
                             .onEnded { gesture in
-                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { gallerySwipeProgress = 0 }
                                 guard cameraSurfaceVisible, !showingZoomDial, pinchZoom == nil,
                                       !camera.isRecording, !camera.isFinishingRecording, !camera.isCapturing,
                                       countdown == 0,
-                                      CameraHorizontalSwipe.route(gesture.translation) == .openGallery else { return }
+                                      CameraHorizontalSwipe.route(gesture.translation, startX: gesture.startLocation.x,
+                                                                  width: previewFrame.width) == .openGallery else {
+                                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { gallerySwipeProgress = 0 }
+                                    return
+                                }
                                 FotomarcoHaptics.play(.gallery)
-                                openGallery()
+                                openGallery(entryProgress: gallerySwipeProgress)
+                                gallerySwipeProgress = 0
                             }
                     )
                     .position(x: previewFrame.midX, y: previewFrame.midY)
@@ -1379,7 +1400,7 @@ struct CameraScreen: View {
                                                expectedUserID: businessIdentity.userID ?? "")
             }
         }
-        .fullScreenCover(isPresented: $showOriginals) { OriginalsView(stampProfiles: stampProfiles) }
+        .fullScreenCover(isPresented: $showOriginals) { OriginalsView(stampProfiles: stampProfiles, entryProgress: galleryEntryProgress) }
         .overlay { if let cameraShareProgress { GalleryShareProgressOverlay(progress: cameraShareProgress) } }
         .sheet(item: $cameraShare) { batch in
             batch.sheet {}
@@ -1560,10 +1581,11 @@ struct CameraScreen: View {
         }
     }
 
-    private func openGallery() {
+    private func openGallery(entryProgress: CGFloat = 0) {
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
         withTransaction(transaction) {
+            galleryEntryProgress = entryProgress
             showOriginals = true
         }
     }
