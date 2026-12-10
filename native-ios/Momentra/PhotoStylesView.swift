@@ -50,12 +50,20 @@ enum PhotoStyleOrder {
         return order[(index + 1) % order.count]
     }
 
+    static func scrub(from current: String, distance: CGFloat, in order: [MomentraPhotoStyle]) -> MomentraPhotoStyle? {
+        guard !order.isEmpty, distance.isFinite else { return nil }
+        let start = order.firstIndex(where: { $0.rawValue == current }) ?? 0
+        let maxSteps = CGFloat(order.count - 1)
+        let steps = Int(min(maxSteps, max(-maxSteps, (-distance / 58).rounded(.towardZero))))
+        return order[min(order.count - 1, max(0, start + steps))]
+    }
+
     static func store(_ order: [MomentraPhotoStyle]) -> String {
         order.map(\.rawValue).joined(separator: "|")
     }
 }
 
-private struct PhotoStyleOrderOverlay: View {
+struct PhotoStyleOrderOverlay: View {
     @Binding var savedOrder: String
     @AppStorage(PhotoStyleOrder.usageKey) private var styleUsage = Data()
     let onClose: () -> Void
@@ -107,6 +115,7 @@ struct CameraPhotoStylesView: View {
     @Binding var color: Double
     @Binding var palette: Double
     @State private var customizing = false
+    @State private var reordering = false
     @AppStorage(PhotoStyleOrder.storageKey) private var savedOrder = ""
     @AppStorage(PhotoStyleOrder.usageKey) private var styleUsage = Data()
     @Environment(\.dismiss) private var dismiss
@@ -126,7 +135,7 @@ struct CameraPhotoStylesView: View {
                     Text("TOM \(Int(tone))   COR \(Int(color))   PALETA \(Int(palette))")
                         .font(.caption.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                 } else {
-                    Text(selected.uppercased()).font(.subheadline.weight(.semibold)).tracking(1)
+                    CameraStyleName(name: selected)
                 }
                 Spacer(minLength: 0)
                 Color.clear.frame(width: 40, height: 40).accessibilityHidden(true)
@@ -158,23 +167,9 @@ struct CameraPhotoStylesView: View {
                 Button("Redefinir") { tone = 0; color = 0; palette = 100 }
                     .font(.footnote).foregroundStyle(.secondary)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(PhotoStyleOrder.resolve(savedOrder, usage: styleUsage)) { style in
-                            Button {
-                                FotomarcoHaptics.play(.buttons)
-                                selected = style.rawValue
-                            } label: {
-                                VStack(spacing: 5) {
-                                    StylePreview(style: style)
-                                        .frame(width: 65, height: 65)
-                                        .clipShape(RoundedRectangle(cornerRadius: 11))
-                                        .overlay(RoundedRectangle(cornerRadius: 11).stroke(selected == style.rawValue ? .yellow : .clear, lineWidth: 2))
-                                    Text(style.rawValue).font(.caption2).foregroundStyle(.white)
-                                }
-                            }.buttonStyle(.plain).accessibilityIdentifier("camera.style.\(style.rawValue)")
-                        }
-                    }.padding(.horizontal, 16)
+                CameraStyleStrip(selected: $selected, order: PhotoStyleOrder.resolve(savedOrder, usage: styleUsage)) {
+                    FotomarcoHaptics.play(.galleryHold)
+                    reordering = true
                 }
                 if selected != MomentraPhotoStyle.disabled.rawValue {
                     Button("Personalizar") { withAnimation { customizing = true } }
@@ -189,6 +184,75 @@ struct CameraPhotoStylesView: View {
         .foregroundStyle(.white)
         .toolbar(.hidden, for: .navigationBar)
         .background(Color.clear)
+        .sheet(isPresented: $reordering) {
+            PhotoStyleOrderOverlay(savedOrder: $savedOrder) { reordering = false }
+                .presentationDetents([.large])
+                .presentationBackground(.clear)
+                .preferredColorScheme(.dark)
+        }
+    }
+}
+
+struct CameraStyleName: View {
+    let name: String
+
+    var body: some View {
+        Text(name.uppercased())
+            .font(.subheadline.weight(.semibold))
+            .tracking(1)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+    }
+}
+
+struct CameraStyleStrip: View {
+    @Binding var selected: String
+    let order: [MomentraPhotoStyle]
+    var onScrollActivity: (Bool) -> Void = { _ in }
+    let onReorder: () -> Void
+
+    var body: some View {
+        ScrollViewReader { scroll in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(order) { style in
+                        Button {
+                            FotomarcoHaptics.play(.buttons)
+                            selected = style.rawValue
+                        } label: {
+                            VStack(spacing: 5) {
+                                StylePreview(style: style, showsName: false)
+                                    .frame(width: 65, height: 65)
+                                    .clipShape(RoundedRectangle(cornerRadius: 11))
+                                    .overlay(RoundedRectangle(cornerRadius: 11)
+                                        .strokeBorder(selected == style.rawValue ? .yellow : .clear, lineWidth: 2))
+                                Text(style.rawValue).font(.caption2).foregroundStyle(.white).lineLimit(1)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .id(style.rawValue)
+                        .accessibilityIdentifier("camera.style.\(style.rawValue)")
+                        .accessibilityAddTraits(selected == style.rawValue ? .isSelected : [])
+                    }
+                    Button(action: onReorder) {
+                        VStack(spacing: 5) {
+                            Image(systemName: "arrow.up.arrow.down")
+                                .font(.system(size: 24, weight: .semibold))
+                                .frame(width: 65, height: 65)
+                                .modifier(GalleryControlSurface(rounded: false, tint: .white))
+                            Text("Ordenar").font(.caption2)
+                        }
+                        .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("camera.styles.reorder")
+                }
+                .padding(.horizontal, 16)
+            }
+            .onScrollPhaseChange { _, phase in onScrollActivity(phase != .idle) }
+            .onAppear { scroll.scrollTo(selected, anchor: .center) }
+            .onChange(of: selected) { _, value in scroll.scrollTo(value, anchor: .center) }
+        }
     }
 }
 
@@ -255,16 +319,19 @@ private enum StylePreviewCache {
 
 private struct StylePreview: View {
     let style: MomentraPhotoStyle
+    var showsName = true
     @State private var image: UIImage?
     var body: some View {
         ZStack(alignment: .bottom) {
             if let image { Image(uiImage: image).resizable().scaledToFill() }
             else { Color.gray.opacity(0.3) }
-            Text(style.rawValue.uppercased()).font(.caption.bold())
+            if showsName {
+                Text(style.rawValue.uppercased()).font(.caption.bold())
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .modifier(GalleryControlSurface(rounded: true, tint: .white, interactive: false))
                 .environment(\.colorScheme, .dark)
                 .padding(.bottom, 45)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
         .clipShape(RoundedRectangle(cornerRadius: 20))

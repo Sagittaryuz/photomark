@@ -229,7 +229,18 @@ struct CameraScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var didEnterBackground = false
     @State private var launchMarkID = UUID()
-    @State private var showLaunchMark = false
+    @State private var showLaunchMark = true
+    @State private var launchMinimumElapsed = false
+    @State private var showStyleStrip = false
+    @State private var reorderCameraStyles = false
+    @State private var styleScrubStart: String?
+    @GestureState private var styleHoldActive = false
+    @State private var styleStripFrame: CGRect = .null
+    @State private var styleStripActivity = UUID()
+    @State private var styleStripScrolling = false
+    @AppStorage(PhotoStyleOrder.storageKey) private var cameraStyleOrder = ""
+    @AppStorage(PhotoStyleOrder.usageKey) private var cameraStyleUsage = Data()
+
 
     private var waitingForLaunchProfile: Bool {
         profileLocations.hasEnabledAreas && !profileLocationReady
@@ -651,7 +662,7 @@ struct CameraScreen: View {
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 18)
                             .onChanged { gesture in
-                                guard cameraSurfaceVisible, !showingZoomDial, pinchZoom == nil,
+                                guard cameraSurfaceVisible, !showStyleStrip, !showingZoomDial, pinchZoom == nil,
                                       !camera.isRecording, !camera.isFinishingRecording, !camera.isCapturing,
                                       countdown == 0 else { return }
                                 let movement = gesture.translation
@@ -663,7 +674,7 @@ struct CameraScreen: View {
                             }
                             .onEnded { gesture in
                                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { gallerySwipeProgress = 0 }
-                                guard cameraSurfaceVisible, !showingZoomDial, pinchZoom == nil,
+                                guard cameraSurfaceVisible, !showStyleStrip, !showingZoomDial, pinchZoom == nil,
                                       !camera.isRecording, !camera.isFinishingRecording, !camera.isCapturing,
                                       countdown == 0,
                                       let action = CameraHorizontalSwipe.route(gesture.translation) else { return }
@@ -685,6 +696,9 @@ struct CameraScreen: View {
                 }
                 VStack(spacing: 0) {
                     cameraHeader
+                    if mode == .photo && !camera.isRecording && !camera.isFinishingRecording && !showCameraOptions {
+                        cameraStyleControl
+                    }
                     if camera.processingPhotos > 0 && !camera.isRecording {
                         Text(camera.processingPhotos == 1 ? "Processando foto…" : "Processando \(camera.processingPhotos) fotos…")
                             .font(.caption).padding(8).background(.black.opacity(0.65), in: Capsule())
@@ -969,6 +983,10 @@ struct CameraScreen: View {
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                 }
+                if reorderCameraStyles {
+                    PhotoStyleOrderOverlay(savedOrder: $cameraStyleOrder) { reorderCameraStyles = false }
+                        .environment(\.colorScheme, .dark)
+                }
                 if let flight = photoFlight {
                     let frame = CaptureMotion.aspectFit(flight.capture.image.size,
                                                         in: photoLanded ? galleryThumbnailFrame : previewFrame)
@@ -984,6 +1002,14 @@ struct CameraScreen: View {
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
             .coordinateSpace(name: "MomentraCamera")
+            .simultaneousGesture(
+                SpatialTapGesture(coordinateSpace: .named("MomentraCamera"))
+                    .onEnded { tap in
+                        guard showStyleStrip, !reorderCameraStyles,
+                              !styleStripFrame.isNull, !styleStripFrame.contains(tap.location) else { return }
+                        setStyleStrip(false)
+                    }
+            )
             .task(id: photoFlight?.id) {
                 guard let flight = photoFlight else { return }
                 do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
@@ -1003,19 +1029,22 @@ struct CameraScreen: View {
         .statusBarHidden()
         .overlay {
             if displaysLaunchMark {
-                PhotomarkLaunchMark()
+                PhotomarkLaunchMark(showsProgress: launchMinimumElapsed)
                     .id(launchMarkID)
                     .transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: displaysLaunchMark)
-        .task(id: scenePhase == .active ? launchMarkID : nil) {
-            guard scenePhase == .active else { return }
+        .task(id: launchMarkID) {
+            guard showLaunchMark else { return }
             let clock = ContinuousClock()
             let started = clock.now
             do { try await clock.sleep(until: started.advanced(by: .seconds(1))) } catch { return }
-            guard waitingForLaunchProfile else { return }
-            showLaunchMark = true
+            if !waitingForLaunchProfile {
+                showLaunchMark = false
+                return
+            }
+            launchMinimumElapsed = true
             do { try await clock.sleep(until: started.advanced(by: .seconds(3))) } catch { return }
             if waitingForLaunchProfile {
                 // Do not silently switch to a work profile mid-capture if a late fix arrives.
@@ -1027,7 +1056,7 @@ struct CameraScreen: View {
             showLaunchMark = false
         }
         .onChange(of: waitingForLaunchProfile) { _, waiting in
-            if !waiting { showLaunchMark = false }
+            if !waiting && launchMinimumElapsed { showLaunchMark = false }
         }
         .overlay(alignment: .top) {
             if showSupportPanel {
@@ -1035,7 +1064,7 @@ struct CameraScreen: View {
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
         }
-        .modifier(CameraHardwareCaptureModifier(enabled: scenePhase == .active && !displaysLaunchMark && !showSettings && !showCameraOptions && stampEditorSection == nil && selectedRecognizedText == nil && !showOriginals && !showMap && !showSettingsImport && !showSupportPanel && cameraShareTask == nil && cameraShare == nil, action: handleHardwareCapture))
+        .modifier(CameraHardwareCaptureModifier(enabled: scenePhase == .active && !displaysLaunchMark && !reorderCameraStyles && !showSettings && !showCameraOptions && stampEditorSection == nil && selectedRecognizedText == nil && !showOriginals && !showMap && !showSettingsImport && !showSupportPanel && cameraShareTask == nil && cameraShare == nil, action: handleHardwareCapture))
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 Task { await updates.check() }
@@ -1100,7 +1129,8 @@ struct CameraScreen: View {
                     zoomDrag = nil
                     profileLocations.beginSession()
                     profileLocationReady = false
-                    showLaunchMark = false
+                    launchMinimumElapsed = false
+                    showLaunchMark = true
                     launchMarkID = UUID()
                 }
                 location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas)
@@ -1174,6 +1204,9 @@ struct CameraScreen: View {
             openMapAfterOptions = false
             showCameraOptions = false
             showingStyleEditor = false
+            setStyleStrip(false)
+            reorderCameraStyles = false
+            styleScrubStart = nil
             showSettingsImport = false
             showAspectPanel = false
             selectedRecognizedText = nil
@@ -1480,6 +1513,88 @@ struct CameraScreen: View {
         }
     }
 
+    private var cameraStyleControl: some View {
+        VStack(spacing: 6) {
+            Button {
+                FotomarcoHaptics.play(.buttons)
+                setStyleStrip(!showStyleStrip)
+            } label: {
+                HStack(spacing: 6) {
+                    CameraStyleName(name: (MomentraPhotoStyle(rawValue: photoStyle) ?? .natural).rawValue)
+                    Image(systemName: showStyleStrip ? "chevron.up" : "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                }
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .contentShape(Capsule())
+                .modifier(GalleryControlSurface(rounded: true, tint: .white))
+                .environment(\.colorScheme, .dark)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("camera.styles.active")
+            .accessibilityHint("Toque para abrir os estilos ou segure e arraste para mudar de estilo.")
+            .highPriorityGesture(LongPressGesture(minimumDuration: 0.35, maximumDistance: 14)
+                .sequenced(before: DragGesture(minimumDistance: 0))
+                .updating($styleHoldActive) { value, active, _ in
+                    if case .second(true, _) = value { active = true }
+                }
+                .onChanged { value in
+                    guard case .second(true, let drag) = value else { return }
+                    if styleScrubStart == nil {
+                        FotomarcoHaptics.play(.galleryHold)
+                        styleScrubStart = photoStyle
+                        setStyleStrip(true)
+                    }
+                    guard let drag, let origin = styleScrubStart else { return }
+                    let order = PhotoStyleOrder.resolve(cameraStyleOrder, usage: cameraStyleUsage)
+                    if let style = PhotoStyleOrder.scrub(from: origin, distance: drag.translation.width, in: order),
+                       photoStyle != style.rawValue {
+                        photoStyle = style.rawValue
+                        FotomarcoHaptics.play(.buttons)
+                    }
+                }
+                .onEnded { _ in styleScrubStart = nil; styleStripActivity = UUID() })
+            .onChange(of: styleHoldActive) { _, active in
+                if !active { styleScrubStart = nil; styleStripActivity = UUID() }
+            }
+            if showStyleStrip {
+                CameraStyleStrip(selected: $photoStyle,
+                                 order: PhotoStyleOrder.resolve(cameraStyleOrder, usage: cameraStyleUsage),
+                                 onScrollActivity: { busy in
+                    styleStripScrolling = busy
+                    styleStripActivity = UUID()
+                }) {
+                    FotomarcoHaptics.play(.galleryHold)
+                    reorderCameraStyles = true
+                }
+                .padding(.vertical, 7)
+                .background(.black.opacity(0.42), in: RoundedRectangle(cornerRadius: 16))
+                .padding(.horizontal, 12)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .named("MomentraCamera"))
+        } action: { styleStripFrame = $0 }
+        .onChange(of: photoStyle) { _, _ in styleStripActivity = UUID() }
+        .onChange(of: reorderCameraStyles) { _, _ in styleStripActivity = UUID() }
+        .task(id: styleStripActivity) {
+            guard showStyleStrip, !styleHoldActive, !styleStripScrolling, !reorderCameraStyles else { return }
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            guard !Task.isCancelled, !styleHoldActive, !styleStripScrolling, !reorderCameraStyles else { return }
+            setStyleStrip(false)
+        }
+        .onDisappear { setStyleStrip(false) }
+    }
+
+    private func setStyleStrip(_ visible: Bool) {
+        guard showStyleStrip != visible else { return }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { showStyleStrip = visible }
+        if !visible { styleScrubStart = nil; styleStripScrolling = false }
+        styleStripActivity = UUID()
+
+    }
+
     private func advancePhotoStyle() {
         let defaults = UserDefaults.standard
         let order = PhotoStyleOrder.resolve(defaults.string(forKey: PhotoStyleOrder.storageKey) ?? "",
@@ -1492,7 +1607,11 @@ struct CameraScreen: View {
     private func openGallery() {
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
-        withTransaction(transaction) { showOriginals = true }
+        withTransaction(transaction) {
+            setStyleStrip(false)
+            reorderCameraStyles = false
+            showOriginals = true
+        }
     }
 
     @ViewBuilder private var archiveSettingsSection: some View {

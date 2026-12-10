@@ -18,4 +18,13 @@ final class CameraGallerySwipeTests: XCTestCase {
         XCTAssertEqual(PhotoStyleOrder.next(after: "invalid", in: [.vivid]), .vivid)
         XCTAssertNil(PhotoStyleOrder.next(after: "invalid", in: []))
     }
+    func testStyleScrubFollowsFingerAndDoesNotWrap() {
+        let styles: [MomentraPhotoStyle] = [.natural, .vivid, .mono]
+        XCTAssertEqual(PhotoStyleOrder.scrub(from: MomentraPhotoStyle.vivid.rawValue, distance: -70, in: styles), .mono)
+        XCTAssertEqual(PhotoStyleOrder.scrub(from: MomentraPhotoStyle.vivid.rawValue, distance: 60, in: styles), .natural)
+        XCTAssertEqual(PhotoStyleOrder.scrub(from: MomentraPhotoStyle.vivid.rawValue, distance: -9, in: styles), .vivid)
+        XCTAssertEqual(PhotoStyleOrder.scrub(from: MomentraPhotoStyle.mono.rawValue, distance: -900, in: styles), .mono)
+        XCTAssertNil(PhotoStyleOrder.scrub(from: "", distance: .infinity, in: styles))
+        XCTAssertNil(PhotoStyleOrder.scrub(from: "", distance: 0, in: []))
+    }
 }

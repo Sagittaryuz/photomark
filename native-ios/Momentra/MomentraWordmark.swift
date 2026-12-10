@@ -81,6 +81,7 @@ struct PhotomarkCameraWordmark: View {
 }
 
 struct PhotomarkLaunchMark: View {
+    let showsProgress: Bool
     @AppStorage(PhotomarkLaunchAppearance.storageKey) private var appearance = PhotomarkLaunchAppearance.dark
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var aperture: CGFloat = 1
@@ -106,7 +107,8 @@ struct PhotomarkLaunchMark: View {
                 // Animate the bar in the supplied artwork, without reporting a fictitious completion percentage.
                 ZStack {
                     Color.white
-                    Capsule().fill(Color(white: 0.85))
+                    if showsProgress {
+                        Capsule().fill(Color(white: 0.85))
                         .overlay(alignment: .leading) {
                             Capsule().fill(
                                 LinearGradient(colors: [.yellow, Color(red: 1, green: 0.71, blue: 0)],
@@ -117,6 +119,7 @@ struct PhotomarkLaunchMark: View {
                         }
                         .clipShape(Capsule())
                         .frame(width: 450 * scale, height: 24 * scale)
+                    }
                 }
                 .frame(width: 464 * scale, height: 34 * scale)
                 .position(x: 355 * scale, y: 1177 * scale)
@@ -127,11 +130,14 @@ struct PhotomarkLaunchMark: View {
         .background(Color.white)
         .ignoresSafeArea()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Carregando")
-        .accessibilityAddTraits(.updatesFrequently)
+        .accessibilityLabel(showsProgress ? "Carregando" : "Photomark")
+        .accessibilityIdentifier("camera.launch")
+        .task(id: showsProgress) {
+            guard showsProgress, !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) { moving = true }
+        }
         .task {
             guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) { moving = true }
             do { try await Task.sleep(for: .milliseconds(90)) } catch { return }
             withAnimation(.easeIn(duration: 0.13)) { aperture = 0 }
             do { try await Task.sleep(for: .milliseconds(135)) } catch { return }
