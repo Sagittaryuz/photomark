@@ -130,6 +130,23 @@ struct StampLayout: Codable, Equatable {
     var information = StampPoint(x: 0.72, y: 0.16)
     var logo = StampPoint(x: 0.85, y: 0.90)
 
+    /// Keep legacy combined compositions intact until a user explicitly moves
+    /// an individual element. Existing per-element positions and all legacy
+    /// placement/size fields remain available when switching to separate mode.
+    mutating func setIndividualPosition(_ point: StampPoint, for element: IndividualElement) {
+        if template == .original && mode == .combined && element != .locationQR {
+            mode = .separate
+        }
+        switch element {
+        case .map: map = point
+        case .information: information = point
+        case .logo: logo = point
+        case .locationQR: locationQR = point
+        }
+    }
+
+    enum IndividualElement { case map, information, logo, locationQR }
+
     init() {}
 
     private enum CodingKeys: String, CodingKey {

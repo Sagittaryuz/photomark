@@ -44,6 +44,15 @@ struct StampLayoutEditor: View {
                 set: { value in var next = store.selected.layout; next[keyPath: keyPath] = value; store.setLayout(next) })
     }
 
+    private func individualPosition(_ keyPath: WritableKeyPath<StampLayout, StampPoint>,
+                                    element: StampLayout.IndividualElement) -> Binding<StampPoint> {
+        Binding(get: { store.selected.layout[keyPath: keyPath] }, set: { point in
+            var next = store.selected.layout
+            next.setIndividualPosition(point, for: element)
+            store.setLayout(next)
+        })
+    }
+
     private var importAlertPresented: Binding<Bool> {
         Binding<Bool>(
             get: { importMessage != nil },
@@ -88,7 +97,8 @@ struct StampLayoutEditor: View {
             HStack(spacing: 10) {
                 ForEach(0..<4, id: \.self) { index in
                     let corner = corners[index]
-                    let selected = point.wrappedValue.sharesCorner(with: corner.1)
+                    let legacyGroup = layout.wrappedValue.template == .original && layout.wrappedValue.mode == .combined && element != .locationQR
+                    let selected = !legacyGroup && point.wrappedValue.sharesCorner(with: corner.1)
                     let existing = occupants(at: corner.1, excluding: element)
                     Button { FotomarcoHaptics.play(.editor); point.wrappedValue = corner.1 } label: {
                         RoundedRectangle(cornerRadius: 8).stroke(selected ? Color.yellow : Color.secondary, lineWidth: selected ? 2 : 1)
@@ -227,18 +237,6 @@ struct StampLayoutEditor: View {
                 Text("Shopee").tag(StampLayout.Template.shopee)
                 Text("Construção").tag(StampLayout.Template.construction)
             }
-            if layout.wrappedValue.template == .original {
-            Picker("Composição", selection: Binding(
-                get: { layout.wrappedValue.mode },
-                set: { value in
-                    FotomarcoHaptics.play(.editor)
-                    var next = layout.wrappedValue; next.mode = value; layout.wrappedValue = next
-                }
-            )) {
-                Text("Carimbo único").tag(StampLayout.Mode.combined)
-                Text("Elementos separados").tag(StampLayout.Mode.separate)
-            }.pickerStyle(.segmented)
-            }
             StampLayoutPreview(layout: layout, selectedElement: editingElement, logo: previewLogo, extraLogos: previewExtraLogos)
                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
                 .frame(height: 220)
@@ -247,10 +245,8 @@ struct StampLayoutEditor: View {
                 .accessibilityLabel("Pré-visualização do carimbo")
             if layout.wrappedValue.template == .original {
             HStack(spacing: 4) {
-                ForEach(Element.allCases, id: \.self) { element in
-                    if element != .combined || layout.wrappedValue.mode == .combined {
-                        elementButton(element)
-                    }
+                ForEach([Element.map, .information, .logo, .locationQR], id: \.self) { element in
+                    elementButton(element)
                 }
             }
             elementEditor.padding(10).modifier(GalleryControlSurface(interactive: false))
@@ -322,6 +318,7 @@ struct StampLayoutEditor: View {
         .accessibilityIdentifier("stamp.editor.scroll")
         .onChange(of: store.selectedID) { _, _ in
             let template = layout.wrappedValue.template
+            if template == .original && editingElement == .combined { editingElement = .map }
             if template != .original, (editingElement == .map && !template.usesMap) ||
                 (editingElement == .logo && !template.usesLogo) { editingElement = .combined }
         }
@@ -528,16 +525,17 @@ struct StampLayoutEditor: View {
                         .toggleStyle(DirectionalSwitchStyle(showsLabel: false))
                 }
             }
-            if layout.wrappedValue.mode == .separate {
-                switch editingElement {
-                case .map: cornerControl(layout.map, element: .map)
-                case .information: cornerControl(layout.information, element: .information)
-                case .logo: cornerControl(layout.logo, element: .logo)
-                case .locationQR: cornerControl(layout.locationQR, element: .locationQR)
-                case .combined: EmptyView()
-                }
+            if layout.wrappedValue.mode == .combined && editingElement != .locationQR {
+                Text("Ao alterar uma posição, os elementos passam a ser posicionados individualmente e a aparência pode mudar.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            if editingElement == .locationQR && layout.wrappedValue.mode == .combined { cornerControl(layout.locationQR, element: .locationQR) }
+            switch editingElement {
+            case .map: cornerControl(individualPosition(\.map, element: .map), element: .map)
+            case .information: cornerControl(individualPosition(\.information, element: .information), element: .information)
+            case .logo: cornerControl(individualPosition(\.logo, element: .logo), element: .logo)
+            case .locationQR: cornerControl(individualPosition(\.locationQR, element: .locationQR), element: .locationQR)
+            case .combined: EmptyView()
+            }
             switch editingElement {
             case .combined: sizeControl("Tamanho do carimbo", value: layout.combinedSize)
             case .map: sizeControl("Tamanho do mapa", value: layout.mapSize)

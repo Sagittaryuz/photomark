@@ -19,6 +19,32 @@ final class StampProfilesStoreTests: XCTestCase {
         super.tearDown()
     }
 
+    func testLegacyLayoutIsPreservedUntilAnElementIsMoved() throws {
+        let data = Data(#"{"mode":"combined","showsMap":false,"combinedSize":1.5,"position":"top"}"#.utf8)
+        var layout = try JSONDecoder().decode(StampLayout.self, from: data)
+        let original = layout
+        XCTAssertEqual(try JSONDecoder().decode(StampLayout.self, from: JSONEncoder().encode(layout)), original)
+        layout.setIndividualPosition(StampPoint(x: 1, y: 1), for: .locationQR)
+        XCTAssertEqual(layout.mode, .combined)
+        layout.setIndividualPosition(StampPoint(x: 0, y: 1), for: .information)
+        XCTAssertEqual(layout.mode, .separate)
+        XCTAssertEqual(layout.information, StampPoint(x: 0, y: 1))
+        XCTAssertEqual(layout.position, original.position)
+        XCTAssertEqual(layout.combinedSize, original.combinedSize)
+        XCTAssertEqual(layout.showsMap, original.showsMap)
+        XCTAssertEqual(layout.logo, original.logo)
+    }
+
+    func testNewProfileUsesIndividualPositionsAndKeepsPersonalProfile() {
+        let store = StampProfilesStore(defaults: defaults)
+        let personal = store.selected
+        XCTAssertTrue(store.create(named: "Obra"))
+        XCTAssertEqual(store.selected.layout.mode, .separate)
+        store.select(personal.id)
+        XCTAssertTrue(store.isPersonalSelected)
+        XCTAssertEqual(store.selected.layout, personal.layout)
+    }
+
     func testPersonalNameIsFixedAndCannotBeReused() {
         let store = StampProfilesStore(defaults: defaults)
         let personal = store.personalID

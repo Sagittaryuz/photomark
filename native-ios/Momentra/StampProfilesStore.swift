@@ -218,7 +218,9 @@ final class StampProfilesStore: ObservableObject {
     @discardableResult
     func create(named value: String) -> Bool {
         guard canCreateProfile, let name = Self.requestedStampName(value) else { return false }
-        let newProfile = StampProfile(name: name)
+        var layout = StampLayout()
+        layout.mode = .separate
+        let newProfile = StampProfile(name: name, layout: layout)
         profiles.append(newProfile)
         selectedID = newProfile.id
         return true

@@ -3,10 +3,10 @@ import XCTest
 @testable import Momentra
 
 final class CameraProfileBadgeTests: XCTestCase {
-    func testBadgeBottomKeepsSameOverlapWithCircleAtBothControlSizes() {
+    func testBadgeBottomKeepsClearGapAboveCircleAtAllControlSizes() {
         for height in [CGFloat(54), 70, 84] {
-            let circleTop = (height - CameraProfileBadge.circleDiameter) / 2
-            XCTAssertEqual(CameraProfileBadge.anchor(in: height) - circleTop, 1)
+            let outerRingTop = (height - CameraProfileBadge.circleDiameter) / 2 - 1
+            XCTAssertEqual(outerRingTop - CameraProfileBadge.anchor(in: height), CameraProfileBadge.ringGap)
         }
     }
 

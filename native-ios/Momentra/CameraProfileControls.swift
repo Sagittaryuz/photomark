@@ -3,10 +3,11 @@ import SwiftUI
 struct CameraProfileBadge: View {
     static let circleDiameter: CGFloat = 54
     static let capsuleHeight: CGFloat = 24
-    // Match the Personal badge: its bottom stays 1 pt inside the ring's top,
-    // regardless of profile name, icon, or the surrounding hit area.
+    // Leave five points clear above the outside edge of the 2 pt ring.
+    // Anchor to the ring, independently of the badge text and hit area.
+    static let ringGap: CGFloat = 5
     static func anchor(in controlHeight: CGFloat) -> CGFloat {
-        (controlHeight - circleDiameter) / 2 + 1
+        (controlHeight - circleDiameter) / 2 - 1 - ringGap
     }
 
     let name: String
