@@ -2,7 +2,8 @@ import SwiftUI
 
 enum SharedPhotoCatalogBuilder {
     static func make(personal: [StampProfile], organizations: [StampProfile], selectedID: UUID,
-                     currentUserID: String?, verified: Bool, organizationUserID: String?) -> SharedPhotoCatalog {
+                     currentUserID: String?, verified: Bool, organizationUserID: String?,
+                     defaultProfileID: UUID? = nil, selectedOrganization: Bool = false) -> SharedPhotoCatalog {
         func name(_ profile: StampProfile) -> String {
             var scalars = String.UnicodeScalarView()
             scalars.append(contentsOf: profile.name.unicodeScalars.filter { $0.value >= 32 && $0.value != 127 }.prefix(60))
@@ -10,14 +11,15 @@ enum SharedPhotoCatalogBuilder {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             return cleaned.isEmpty ? "Sem nome" : cleaned
         }
-        var profiles = personal.map { SharedPhotoCatalog.Profile(id: $0.id, name: name($0), organizationOwnerUserID: nil) }
+        var profiles = personal.filter { $0.id != defaultProfileID }.map { SharedPhotoCatalog.Profile(id: $0.id, name: name($0), organizationOwnerUserID: nil) }
         if verified, let user = currentUserID, !user.isEmpty, user == organizationUserID {
-            let personalIDs = Set(profiles.map(\.id))
-            profiles += organizations.filter { !personalIDs.contains($0.id) }.map {
+            profiles += organizations.map {
                 SharedPhotoCatalog.Profile(id: $0.id, name: name($0), organizationOwnerUserID: user)
             }
         }
-        return SharedPhotoCatalog(profiles: profiles, selectedID: profiles.contains(where: { $0.id == selectedID }) ? selectedID : nil)
+        let owner = selectedOrganization ? currentUserID : nil
+        let selected = profiles.contains { $0.id == selectedID && $0.organizationOwnerUserID == owner } ? selectedID : nil
+        return SharedPhotoCatalog(profiles: profiles, selectedID: selected, selectedOwnerUserID: selected == nil ? nil : owner)
     }
 }
 

@@ -13,6 +13,10 @@ on:
         description: Preserve the unsigned IPA for authorized signing and device validation
         type: boolean
         default: false
+      device_only:
+        description: Build for iPhone without running the simulator
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -92,6 +96,7 @@ jobs:
             python3 native-ios/scripts/configure-business-api.py "$INFO"
           fi
       - name: Check unsigned IPA structure
+        if: ${{ !inputs.device_only }}
         env:
           SIGNING_CANDIDATE: ${{ inputs.signing_candidate }}
         run: |
@@ -157,6 +162,7 @@ jobs:
           retention-days: 1
   simulator-build:
     needs: device-package-check
+    if: ${{ !inputs.device_only }}
     runs-on: ${{ inputs.xcode27 && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 50
     steps:

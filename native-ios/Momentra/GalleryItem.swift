@@ -135,9 +135,9 @@ struct GalleryItem: Identifiable {
     }
 
     static func grouped(_ items: [GalleryItem], origin: GalleryOrigin?, profile: UUID?,
-                        destination: CloudDeliveryPlan.Destination? = nil) -> [GalleryItem] {
+                        destination: CloudDeliveryPlan.Destination? = nil, profileScope: String? = nil) -> [GalleryItem] {
         Dictionary(grouping: items, by: \.id).values.compactMap { copies in
-            guard profile == nil || copies.contains(where: { $0.profile?.id == profile }),
+            guard profile == nil || copies.contains(where: { $0.profile?.id == profile && (profileScope == nil || $0.profile?.scope == profileScope) }),
                   let primary = copies.first(where: { item in
                       guard origin == nil || item.origin == origin else { return false }
                       guard let destination else { return true }

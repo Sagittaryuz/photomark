@@ -7,14 +7,35 @@ struct SharedPhotoCatalog: Codable, Equatable {
         let id: UUID
         let name: String
         let organizationOwnerUserID: String?
+        var selectionKey: String { (organizationOwnerUserID == nil ? "local:" : "organization:") + id.uuidString }
     }
 
     let profiles: [Profile]
     let selectedID: UUID?
+    let selectedOwnerUserID: String?
+
+    init(profiles: [Profile], selectedID: UUID?, selectedOwnerUserID: String? = nil) {
+        self.profiles = profiles
+        self.selectedID = selectedID
+        self.selectedOwnerUserID = selectedOwnerUserID
+    }
+
+    private enum CodingKeys: String, CodingKey { case profiles, selectedID, selectedOwnerUserID }
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        profiles = try values.decode([Profile].self, forKey: .profiles)
+        selectedID = try values.decodeIfPresent(UUID.self, forKey: .selectedID)
+        if values.contains(.selectedOwnerUserID) {
+            selectedOwnerUserID = try values.decodeIfPresent(String.self, forKey: .selectedOwnerUserID)
+        } else {
+            let matches = profiles.filter { $0.id == selectedID }
+            selectedOwnerUserID = matches.count == 1 ? matches.first?.organizationOwnerUserID : nil
+        }
+    }
 
     var isValid: Bool {
-        profiles.count <= 512 && Set(profiles.map(\.id)).count == profiles.count &&
-        (selectedID == nil || profiles.contains(where: { $0.id == selectedID })) &&
+        profiles.count <= 512 && Set(profiles.map(\.selectionKey)).count == profiles.count &&
+        (selectedID == nil ? selectedOwnerUserID == nil : profiles.contains(where: { $0.id == selectedID && $0.organizationOwnerUserID == selectedOwnerUserID })) &&
         profiles.allSatisfy { profile in
             !profile.name.isEmpty && profile.name.utf8.count <= 256 &&
             !profile.name.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }) &&

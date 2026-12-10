@@ -43,6 +43,7 @@ final class StampProfilesStoreTests: XCTestCase {
         store.select(personal.id)
         XCTAssertTrue(store.isPersonalSelected)
         XCTAssertEqual(store.selected.layout, personal.layout)
+        XCTAssertFalse(store.editableStampProfiles.contains(where: { $0.id == personal.id }))
     }
 
     func testDeletingLocalNamesakeDoesNotRemoveOrganizationProfile() {
@@ -74,6 +75,57 @@ final class StampProfilesStoreTests: XCTestCase {
         let store = StampProfilesStore(defaults: defaults)
         XCTAssertNotEqual(store.personalID, user.id)
         XCTAssertEqual(store.profiles.first(where: { $0.id == user.id }), user)
+    }
+
+    func testLocalAndOrganizationCanShareUUIDWithoutSharingSelectionOrDeletion() {
+        let store = StampProfilesStore(defaults: defaults)
+        XCTAssertTrue(store.create(named: "Projeto"))
+        let sameID = store.selectedID
+        store.setNote("Local")
+        store.replaceOrganizationProfiles([(sameID.uuidString, StampProfile(name: "Projeto", note: "Empresa"))])
+        XCTAssertEqual(store.organizationProfiles.count, 1)
+        store.select(.init(id: sameID, scope: .organization))
+        XCTAssertTrue(store.isOrganizationSelected)
+        XCTAssertEqual(store.selected.note, "Empresa")
+        store.removeSelected()
+        store.rename("Não deve mudar")
+        XCTAssertEqual(store.profiles.first(where: { $0.id == sameID })?.note, "Local")
+        XCTAssertEqual(store.profiles.first(where: { $0.id == sameID })?.name, "Projeto")
+        store.select(.init(id: sameID, scope: .local))
+        XCTAssertFalse(store.isOrganizationSelected)
+        XCTAssertEqual(store.selected.note, "Local")
+        store.removeSelected()
+        XCTAssertEqual(store.organizationProfiles.first?.id, sameID)
+        store.select(.init(id: sameID, scope: .organization))
+        XCTAssertEqual(store.selected.note, "Empresa")
+        store.replaceOrganizationProfiles([])
+        XCTAssertFalse(store.isOrganizationSelected)
+        XCTAssertTrue(store.isPersonalSelected)
+    }
+
+    func testLegacyUnscopedSelectionRefusesAnAmbiguousUUID() {
+        let store = StampProfilesStore(defaults: defaults)
+        XCTAssertTrue(store.create(named: "Projeto"))
+        let sameID = store.selectedID
+        store.replaceOrganizationProfiles([(sameID.uuidString, StampProfile(name: "Empresa"))])
+        store.select(store.personalID)
+        store.select(sameID)
+        XCTAssertTrue(store.isPersonalSelected)
+    }
+
+    func testSignOutClearsOrganizationSelectionAndCacheIsBoundToUser() {
+        let store = StampProfilesStore(defaults: defaults)
+        let orgID = UUID()
+        store.replaceOrganizationProfiles([(orgID.uuidString, StampProfile(name: "Empresa"))])
+        store.cacheVerifiedOrganizationProfiles(userID: "account-A")
+        store.select(.init(id: orgID, scope: .organization))
+        XCTAssertTrue(store.isOrganizationSelected)
+        store.replaceOrganizationProfiles([])
+        XCTAssertTrue(store.isPersonalSelected)
+        XCTAssertTrue(store.organizationProfiles.isEmpty)
+        let restarted = StampProfilesStore(defaults: defaults)
+        XCTAssertNil(restarted.cachedOrganizationProfile(id: orgID, verifiedUserID: "account-B"))
+        XCTAssertEqual(restarted.cachedOrganizationProfile(id: orgID, verifiedUserID: "account-A")?.id, orgID)
     }
 
     func testDraftChangesAreAppliedOnlyWhenSaved() {

@@ -21,6 +21,11 @@ struct StampProfile: Identifiable, Codable, Equatable {
 /// Legacy keys remain intact for recovery and for older app versions.
 @MainActor
 final class StampProfilesStore: ObservableObject {
+    enum Scope: String, Codable { case local, organization }
+    struct Reference: Hashable {
+        let id: UUID
+        let scope: Scope
+    }
     // The personal default must not displace any of the five existing profiles.
     static let maximumProfiles = 6
     let personalID: UUID
@@ -43,8 +48,10 @@ final class StampProfilesStore: ObservableObject {
     private(set) var organizationStorageProviders: [UUID: CloudDeliveryPlan.Provider] = [:]
     private(set) var organizationIdentityUserID: String?
     @Published private(set) var selectedID: UUID {
-        didSet { if !isDraft && !selectingTemporaryFallback && profiles.contains(where: { $0.id == selectedID }) { defaults.set(selectedID.uuidString, forKey: selectedKey) } }
+        didSet { if !isDraft && !selectingTemporaryFallback && selectedScope == .local && profiles.contains(where: { $0.id == selectedID }) { defaults.set(selectedID.uuidString, forKey: selectedKey) } }
     }
+    @Published private(set) var selectedScope: Scope = .local
+    var selectedReference: Reference { Reference(id: selectedID, scope: selectedScope) }
     /// "last" or a profile UUID; only applied on a new app launch.
     @Published private(set) var startupSelection: String {
         didSet { if !isDraft { defaults.set(startupSelection, forKey: startupKey) } }
@@ -148,14 +155,16 @@ final class StampProfilesStore: ObservableObject {
     }
 
     var availableProfiles: [StampProfile] { profiles + organizationProfiles }
-    var nextProfileID: UUID? {
-        let ordered = availableProfiles
+    var editableStampProfiles: [StampProfile] { profiles.filter { $0.id != personalID } }
+    var nextProfileReference: Reference? {
+        let ordered = profiles.map { Reference(id: $0.id, scope: .local) } + organizationProfiles.map { Reference(id: $0.id, scope: .organization) }
         guard ordered.count > 1 else { return nil }
-        guard let current = ordered.firstIndex(where: { $0.id == selectedID }) else { return ordered.first?.id }
-        return ordered[(current + 1) % ordered.count].id
+        guard let current = ordered.firstIndex(of: selectedReference) else { return ordered.first }
+        return ordered[(current + 1) % ordered.count]
     }
+    var nextProfileID: UUID? { nextProfileReference?.id }
 
-    var isPersonalSelected: Bool { selectedID == personalID }
+    var isPersonalSelected: Bool { selectedScope == .local && selectedID == personalID }
     var canCreateProfile: Bool { profiles.count < Self.maximumProfiles }
 
     static func isReservedPersonalName(_ raw: String) -> Bool {
@@ -177,11 +186,17 @@ final class StampProfilesStore: ObservableObject {
         guard !isPersonalSelected else { return }
         selectingTemporaryFallback = true
         defer { selectingTemporaryFallback = false }
+        selectedScope = .local
         selectedID = personalID
     }
 
-    var isOrganizationSelected: Bool { organizationProfiles.contains(where: { $0.id == selectedID }) }
-    var selected: StampProfile { availableProfiles.first(where: { $0.id == selectedID }) ?? profiles[0] }
+    var isOrganizationSelected: Bool { selectedScope == .organization && organizationProfiles.contains(where: { $0.id == selectedID }) }
+    var selected: StampProfile {
+        (selectedScope == .organization ? organizationProfiles : profiles).first(where: { $0.id == selectedID }) ?? profiles[0]
+    }
+    func profile(for reference: Reference) -> StampProfile? {
+        (reference.scope == .organization ? organizationProfiles : profiles).first { $0.id == reference.id }
+    }
 
     // Called only after the server confirms that this user still belongs to the
     // organization. The cache does not establish membership or grant access.
@@ -201,7 +216,7 @@ final class StampProfilesStore: ObservableObject {
     /// The organization ID is the stable ID of its read-only profile. Personal
     /// IDs are never replaced and snapshots are never written into personal keys.
     func replaceOrganizationProfiles(_ snapshots: [(organizationID: String, profile: StampProfile)]) {
-        var ids = Set(profiles.map(\.id))
+        var ids = Set<UUID>()
         var result: [StampProfile] = []
         for snapshot in snapshots {
             guard let id = UUID(uuidString: snapshot.organizationID), ids.insert(id).inserted else { continue }
@@ -216,6 +231,7 @@ final class StampProfilesStore: ObservableObject {
         organizationIdentityUserID = nil
         if wasOrganization && !result.contains(where: { $0.id == selectedID }) {
             let previous = defaults.string(forKey: selectedKey).flatMap(UUID.init(uuidString:))
+            selectedScope = .local
             selectedID = profiles.first(where: { $0.id == previous })?.id ?? profiles[0].id
         }
     }
@@ -231,7 +247,17 @@ final class StampProfilesStore: ObservableObject {
     }
 
     func select(_ id: UUID) {
-        guard availableProfiles.contains(where: { $0.id == id }) else { return }
+        let local = profiles.contains(where: { $0.id == id })
+        let organization = organizationProfiles.contains(where: { $0.id == id })
+        guard local != organization else { return }
+        select(Reference(id: id, scope: local ? .local : .organization))
+    }
+
+    func select(_ reference: Reference) {
+        let candidates = reference.scope == .local ? profiles : organizationProfiles
+        guard candidates.contains(where: { $0.id == reference.id }) else { return }
+        selectedScope = reference.scope
+        let id = reference.id
         selectedID = id
     }
 
@@ -248,12 +274,13 @@ final class StampProfilesStore: ObservableObject {
         layout.mode = .separate
         let newProfile = StampProfile(name: name, layout: layout)
         profiles.append(newProfile)
+        selectedScope = .local
         selectedID = newProfile.id
         return true
     }
 
     func removeSelected() {
-        guard !isPersonalSelected, profiles.count > 1, let index = profiles.firstIndex(where: { $0.id == selectedID }) else { return }
+        guard selectedScope == .local, !isPersonalSelected, profiles.count > 1, let index = profiles.firstIndex(where: { $0.id == selectedID }) else { return }
         let removed = selectedID
         profiles.remove(at: index)
         selectedID = profiles[min(index, profiles.count - 1)].id
@@ -268,6 +295,7 @@ final class StampProfilesStore: ObservableObject {
     func setLayout(_ value: StampLayout) { update { $0.layout = value } }
 
     func setLogo(_ value: String, for id: UUID, template: StampLayout.Template = .original, slot: Int = 0) {
+        guard selectedScope == .local else { return }
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
         guard (0...2).contains(slot), slot == 0 || template == .construction else { return }
         if template == .original { profiles[index].logoName = value }
@@ -278,7 +306,7 @@ final class StampProfilesStore: ObservableObject {
     }
 
     private func update(_ change: (inout StampProfile) -> Void) {
-        guard let index = profiles.firstIndex(where: { $0.id == selectedID }) else { return }
+        guard selectedScope == .local, let index = profiles.firstIndex(where: { $0.id == selectedID }) else { return }
         change(&profiles[index])
     }
     private func persist() {

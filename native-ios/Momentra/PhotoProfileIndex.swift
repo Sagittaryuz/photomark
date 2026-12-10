@@ -5,6 +5,8 @@ import CoreLocation
 struct CaptureProfileTag: Codable, Equatable {
     let id: UUID
     let name: String
+    var organizationID: UUID? = nil
+    var scope: String? = nil
 }
 
 struct CaptureProfileRecord: Codable {
@@ -41,9 +43,11 @@ enum PhotoProfileIndex {
         guard !FileManager.default.fileExists(atPath: file.path) else { return }
         let safeName = String(profile.name.prefix(60))
         try save(CaptureProfileRecord(captureID: captureID,
-                                      profile: CaptureProfileTag(id: profile.id, name: safeName),
+                                      profile: CaptureProfileTag(id: profile.id, name: safeName, organizationID: profile.organizationID, scope: profile.scope),
                                       captureDate: captureDate, localAssetID: nil, cloudMediaIDs: [],
-                                      latitude: location?.coordinate.latitude, longitude: location?.coordinate.longitude), to: file)
+                                      latitude: location?.coordinate.latitude, longitude: location?.coordinate.longitude,
+                                      organizationID: profile.organizationID,
+                                      organizationName: profile.organizationID == nil ? nil : safeName), to: file)
     }
 
     static func bindLocal(captureID: UUID, assetID: String, root: URL? = nil) throws {
@@ -86,7 +90,7 @@ enum PhotoProfileIndex {
             guard let data = try? Data(contentsOf: file), data.count <= 16384,
                   let record = try? JSONDecoder().decode(CaptureProfileRecord.self, from: data),
                   file.deletingPathExtension().lastPathComponent == record.captureID.uuidString else { continue }
-            let associated = record.organizationID.map { CaptureProfileTag(id: $0, name: record.organizationName ?? "Organização") }
+            let associated = record.organizationID.map { CaptureProfileTag(id: $0, name: record.organizationName ?? "Organização", organizationID: $0, scope: "organization") }
             let displayProfile = associated ?? record.profile
             lookup.captures[record.captureID] = displayProfile
             if let latitude = record.latitude, let longitude = record.longitude {

@@ -12,7 +12,7 @@ struct BusinessPublishProfileView: View {
         Form {
             Section("Carimbo da organização") {
                 Picker("Perfil pessoal", selection: $selectedID) {
-                    ForEach(profiles.profiles.filter { $0.id != profiles.personalID }) { profile in
+                    ForEach(profiles.editableStampProfiles) { profile in
                         Text(profile.name.isEmpty ? "Sem nome" : profile.name).tag(Optional(profile.id))
                     }
                 }

@@ -37,7 +37,10 @@ enum SharedPhotoImport {
         let expected = CloudFileFingerprint(byteCount: request.byteCount, sha256: request.sha256)
         guard try CloudFileFingerprint.read(source) == expected else { throw SharedPhotoIntake.Failure.integrity }
         let index = PhotoProfileIndex.load(root: appRoot)
-        if let existing = index.captures[id], existing.id != profile.id { throw SharedPhotoIntake.Failure.invalidRequest }
+        if let existing = index.captures[id],
+           existing.id != profile.id || existing.organizationID != target?.organizationID {
+            throw SharedPhotoIntake.Failure.invalidRequest
+        }
         if let existing = index.dates[id], existing != date { throw SharedPhotoIntake.Failure.invalidRequest }
         let folder = appRoot.appendingPathComponent("Originals", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
@@ -52,7 +55,8 @@ enum SharedPhotoImport {
             try FileManager.default.moveItem(at: temporary, to: original)
         }
         guard try CloudFileFingerprint.read(original) == expected else { throw SharedPhotoIntake.Failure.integrity }
-        let tag = CaptureProfileTag(id: profile.id, name: profile.name)
+        let tag = CaptureProfileTag(id: profile.id, name: profile.name, organizationID: target?.organizationID,
+                                    scope: target == nil ? "local" : "organization")
         let location = GalleryFileInformation(url: original).location
         try PhotoProfileIndex.register(captureID: id, profile: tag, captureDate: date, root: appRoot, location: location)
         var personalQueued = false, businessQueued = false

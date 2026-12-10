@@ -254,9 +254,9 @@ struct CameraScreen: View {
         photoStyleActive || showGrid
     }
 
-    private func selectCameraProfile(_ id: UUID) {
+    private func selectCameraProfile(_ reference: StampProfilesStore.Reference) {
         profileLocations.manualSelection()
-        stampProfiles.select(id)
+        stampProfiles.select(reference)
         profileLocationReady = true
     }
 
@@ -312,9 +312,10 @@ struct CameraScreen: View {
     }
 
     private func cameraProfileRow(_ profile: StampProfile, organization: Bool) -> some View {
-        let isSelected = profile.id == stampProfiles.selectedID
+        let reference = StampProfilesStore.Reference(id: profile.id, scope: organization ? .organization : .local)
+        let isSelected = reference == stampProfiles.selectedReference
         return Button {
-            selectCameraProfile(profile.id)
+            selectCameraProfile(reference)
             showingCameraProfiles = false
         } label: {
             HStack {
@@ -753,7 +754,7 @@ struct CameraScreen: View {
                     }
                     HStack {
                         Button {
-                            if let next = stampProfiles.nextProfileID {
+                            if let next = stampProfiles.nextProfileReference {
                                 selectCameraProfile(next)
                             }
                         } label: {
@@ -1278,6 +1279,7 @@ struct CameraScreen: View {
         trackedCamera
         .onChange(of: showMap) { _, _ in refreshAddress() }
         .onChange(of: stampProfiles.selectedID) { _, _ in refreshLogo(); refreshAddress(); publishCaptureContext() }
+        .onChange(of: stampProfiles.selectedScope) { _, _ in refreshLogo(); refreshAddress(); publishCaptureContext() }
         .onChange(of: stampProfiles.selected.effectiveLogoName) { _, _ in refreshLogo() }
         .onChange(of: stampProfiles.selected.additionalLogoNames) { _, _ in refreshLogo() }
         .onChange(of: stampProfiles.selected.layout) { _, _ in publishCaptureContext() }
@@ -1316,7 +1318,8 @@ struct CameraScreen: View {
         .modifier(SharedPhotoCatalogPublisher(catalog: SharedPhotoCatalogBuilder.make(
             personal: stampProfiles.profiles, organizations: stampProfiles.organizationProfiles,
             selectedID: stampProfiles.selectedID, currentUserID: businessIdentity.userID,
-            verified: businessIdentity.emailVerified, organizationUserID: stampProfiles.organizationIdentityUserID)))
+            verified: businessIdentity.emailVerified, organizationUserID: stampProfiles.organizationIdentityUserID,
+            defaultProfileID: stampProfiles.personalID, selectedOrganization: stampProfiles.isOrganizationSelected)))
         .task(id: "\(businessIdentity.userID ?? "")-\(businessIdentity.emailVerified)") {
             BusinessGalleryWarmup.shared.stop()
             if scenePhase == .active { BusinessGalleryWarmup.shared.start() }
@@ -1335,7 +1338,7 @@ struct CameraScreen: View {
             if advanceSharedPhoto { advanceSharedPhoto = false; Task { await scanSharedPhotos() } }
         }) { request in
             SharedPhotoReviewView(request: request,
-                profile: stampProfiles.availableProfiles.first(where: { $0.id == request.profileID }),
+                profile: stampProfiles.profile(for: .init(id: request.profileID, scope: request.ownerUserID == nil ? .local : .organization)),
                 save: saveSharedPhoto, didSave: { advanceSharedPhoto = true; refreshGalleryThumbnail() })
         }
         .sheet(item: $locationProfile) { profile in
@@ -1400,7 +1403,7 @@ struct CameraScreen: View {
     }
 
     private func saveSharedPhoto(_ request: SharedPhotoIntake.Request, date: Date) async throws {
-        guard let profile = stampProfiles.availableProfiles.first(where: { $0.id == request.profileID }) else {
+        guard let profile = stampProfiles.profile(for: .init(id: request.profileID, scope: request.ownerUserID == nil ? .local : .organization)) else {
             throw SharedPhotoIntake.Failure.invalidRequest
         }
         let target: BusinessCaptureTarget?
@@ -1950,9 +1953,23 @@ struct CameraScreen: View {
     private func resolveLocationProfile() {
         guard scenePhase == .active, !showSettings, stampEditorSection == nil, locationProfile == nil,
               !camera.isCapturing, !camera.isRecording, !camera.isFinishingRecording, countdown == 0 else { return }
+        let localIDs = Set(stampProfiles.profiles.map(\.id))
+        let collisions = localIDs.intersection(stampProfiles.organizationProfiles.map(\.id))
+        guard !profileLocations.hasEnabledAreas(for: collisions),
+              profileLocations.fallbackID.map({ !collisions.contains($0) }) ?? true else {
+            profileLocationReady = false
+            return
+        }
         let available = Set(stampProfiles.availableProfiles.map(\.id))
         let result = profileLocations.resolve(for: location.location, available: available, current: stampProfiles.selectedID)
-        if let selected = result.selection { stampProfiles.select(selected) }
+        if let selected = result.selection {
+            // Older location rules store only a UUID. Never guess its scope.
+            guard stampProfiles.availableProfiles.filter({ $0.id == selected }).count == 1 else {
+                profileLocationReady = false
+                return
+            }
+            stampProfiles.select(selected)
+        }
         profileLocationReady = result.ready
     }
 
@@ -2017,7 +2034,9 @@ struct CameraScreen: View {
                        saveToPhotos: effectiveLocalStorage,
                        style: MomentraPhotoStyle(rawValue: photoStyle) ?? .natural,
                        styleAdjustments: PhotoStyleAdjustments(tone: styleTone, color: styleColor, palette: stylePalette),
-                       profile: CaptureProfileTag(id: stampProfiles.selected.id, name: stampProfiles.selected.name),
+                       profile: CaptureProfileTag(id: stampProfiles.selected.id, name: stampProfiles.selected.name,
+                                                  organizationID: isBusiness ? stampProfiles.selectedID : nil,
+                                                  scope: isBusiness ? "organization" : "local"),
                        archivePlan: archivePlan, businessTarget: target, sessionID: captureSessionID,
                        mirrorFrontPhoto: mirrorFrontPhoto)
         if camera.isCapturing { sessionStartedCount += 1 }

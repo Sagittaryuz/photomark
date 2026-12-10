@@ -29,7 +29,7 @@ final class PhotoActionViewController: UIViewController {
 @MainActor
 private final class PhotoActionModel: ObservableObject {
     @Published var profiles: [SharedPhotoCatalog.Profile] = []
-    @Published var selectedID: UUID?
+    @Published var selectedKey: String?
     @Published var preview: UIImage?
     @Published var loading = true
     @Published var saving = false
@@ -48,7 +48,7 @@ private final class PhotoActionModel: ObservableObject {
             let catalog = try SharedPhotoCatalog.load(root: root)
             guard !catalog.profiles.isEmpty else { throw SharedPhotoIntake.Failure.invalidRequest }
             profiles = catalog.profiles
-            selectedID = catalog.selectedID ?? catalog.profiles.first?.id
+            selectedKey = catalog.profiles.first(where: { $0.id == catalog.selectedID && $0.organizationOwnerUserID == catalog.selectedOwnerUserID })?.selectionKey ?? catalog.profiles.first?.selectionKey
         } catch {
             loading = false
             problem = "Os perfis não estão disponíveis para esta ação. Abra o Photomark e confira a configuração."
@@ -90,7 +90,7 @@ private final class PhotoActionModel: ObservableObject {
     }
 
     func prepare() {
-        guard !saving, let source, let profile = profiles.first(where: { $0.id == selectedID }) else { return }
+        guard !saving, let source, let profile = profiles.first(where: { $0.selectionKey == selectedKey }) else { return }
         saving = true
         let id = profile.id, owner = profile.organizationOwnerUserID
         Task {
@@ -124,10 +124,10 @@ private struct PhotoActionView: View {
                 }
                 if model.loading { ProgressView("Preparando foto…") }
                 if !model.profiles.isEmpty && !model.prepared {
-                    Picker("Perfil do carimbo", selection: $model.selectedID) {
-                        ForEach(model.profiles) { profile in
+                    Picker("Perfil do carimbo", selection: $model.selectedKey) {
+                        ForEach(model.profiles, id: \.selectionKey) { profile in
                             Label(profile.name, systemImage: profile.organizationOwnerUserID == nil ? "person.fill" : "building.2.fill")
-                                .tag(Optional(profile.id))
+                                .tag(Optional(profile.selectionKey))
                         }
                     }
                     Button("Continuar") { model.prepare() }.disabled(model.loading || model.saving || model.preview == nil)

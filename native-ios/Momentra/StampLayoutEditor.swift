@@ -160,7 +160,7 @@ struct StampLayoutEditor: View {
         VStack(spacing: 8) {
             HStack {
                 Menu {
-                    ForEach(store.profiles.filter { $0.id != store.personalID }) { item in
+                    ForEach(store.editableStampProfiles) { item in
                         Button { FotomarcoHaptics.play(.editor); store.select(item.id) } label: {
                             if item.id == store.selectedID { Label(item.name, systemImage: "checkmark") }
                             else { Text(item.name) }

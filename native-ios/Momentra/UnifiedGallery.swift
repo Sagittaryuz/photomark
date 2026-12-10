@@ -33,6 +33,7 @@ struct OriginalsView: View {
     @State private var uploadFilter: GalleryUploadFilter = .all
     @State private var pendingUploadIDs = Set<UUID>()
     @State private var profile: UUID?
+    @State private var profileScope: StampProfilesStore.Scope?
     @State private var dateFilter: GalleryDateFilter?
     @State private var visibleHistoryCount = 90
     @State private var manualRefreshGeneration = 0
@@ -95,7 +96,9 @@ struct OriginalsView: View {
         let source = tab == .trash ? localTrash + remoteTrash : local + trackedPhotos + remote
         let captures = tab == .favorites ? Self.decode(captureFavorites) : []
         let cloud = tab == .favorites ? Self.decode(cloudFavorites) : []
-        let items = GalleryItem.grouped(source, origin: origin, profile: profile, destination: destination).filter {
+        let ambiguous = profile.map { id in stampProfiles.profiles.contains { $0.id == id } && stampProfiles.organizationProfiles.contains { $0.id == id } } ?? false
+        let items = GalleryItem.grouped(source, origin: origin, profile: profile, destination: destination,
+                                        profileScope: ambiguous ? profileScope?.rawValue : nil).filter {
             (tab != .favorites || $0.isFavorite(in: captures, cloud: cloud, device: deviceFavorites)) &&
             (dateFilter?.includes($0.date) ?? true) && uploadFilter.includes($0, pendingIDs: pendingUploadIDs)
         }.sorted {
@@ -249,6 +252,7 @@ struct OriginalsView: View {
         .onChange(of: destination) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .onChange(of: uploadFilter) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .onChange(of: profile) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
+        .onChange(of: profileScope) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .onChange(of: dateFilter) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .task(id: manualRefreshGeneration) {
             guard showsManualRefresh else { return }
@@ -447,10 +451,15 @@ struct OriginalsView: View {
 
     private var profileMenu: some View {
         Menu {
-            Button { FotomarcoHaptics.play(.gallery); profile = nil } label: { menuLabel("Todos os perfis", active: profile == nil) }
-            ForEach(stampProfiles.availableProfiles) { item in
-                Button { FotomarcoHaptics.play(.gallery); profile = item.id } label: {
-                    menuLabel(item.name.isEmpty ? "Sem nome" : item.name, active: profile == item.id)
+            Button { FotomarcoHaptics.play(.gallery); profile = nil; profileScope = nil } label: { menuLabel("Todos os perfis", active: profile == nil) }
+            ForEach(stampProfiles.profiles) { item in
+                Button { FotomarcoHaptics.play(.gallery); profile = item.id; profileScope = .local } label: {
+                    menuLabel(item.name.isEmpty ? "Sem nome" : item.name, active: profile == item.id && profileScope == .local)
+                }
+            }
+            ForEach(stampProfiles.organizationProfiles) { item in
+                Button { FotomarcoHaptics.play(.gallery); profile = item.id; profileScope = .organization } label: {
+                    menuLabel(item.name.isEmpty ? "Sem nome" : item.name, active: profile == item.id && profileScope == .organization)
                 }
             }
         } label: {
