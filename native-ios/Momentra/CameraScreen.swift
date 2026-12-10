@@ -232,6 +232,7 @@ struct CameraScreen: View {
     @State private var showLaunchMark = true
     @State private var launchMinimumElapsed = false
     @State private var showStyleStrip = false
+    @State private var styleNameFeedback: UUID?
     @State private var reorderCameraStyles = false
     @State private var styleScrubStart: String?
     @GestureState private var styleHoldActive = false
@@ -1126,6 +1127,7 @@ struct CameraScreen: View {
                 let returningFromBackground = didEnterBackground
                 if returningFromBackground {
                     didEnterBackground = false
+                    styleNameFeedback = nil
                     returnToCamera()
                     mode = .photo
                     pinchZoom = nil
@@ -1523,17 +1525,29 @@ struct CameraScreen: View {
                 setStyleStrip(!showStyleStrip)
             } label: {
                 HStack(spacing: 6) {
-                    CameraStyleName(name: (MomentraPhotoStyle(rawValue: photoStyle) ?? .natural).rawValue)
-                    Image(systemName: showStyleStrip ? "chevron.up" : "chevron.down")
-                        .font(.caption2.weight(.semibold))
+                    if styleNameFeedback != nil {
+                        CameraStyleName(name: (MomentraPhotoStyle(rawValue: photoStyle) ?? .natural).rawValue)
+                            .transition(.opacity)
+                    } else {
+                        Image(systemName: "camera.filters")
+                            .font(.system(size: 17, weight: .semibold))
+                            .accessibilityHidden(true)
+                    }
+                    if showStyleStrip || styleNameFeedback != nil {
+                        Image(systemName: showStyleStrip ? "chevron.up" : "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .accessibilityHidden(true)
+                    }
                 }
                 .padding(.horizontal, 12)
-                .frame(minHeight: 44)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Capsule())
                 .modifier(GalleryControlSurface(rounded: true, tint: .white))
                 .environment(\.colorScheme, .dark)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Estilos fotográficos")
+            .accessibilityValue((MomentraPhotoStyle(rawValue: photoStyle) ?? .natural).rawValue)
             .accessibilityIdentifier("camera.styles.active")
             .accessibilityHint("Toque para abrir os estilos ou segure e arraste para mudar de estilo.")
             .highPriorityGesture(LongPressGesture(minimumDuration: 0.35, maximumDistance: 14)
@@ -1553,6 +1567,7 @@ struct CameraScreen: View {
                     if let style = PhotoStyleOrder.scrub(from: origin, distance: drag.translation.width, in: order),
                        photoStyle != style.rawValue {
                         photoStyle = style.rawValue
+                        showSwipedStyleName()
                         FotomarcoHaptics.play(.buttons)
                     }
                 }
@@ -1587,7 +1602,20 @@ struct CameraScreen: View {
             guard !Task.isCancelled, !styleHoldActive, !styleStripScrolling, !reorderCameraStyles else { return }
             setStyleStrip(false)
         }
-        .onDisappear { setStyleStrip(false) }
+        .task(id: styleNameFeedback) {
+            guard let token = styleNameFeedback else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            guard !Task.isCancelled, styleNameFeedback == token else { return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { styleNameFeedback = nil }
+        }
+        .onDisappear {
+            setStyleStrip(false)
+            styleNameFeedback = nil
+        }
+    }
+
+    private func showSwipedStyleName() {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { styleNameFeedback = UUID() }
     }
 
     private func setStyleStrip(_ visible: Bool) {
@@ -1605,6 +1633,7 @@ struct CameraScreen: View {
         guard let next = PhotoStyleOrder.next(after: photoStyle, in: order) else { return }
         FotomarcoHaptics.play(.buttons)
         photoStyle = next.rawValue
+        showSwipedStyleName()
     }
 
     private func openGallery() {

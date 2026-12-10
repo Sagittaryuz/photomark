@@ -3,12 +3,12 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.100"
+    static let version = "0.1.102"
     static let items = [
-        "A tela de carregamento só aparece se a localização do perfil demorar mais de um segundo.",
+        "A abertura dura pelo menos um segundo. O indicador só aparece se o app ainda estiver carregando.",
         "Se a localização não for definida em três segundos, a câmera fica no perfil Pessoal, sem carimbo.",
         "Crie carimbos com um perfil nomeado. O nome Pessoal é reservado.",
-        "Deslize para a direita na câmera para avançar ao próximo estilo fotográfico."
+        "Ao deslizar para trocar o filtro, o nome aparece por dois segundos. O ícone abre os estilos sobre a câmera ao vivo."
     ]
 
     static func items(for version: String) -> [String] {

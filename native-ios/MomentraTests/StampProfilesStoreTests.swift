@@ -100,6 +100,7 @@ final class StampProfilesStoreTests: XCTestCase {
 
     func testDraftChangesPersistOnlyAfterSaving() {
         let original = StampProfilesStore(defaults: defaults)
+        XCTAssertTrue(original.create(named: "Projeto"))
         let initial = original.selected
         let draft = StampProfilesStore(draftOf: original)
         draft.rename("Obra")
