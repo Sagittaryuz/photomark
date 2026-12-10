@@ -98,7 +98,7 @@ struct OriginalsView: View {
         let cloud = tab == .favorites ? Self.decode(cloudFavorites) : []
         let ambiguous = profile.map { id in stampProfiles.profiles.contains { $0.id == id } && stampProfiles.organizationProfiles.contains { $0.id == id } } ?? false
         let items = GalleryItem.grouped(source, origin: origin, profile: profile, destination: destination,
-                                        profileScope: ambiguous ? profileScope?.rawValue : nil).filter {
+                                        profileScope: ambiguous ? (profileScope?.rawValue ?? "unknown") : nil).filter {
             (tab != .favorites || $0.isFavorite(in: captures, cloud: cloud, device: deviceFavorites)) &&
             (dateFilter?.includes($0.date) ?? true) && uploadFilter.includes($0, pendingIDs: pendingUploadIDs)
         }.sorted {
