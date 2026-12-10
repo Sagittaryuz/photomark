@@ -370,8 +370,9 @@ private struct ArchiveAccountGallery: View {
     private var groups: [GalleryGroup<ArchiveGalleryPhoto>] {
         GalleryGrouping.groups(photos, date: date, profile: { photo in
             guard let tag = profileLookup.captures[photo.captureID] ?? photo.profile else { return nil }
+            guard tag.scope != "organization", !stampProfiles.hasAmbiguousID(tag.id) || tag.scope == "local" else { return tag }
             let liveProfile = stampProfiles.profiles.first { $0.id == tag.id }
-            return CaptureProfileTag(id: tag.id, name: liveProfile?.name ?? tag.name)
+            return CaptureProfileTag(id: tag.id, name: liveProfile?.name ?? tag.name, organizationID: tag.organizationID, scope: tag.scope)
         })
     }
 

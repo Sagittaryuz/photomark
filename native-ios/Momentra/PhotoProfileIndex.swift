@@ -194,7 +194,7 @@ struct GalleryGroup<Item>: Identifiable {
     let profile: CaptureProfileTag?
     let items: [Item]
     var showsProfile = true
-    var id: String { "\(date?.timeIntervalSince1970 ?? -1)|\(profile?.id.uuidString ?? "none")" }
+    var id: String { "\(date?.timeIntervalSince1970 ?? -1)|\(profile?.scope ?? "unknown")|\(profile?.id.uuidString ?? "none")" }
     var title: String {
         let locale = Locale(identifier: "pt_BR")
         let dateTitle = date.map { $0.formatted(.dateTime.day().month(.wide).year().locale(locale)) } ?? "Sem data"
@@ -213,13 +213,14 @@ enum GalleryGrouping {
     private struct Key: Hashable {
         let date: Date?
         let profileID: UUID?
+        let scope: String?
     }
     static func groups<Item>(_ items: [Item], date: (Item) -> Date?, profile: (Item) -> CaptureProfileTag?) -> [GalleryGroup<Item>] {
         let calendar = Calendar.current
         var values: [Key: (CaptureProfileTag?, [Item])] = [:]
         for item in items {
             let tag = profile(item)
-            let key = Key(date: date(item).map { calendar.startOfDay(for: $0) }, profileID: tag?.id)
+            let key = Key(date: date(item).map { calendar.startOfDay(for: $0) }, profileID: tag?.id, scope: tag?.scope)
             if values[key] == nil { values[key] = (tag, []) }
             values[key]?.1.append(item)
         }

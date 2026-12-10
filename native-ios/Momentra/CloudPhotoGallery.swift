@@ -18,8 +18,9 @@ struct CloudPhotoGallery: View {
                 profileLookup.cloud[PhotoProfileIndex.cloudKey(owner: owner, mediaID: item.id)]
             }
             guard let tag = locallyRecorded ?? CloudProfileFilename.decode(item.name) else { return nil }
+            guard tag.scope != "organization", !stampProfiles.hasAmbiguousID(tag.id) || tag.scope == "local" else { return tag }
             guard let profile = stampProfiles.profiles.first(where: { $0.id == tag.id }) else { return tag }
-            return CaptureProfileTag(id: tag.id, name: profile.name)
+            return CaptureProfileTag(id: tag.id, name: profile.name, organizationID: tag.organizationID, scope: tag.scope)
         })
     }
 

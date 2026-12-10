@@ -33,8 +33,9 @@ struct DevicePhotoGallery: View {
     private var groups: [GalleryGroup<DeviceAsset>] {
         GalleryGrouping.groups(assets, date: { $0.asset.creationDate }, profile: { item in
             guard let tag = profileLookup.assets[item.id] else { return nil }
+            guard tag.scope != "organization", !stampProfiles.hasAmbiguousID(tag.id) || tag.scope == "local" else { return tag }
             guard let profile = stampProfiles.profiles.first(where: { $0.id == tag.id }) else { return tag }
-            return CaptureProfileTag(id: tag.id, name: profile.name)
+            return CaptureProfileTag(id: tag.id, name: profile.name, organizationID: tag.organizationID, scope: tag.scope)
         })
     }
 

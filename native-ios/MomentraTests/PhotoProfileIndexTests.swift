@@ -3,6 +3,14 @@ import CoreLocation
 @testable import Momentra
 
 final class PhotoProfileIndexTests: XCTestCase {
+    func testGroupingSeparatesEqualIDsByScope() {
+        let id = UUID(), date = Date(timeIntervalSince1970: 1_700_000_000)
+        let local = CaptureProfileTag(id: id, name: "Obra", scope: "local")
+        let org = CaptureProfileTag(id: id, name: "Obra", organizationID: id, scope: "organization")
+        let groups = GalleryGrouping.groups([local, org], date: { _ in date }, profile: { $0 })
+        XCTAssertEqual(groups.count, 2)
+        XCTAssertEqual(Set(groups.map(\.id)).count, 2)
+    }
     func testOrganizationScopeSurvivesRegistrationAndCannotBePersonalBatch() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
