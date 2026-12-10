@@ -193,7 +193,9 @@ struct ProfileLocationSettingsView: View {
             Section {
                 Picker("Fora das áreas", selection: $fallback) {
                     Text("Perfil anterior").tag(Optional<UUID>.none)
-                    ForEach(profiles) { item in Text(item.name.isEmpty ? "Sem nome" : item.name).tag(Optional(item.id)) }
+                    ForEach(profiles.filter { candidate in profiles.filter { $0.id == candidate.id }.count == 1 }) { item in
+                        Text(item.name.isEmpty ? "Sem nome" : item.name).tag(Optional(item.id))
+                    }
                 }
             } footer: { Text("Esta escolha vale para todos os perfis. Ao sair de todas as áreas, o perfil escolhido será aplicado. As áreas são verificadas enquanto o Photomark está aberto e precisam de permissão de localização. A localização pode demorar a atualizar.") }
         }
@@ -202,7 +204,7 @@ struct ProfileLocationSettingsView: View {
             ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) { Button("Salvar") {
                 if rules.save(profile.id, areas: areas, fallback: fallback) { dismiss() } else { hasConflict = true }
-            } }
+            }.disabled(fallback.map { id in profiles.filter { $0.id == id }.count != 1 } ?? false) }
         }
         .alert("Áreas sobrepostas", isPresented: $hasConflict) {
             Button("OK", role: .cancel) {}

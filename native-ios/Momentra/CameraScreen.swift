@@ -303,7 +303,12 @@ struct CameraScreen: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(stampProfiles.hasAmbiguousID(stampProfiles.selectedID))
                 .accessibilityIdentifier("camera.profile.location")
+                if stampProfiles.hasAmbiguousID(stampProfiles.selectedID) {
+                    Text("A localização automática não está disponível para perfis com identificador compartilhado.")
+                        .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12)
+                }
             }
             .padding(8)
         }

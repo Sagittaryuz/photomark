@@ -201,7 +201,7 @@ struct StampLayoutEditor: View {
                     Image(systemName: "location.circle.fill").foregroundStyle(.yellow)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Ativação por localização").font(.subheadline.weight(.semibold))
-                        Text(originalStore.availableProfiles.contains(where: { $0.id == store.selectedID }) ? "Escolha os locais e raios deste perfil" : "Salve o perfil para configurar locais")
+                        Text(originalStore.hasAmbiguousID(store.selectedID) ? "Indisponível para identificadores compartilhados" : (originalStore.profiles.contains(where: { $0.id == store.selectedID }) ? "Escolha os locais e raios deste perfil" : "Salve o perfil para configurar locais"))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -210,7 +210,7 @@ struct StampLayoutEditor: View {
                     .modifier(GalleryControlSurface(rounded: true))
             }
             .buttonStyle(.plain)
-            .disabled(!originalStore.availableProfiles.contains(where: { $0.id == store.selectedID }))
+            .disabled(!originalStore.profiles.contains(where: { $0.id == store.selectedID }) || originalStore.hasAmbiguousID(store.selectedID))
             .accessibilityHint("Salve o perfil antes de configurar os locais.")
             Picker("Modelo", selection: Binding(
                 get: { layout.wrappedValue.template },

@@ -3,6 +3,18 @@ import CoreLocation
 @testable import Momentra
 
 final class PhotoProfileIndexTests: XCTestCase {
+    func testOrganizationScopeSurvivesRegistrationAndCannotBePersonalBatch() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let capture = UUID(), sharedID = UUID()
+        let tag = CaptureProfileTag(id: sharedID, name: "Obra", organizationID: sharedID, scope: "organization")
+        try PhotoProfileIndex.register(captureID: capture, profile: tag, root: root)
+        XCTAssertEqual(PhotoProfileIndex.load(root: root).captures[capture], tag)
+        XCTAssertFalse(PhotoProfileIndex.permitsPersonalBatch(captureID: capture, profileID: sharedID, requireRecord: true, root: root))
+        let invalid = CaptureProfileTag(id: sharedID, name: "Obra", organizationID: UUID(), scope: "organization")
+        XCTAssertThrowsError(try PhotoProfileIndex.register(captureID: UUID(), profile: invalid, root: root))
+    }
+
     func testCloudDiscoveredLegacyAssociationRetainsExistingProfile() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

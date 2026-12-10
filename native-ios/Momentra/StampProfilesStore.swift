@@ -156,6 +156,9 @@ final class StampProfilesStore: ObservableObject {
 
     var availableProfiles: [StampProfile] { profiles + organizationProfiles }
     var editableStampProfiles: [StampProfile] { profiles.filter { $0.id != personalID } }
+    func hasAmbiguousID(_ id: UUID) -> Bool {
+        profiles.contains { $0.id == id } && organizationProfiles.contains { $0.id == id }
+    }
     var nextProfileReference: Reference? {
         let ordered = profiles.map { Reference(id: $0.id, scope: .local) } + organizationProfiles.map { Reference(id: $0.id, scope: .organization) }
         guard ordered.count > 1 else { return nil }
