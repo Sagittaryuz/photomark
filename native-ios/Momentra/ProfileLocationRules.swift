@@ -58,6 +58,9 @@ final class ProfileLocationRules: ObservableObject {
     func hasEnabledAreas(for ids: Set<UUID>) -> Bool {
         areas.contains { $0.enabled && $0.isValid && ids.contains($0.profileID) }
     }
+    func hasAmbiguousStoredReference(in ids: Set<UUID>) -> Bool {
+        hasEnabledAreas(for: ids) || [fallbackID, activeID, previousID].contains { $0.map(ids.contains) ?? false }
+    }
     func areas(for profileID: UUID) -> [ProfileArea] { areas.filter { $0.profileID == profileID } }
     func conflicts(for area: ProfileArea) -> [ProfileArea] {
         guard area.isValid else { return [] }

@@ -22,7 +22,7 @@ final class CameraProfileBadgeTests: XCTestCase {
 
         let longName = "Equipe de fiscalização e qualidade do Complexo Social"
         for width in [CGFloat(110), 150, 400] {
-            for name in ["Pessoal", "JMD Hamoa", longName] {
+            for name in ["Padrão", "JMD Hamoa", longName] {
                 for (organization, automatic) in [(false, false), (true, true)] {
                     let badge = size(name, width: width, organization: organization, automatic: automatic)
                     XCTAssertEqual(badge.height, CameraProfileBadge.capsuleHeight, accuracy: 0.5)
@@ -31,7 +31,7 @@ final class CameraProfileBadgeTests: XCTestCase {
             }
         }
 
-        XCTAssertGreaterThan(size(longName, width: 400).width, size("Pessoal", width: 400).width)
+        XCTAssertGreaterThan(size(longName, width: 400).width, size("Padrão", width: 400).width)
         XCTAssertEqual(size("JMD Hamoa", width: 150).width,
                        size("JMD Hamoa", width: 150, organization: true, automatic: true).width, accuracy: 0.5)
     }

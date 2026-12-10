@@ -4,6 +4,18 @@ import CoreLocation
 
 @MainActor
 final class ProfileLocationRulesTests: XCTestCase {
+    func testLegacyAmbiguousAreaOrFallbackIsDetected() throws {
+        let suite = "ProfileLocationRulesTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let rules = ProfileLocationRules(defaults: defaults)
+        let areaID = UUID(), fallbackID = UUID(), other = UUID()
+        let area = ProfileArea(profileID: areaID, name: "Obra", latitude: -17.88, longitude: -51.72, radius: 200)
+        XCTAssertTrue(rules.save(areaID, areas: [area], fallback: fallbackID))
+        XCTAssertTrue(rules.hasAmbiguousStoredReference(in: [areaID]))
+        XCTAssertTrue(rules.hasAmbiguousStoredReference(in: [fallbackID]))
+        XCTAssertFalse(rules.hasAmbiguousStoredReference(in: [other]))
+    }
     func testOverlappingAreasFromDifferentProfilesCannotBeSaved() throws {
         let suite = "ProfileLocationRulesTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

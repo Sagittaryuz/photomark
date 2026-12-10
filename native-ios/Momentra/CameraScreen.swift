@@ -1963,8 +1963,7 @@ struct CameraScreen: View {
               !camera.isCapturing, !camera.isRecording, !camera.isFinishingRecording, countdown == 0 else { return }
         let localIDs = Set(stampProfiles.profiles.map(\.id))
         let collisions = localIDs.intersection(stampProfiles.organizationProfiles.map(\.id))
-        guard !profileLocations.hasEnabledAreas(for: collisions),
-              profileLocations.fallbackID.map({ !collisions.contains($0) }) ?? true else {
+        guard !profileLocations.hasAmbiguousStoredReference(in: collisions) else {
             profileLocationReady = false
             return
         }
