@@ -3,11 +3,11 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.103"
+    static let version = "0.1.104"
     static let items = [
-        "A câmera frontal começa em 1,5×.",
-        "Escolha o estilo fotográfico nas opções inferiores.",
-        "O nome do perfil fica alinhado ao botão."
+        "O editor de carimbos mantém os controles de perfil e os botões de navegação separados.",
+        "Os cabeçalhos e controles de navegação foram alinhados entre as telas.",
+        "A cápsula do perfil mantém altura e posição ao trocar de nome."
     ]
 
     static func items(for version: String) -> [String] {
