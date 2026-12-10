@@ -1096,7 +1096,6 @@ struct CameraScreen: View {
                 let returningFromBackground = didEnterBackground
                 if returningFromBackground {
                     didEnterBackground = false
-                    styleNameFeedback = nil
                     returnToCamera()
                     mode = .photo
                     pinchZoom = nil
