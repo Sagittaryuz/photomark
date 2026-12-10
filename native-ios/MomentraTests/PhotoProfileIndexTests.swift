@@ -44,7 +44,7 @@ final class PhotoProfileIndexTests: XCTestCase {
         try PhotoProfileIndex.bindLocal(captureID: old, assetID: "asset", root: root)
         XCTAssertEqual(try PhotoProfileIndex.associateLegacyCaptures(organizationID: org, name: "JMD Hamoa", before: Date(timeIntervalSince1970: 200), root: root), 1)
         let index = PhotoProfileIndex.load(root: root)
-        XCTAssertEqual(index.captures[old], CaptureProfileTag(id: org, name: "JMD Hamoa"))
+        XCTAssertEqual(index.captures[old], CaptureProfileTag(id: org, name: "JMD Hamoa", organizationID: org, scope: "organization"))
         XCTAssertEqual(index.assets["asset"]?.id, org)
         XCTAssertEqual(index.captures[newer], original)
         XCTAssertEqual(try PhotoProfileIndex.associateLegacyCaptures(organizationID: org, name: "JMD Hamoa", before: Date(timeIntervalSince1970: 200), root: root), 0)

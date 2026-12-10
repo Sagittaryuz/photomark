@@ -3,6 +3,21 @@ import XCTest
 
 @MainActor
 final class GalleryDuplicateTests: XCTestCase {
+    func testAmbiguousProfileUUIDRequiresMatchingScope() {
+        let profileID = UUID(), date = Date(timeIntervalSince1970: 1_700_000_000)
+        func item(_ scope: String?) -> GalleryItem {
+            let id = UUID()
+            let file = OriginalFile(url: URL(fileURLWithPath: "/Processed/" + id.uuidString + ".jpg"), isVideo: false, isProcessed: true, date: date)
+            return GalleryItem(source: .capture(file), date: date,
+                               profile: CaptureProfileTag(id: profileID, name: "Obra", scope: scope))
+        }
+        let local = item("local"), organization = item("organization"), unknown = item(nil)
+        let source = [local, organization, unknown]
+        XCTAssertEqual(GalleryItem.grouped(source, origin: nil, profile: profileID, profileScope: "local").map(\.id), [local.id])
+        XCTAssertEqual(GalleryItem.grouped(source, origin: nil, profile: profileID, profileScope: "organization").map(\.id), [organization.id])
+        XCTAssertEqual(GalleryItem.grouped(source, origin: nil, profile: profileID).count, 3)
+    }
+
     func testUploadFilterUsesCaptureIdentityAndActualCloudCopies() throws {
         let id = UUID(), date = Date(timeIntervalSince1970: 1_700_000_000)
         let local = GalleryItem(source: .capture(.init(url: URL(fileURLWithPath: "/Processed/" + id.uuidString + ".jpg"),

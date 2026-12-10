@@ -17,8 +17,9 @@ enum SharedPhotoCatalogBuilder {
                 SharedPhotoCatalog.Profile(id: $0.id, name: name($0), organizationOwnerUserID: user)
             }
         }
+        let maySelectOrganization = verified && currentUserID != nil && currentUserID == organizationUserID
         let owner = selectedOrganization ? currentUserID : nil
-        let selected = profiles.contains { $0.id == selectedID && $0.organizationOwnerUserID == owner } ? selectedID : nil
+        let selected = (!selectedOrganization || maySelectOrganization) && profiles.contains { $0.id == selectedID && $0.organizationOwnerUserID == owner } ? selectedID : nil
         return SharedPhotoCatalog(profiles: profiles, selectedID: selected, selectedOwnerUserID: selected == nil ? nil : owner)
     }
 }

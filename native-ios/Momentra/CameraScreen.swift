@@ -1403,6 +1403,9 @@ struct CameraScreen: View {
     }
 
     private func saveSharedPhoto(_ request: SharedPhotoIntake.Request, date: Date) async throws {
+        guard request.ownerUserID != nil || request.profileID != stampProfiles.personalID else {
+            throw SharedPhotoIntake.Failure.invalidRequest
+        }
         guard let profile = stampProfiles.profile(for: .init(id: request.profileID, scope: request.ownerUserID == nil ? .local : .organization)) else {
             throw SharedPhotoIntake.Failure.invalidRequest
         }

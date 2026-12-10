@@ -54,5 +54,8 @@ final class SharedPhotoCatalogTests: XCTestCase {
         XCTAssertEqual(catalog.selectedOwnerUserID, "member")
         XCTAssertFalse(catalog.profiles.contains(where: { $0.id == defaultID }))
         XCTAssertEqual(try JSONDecoder().decode(SharedPhotoCatalog.self, from: JSONEncoder().encode(catalog)), catalog)
+        let signedOut = SharedPhotoCatalogBuilder.make(personal: [local], organizations: [business], selectedID: id,
+            currentUserID: nil, verified: false, organizationUserID: nil, selectedOrganization: true)
+        XCTAssertNil(signedOut.selectedID)
     }
 }
