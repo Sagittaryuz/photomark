@@ -23,12 +23,14 @@ struct SharedPhotoCatalog: Codable, Equatable {
     private enum CodingKeys: String, CodingKey { case profiles, selectedID, selectedOwnerUserID }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        profiles = try values.decode([Profile].self, forKey: .profiles)
-        selectedID = try values.decodeIfPresent(UUID.self, forKey: .selectedID)
+        let decodedProfiles = try values.decode([Profile].self, forKey: .profiles)
+        let decodedSelection = try values.decodeIfPresent(UUID.self, forKey: .selectedID)
+        profiles = decodedProfiles
+        selectedID = decodedSelection
         if values.contains(.selectedOwnerUserID) {
             selectedOwnerUserID = try values.decodeIfPresent(String.self, forKey: .selectedOwnerUserID)
         } else {
-            let matches = profiles.filter { $0.id == selectedID }
+            let matches = decodedProfiles.filter { $0.id == decodedSelection }
             selectedOwnerUserID = matches.count == 1 ? matches.first?.organizationOwnerUserID : nil
         }
     }
