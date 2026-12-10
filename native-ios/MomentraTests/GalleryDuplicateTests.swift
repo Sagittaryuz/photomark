@@ -13,8 +13,9 @@ final class GalleryDuplicateTests: XCTestCase {
         }
         let local = item("local"), organization = item("organization"), unknown = item(nil)
         let source = [local, organization, unknown]
-        XCTAssertEqual(GalleryItem.grouped(source, origin: nil, profile: profileID, profileScope: "local").map(\.id), [local.id])
-        XCTAssertEqual(GalleryItem.grouped(source, origin: nil, profile: profileID, profileScope: "organization").map(\.id), [organization.id])
+        XCTAssertEqual(GalleryItem.grouped(source, origin: nil, profile: profileID, profileScope: "local", requiresKnownScope: true).map(\.id), [local.id])
+        XCTAssertEqual(GalleryItem.grouped(source, origin: nil, profile: profileID, profileScope: "organization", requiresKnownScope: true).map(\.id), [organization.id])
+        XCTAssertEqual(GalleryItem.grouped(source, origin: nil, profile: profileID, profileScope: "local").count, 2)
         XCTAssertEqual(GalleryItem.grouped(source, origin: nil, profile: profileID).count, 3)
     }
 

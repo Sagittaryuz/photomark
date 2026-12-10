@@ -77,6 +77,18 @@ final class StampProfilesStoreTests: XCTestCase {
         XCTAssertEqual(store.profiles.first(where: { $0.id == user.id }), user)
     }
 
+    func testRenameOnlyTargetsDefaultIdentifiedBySavedID() throws {
+        let formerDefault = StampProfile(name: "Pessoal")
+        let userProfile = StampProfile(name: "Pessoal", note: "Perfil criado pelo usuário")
+        defaults.set(try JSONEncoder().encode([formerDefault, userProfile]), forKey: "native.stamp.layoutProfiles.v1")
+        defaults.set(formerDefault.id.uuidString, forKey: "native.stamp.personalProfileID.v1")
+        let store = StampProfilesStore(defaults: defaults)
+        XCTAssertEqual(store.personalID, formerDefault.id)
+        XCTAssertEqual(store.profiles.first(where: { $0.id == formerDefault.id })?.name, "Padrão")
+        XCTAssertEqual(store.profiles.first(where: { $0.id == userProfile.id })?.name, "Pessoal")
+        XCTAssertEqual(store.profiles.first(where: { $0.id == userProfile.id })?.note, "Perfil criado pelo usuário")
+    }
+
     func testLocalAndOrganizationCanShareUUIDWithoutSharingSelectionOrDeletion() {
         let store = StampProfilesStore(defaults: defaults)
         XCTAssertTrue(store.create(named: "Projeto"))
