@@ -37,6 +37,12 @@ enum PhotoProfileIndex {
     private static let lock = NSLock()
 
     static func register(captureID: UUID, profile: CaptureProfileTag, captureDate: Date? = nil, root: URL? = nil, location: CLLocation? = nil) throws {
+        guard profile.organizationID == nil || profile.organizationID == profile.id,
+              profile.scope == nil || profile.scope == "local" || profile.scope == "organization",
+              profile.scope != "organization" || profile.organizationID == profile.id,
+              profile.scope != "local" || profile.organizationID == nil else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
         lock.lock(); defer { lock.unlock() }
         let directory = try indexDirectory(root: root)
         let file = directory.appendingPathComponent(captureID.uuidString + ".json")

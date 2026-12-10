@@ -1003,6 +1003,8 @@ struct OriginalsView: View {
         guard !stampProfiles.isOrganizationSelected, !item.isVideo, item.trashedAt == nil,
               let profileID = item.profile?.id, stampProfiles.profiles.contains(where: { $0.id == profileID }),
               let captureID = item.captureIDForUpload else { return false }
+        if stampProfiles.organizationProfiles.contains(where: { $0.id == profileID }), item.profile?.scope != "local" { return false }
+        if item.profile?.scope == "organization" { return false }
         return !pendingUploadIDs.contains(captureID)
     }
 
