@@ -1,7 +1,12 @@
 import SwiftUI
 
 struct CameraProfileBadge: View {
-    static let dropIntoButton: CGFloat = 4
+    static let circleDiameter: CGFloat = 54
+    // Match the Personal badge: its bottom stays 1 pt inside the ring's top,
+    // regardless of name height, icon, or the surrounding hit area.
+    static func anchor(in controlHeight: CGFloat) -> CGFloat {
+        (controlHeight - circleDiameter) / 2 + 1
+    }
 
     let name: String
     let organization: Bool

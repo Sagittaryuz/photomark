@@ -364,7 +364,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
 
     private func resetZoom(for device: AVCaptureDevice) {
         let scale = zoomScale(for: device)
-        if let factor = scale.deviceFactor(for: 1) {
+        if let factor = scale.defaultDeviceFactor(frontFacing: device.position == .front) {
             do {
                 try device.lockForConfiguration()
                 device.videoZoomFactor = factor

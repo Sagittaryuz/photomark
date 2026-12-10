@@ -9,12 +9,11 @@ import CoreMotion
 
 enum CameraHorizontalSwipe: Equatable {
     case openGallery
-    case nextStyle
 
     static func route(_ translation: CGSize) -> Self? {
-        let width = abs(translation.width)
-        guard width >= 82, width > abs(translation.height) * 1.35 else { return nil }
-        return translation.width > 0 ? .nextStyle : .openGallery
+        let distance = -translation.width
+        guard distance >= 82, distance > abs(translation.height) * 1.35 else { return nil }
+        return .openGallery
     }
 }
 
@@ -231,18 +230,6 @@ struct CameraScreen: View {
     @State private var launchMarkID = UUID()
     @State private var showLaunchMark = true
     @State private var launchMinimumElapsed = false
-    @State private var showStyleStrip = false
-    @State private var styleNameFeedback: UUID?
-    @State private var reorderCameraStyles = false
-    @State private var styleScrubStart: String?
-    @GestureState private var styleHoldActive = false
-    @State private var styleStripFrame: CGRect = .null
-    @State private var styleStripActivity = UUID()
-    @State private var styleStripScrolling = false
-    @AppStorage(PhotoStyleOrder.storageKey) private var cameraStyleOrder = ""
-    @AppStorage(PhotoStyleOrder.usageKey) private var cameraStyleUsage = Data()
-
-
     private var waitingForLaunchProfile: Bool {
         profileLocations.hasEnabledAreas && !profileLocationReady
     }
@@ -331,13 +318,14 @@ struct CameraScreen: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private func cameraOptionLabel(_ title: String, symbol: String, active: Bool = false) -> some View {
+    private func cameraOptionLabel(_ title: String, symbol: String, active: Bool = false, showActiveRing: Bool = false) -> some View {
         VStack(spacing: 10) {
             Image(systemName: symbol)
                 .font(.system(size: 25, weight: .medium))
                 .foregroundStyle(active ? Color.yellow : Color.white)
                 .frame(width: 66, height: 66)
                 .background(.black.opacity(0.5), in: Circle())
+                .overlay { if showActiveRing && active { Circle().stroke(.yellow, lineWidth: 2) } }
             Text(title.uppercased()).font(.caption.weight(.medium))
                 .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
         }
@@ -368,8 +356,9 @@ struct CameraScreen: View {
                         CameraPhotoStylesView(selected: $photoStyle, tone: $styleTone, color: $styleColor, palette: $stylePalette)
                             .onAppear { showingStyleEditor = true; cameraOptionsDetent = .height(260) }
                             .onDisappear { showingStyleEditor = false; cameraOptionsDetent = .medium }
-                    } label: { cameraOptionLabel("Estilos", symbol: "camera.filters", active: photoStyleActive) }
+                    } label: { cameraOptionLabel("Estilos", symbol: "camera.filters", active: photoStyleActive, showActiveRing: true) }
                     .accessibilityIdentifier("camera.options.styles")
+                    .accessibilityValue(photoStyleActive ? photoStyle : "Sem estilo ativo")
                     .disabled(mode == .video)
                     Button { FotomarcoHaptics.play(.buttons); showGrid.toggle() } label: {
                         cameraOptionLabel("Grade", symbol: "grid", active: showGrid)
@@ -663,7 +652,7 @@ struct CameraScreen: View {
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 18)
                             .onChanged { gesture in
-                                guard cameraSurfaceVisible, !showStyleStrip, !showingZoomDial, pinchZoom == nil,
+                                guard cameraSurfaceVisible, !showingZoomDial, pinchZoom == nil,
                                       !camera.isRecording, !camera.isFinishingRecording, !camera.isCapturing,
                                       countdown == 0 else { return }
                                 let movement = gesture.translation
@@ -675,17 +664,12 @@ struct CameraScreen: View {
                             }
                             .onEnded { gesture in
                                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { gallerySwipeProgress = 0 }
-                                guard cameraSurfaceVisible, !showStyleStrip, !showingZoomDial, pinchZoom == nil,
+                                guard cameraSurfaceVisible, !showingZoomDial, pinchZoom == nil,
                                       !camera.isRecording, !camera.isFinishingRecording, !camera.isCapturing,
                                       countdown == 0,
-                                      let action = CameraHorizontalSwipe.route(gesture.translation) else { return }
-                                switch action {
-                                case .openGallery:
-                                    FotomarcoHaptics.play(.gallery)
-                                    openGallery()
-                                case .nextStyle:
-                                    advancePhotoStyle()
-                                }
+                                      CameraHorizontalSwipe.route(gesture.translation) == .openGallery else { return }
+                                FotomarcoHaptics.play(.gallery)
+                                openGallery()
                             }
                     )
                     .position(x: previewFrame.midX, y: previewFrame.midY)
@@ -697,9 +681,6 @@ struct CameraScreen: View {
                 }
                 VStack(spacing: 0) {
                     cameraHeader
-                    if mode == .photo && !camera.isRecording && !camera.isFinishingRecording && !showCameraOptions {
-                        cameraStyleControl
-                    }
                     if camera.processingPhotos > 0 && !camera.isRecording {
                         Text(camera.processingPhotos == 1 ? "Processando foto…" : "Processando \(camera.processingPhotos) fotos…")
                             .font(.caption).padding(8).background(.black.opacity(0.65), in: Capsule())
@@ -751,7 +732,7 @@ struct CameraScreen: View {
                         } label: {
                             ProfileLayoutIcon()
                                 .frame(width: 29, height: 29)
-                                .frame(width: 54, height: 54)
+                                .frame(width: CameraProfileBadge.circleDiameter, height: CameraProfileBadge.circleDiameter)
                                 .modifier(GalleryControlSurface(rounded: true, tint: .white))
                                 .overlay(Circle().stroke(Color.yellow, lineWidth: 2))
                                 .frame(width: profileControlWidth, height: profileControlWidth)
@@ -775,7 +756,7 @@ struct CameraScreen: View {
                                 automatic: profileLocationReady && profileLocations.isAutomaticallySelected(stampProfiles.selectedID)
                             )
                             .frame(width: profileBadgeWidth)
-                            .alignmentGuide(.top) { $0[.bottom] - CameraProfileBadge.dropIntoButton - 5 }
+                            .alignmentGuide(.top) { $0[.bottom] - CameraProfileBadge.anchor(in: profileControlWidth) }
                             .allowsHitTesting(false)
                         }
                         .opacity(camera.isRecording ? 0 : 1)
@@ -984,10 +965,6 @@ struct CameraScreen: View {
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                 }
-                if reorderCameraStyles {
-                    PhotoStyleOrderOverlay(savedOrder: $cameraStyleOrder) { reorderCameraStyles = false }
-                        .environment(\.colorScheme, .dark)
-                }
                 if let flight = photoFlight {
                     let frame = CaptureMotion.aspectFit(flight.capture.image.size,
                                                         in: photoLanded ? galleryThumbnailFrame : previewFrame)
@@ -1003,14 +980,6 @@ struct CameraScreen: View {
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
             .coordinateSpace(name: "MomentraCamera")
-            .simultaneousGesture(
-                SpatialTapGesture(coordinateSpace: .named("MomentraCamera"))
-                    .onEnded { tap in
-                        guard showStyleStrip, !reorderCameraStyles,
-                              !styleStripFrame.isNull, !styleStripFrame.contains(tap.location) else { return }
-                        setStyleStrip(false)
-                    }
-            )
             .task(id: photoFlight?.id) {
                 guard let flight = photoFlight else { return }
                 do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
@@ -1068,7 +1037,7 @@ struct CameraScreen: View {
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
         }
-        .modifier(CameraHardwareCaptureModifier(enabled: scenePhase == .active && !displaysLaunchMark && !reorderCameraStyles && !showSettings && !showCameraOptions && stampEditorSection == nil && selectedRecognizedText == nil && !showOriginals && !showMap && !showSettingsImport && !showSupportPanel && cameraShareTask == nil && cameraShare == nil, action: handleHardwareCapture))
+        .modifier(CameraHardwareCaptureModifier(enabled: scenePhase == .active && !displaysLaunchMark && !showSettings && !showCameraOptions && stampEditorSection == nil && selectedRecognizedText == nil && !showOriginals && !showMap && !showSettingsImport && !showSupportPanel && cameraShareTask == nil && cameraShare == nil, action: handleHardwareCapture))
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 Task { await updates.check() }
@@ -1209,9 +1178,6 @@ struct CameraScreen: View {
             openMapAfterOptions = false
             showCameraOptions = false
             showingStyleEditor = false
-            setStyleStrip(false)
-            reorderCameraStyles = false
-            styleScrubStart = nil
             showSettingsImport = false
             showAspectPanel = false
             selectedRecognizedText = nil
@@ -1518,130 +1484,10 @@ struct CameraScreen: View {
         }
     }
 
-    private var cameraStyleControl: some View {
-        VStack(spacing: 6) {
-            Button {
-                FotomarcoHaptics.play(.buttons)
-                setStyleStrip(!showStyleStrip)
-            } label: {
-                HStack(spacing: 6) {
-                    if styleNameFeedback != nil {
-                        CameraStyleName(name: (MomentraPhotoStyle(rawValue: photoStyle) ?? .natural).rawValue)
-                            .transition(.opacity)
-                    } else {
-                        Image(systemName: "camera.filters")
-                            .font(.system(size: 17, weight: .semibold))
-                            .accessibilityHidden(true)
-                    }
-                    if showStyleStrip || styleNameFeedback != nil {
-                        Image(systemName: showStyleStrip ? "chevron.up" : "chevron.down")
-                            .font(.caption2.weight(.semibold))
-                            .accessibilityHidden(true)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Capsule())
-                .modifier(GalleryControlSurface(rounded: true, tint: .white))
-                .environment(\.colorScheme, .dark)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Estilos fotográficos")
-            .accessibilityValue((MomentraPhotoStyle(rawValue: photoStyle) ?? .natural).rawValue)
-            .accessibilityIdentifier("camera.styles.active")
-            .accessibilityHint("Toque para abrir os estilos ou segure e arraste para mudar de estilo.")
-            .highPriorityGesture(LongPressGesture(minimumDuration: 0.35, maximumDistance: 14)
-                .sequenced(before: DragGesture(minimumDistance: 0))
-                .updating($styleHoldActive) { value, active, _ in
-                    if case .second(true, _) = value { active = true }
-                }
-                .onChanged { value in
-                    guard case .second(true, let drag) = value else { return }
-                    if styleScrubStart == nil {
-                        FotomarcoHaptics.play(.galleryHold)
-                        styleScrubStart = photoStyle
-                        setStyleStrip(true)
-                    }
-                    guard let drag, let origin = styleScrubStart else { return }
-                    let order = PhotoStyleOrder.resolve(cameraStyleOrder, usage: cameraStyleUsage)
-                    if let style = PhotoStyleOrder.scrub(from: origin, distance: drag.translation.width, in: order),
-                       photoStyle != style.rawValue {
-                        photoStyle = style.rawValue
-                        showSwipedStyleName()
-                        FotomarcoHaptics.play(.buttons)
-                    }
-                }
-                .onEnded { _ in styleScrubStart = nil; styleStripActivity = UUID() })
-            .onChange(of: styleHoldActive) { _, active in
-                if !active { styleScrubStart = nil; styleStripActivity = UUID() }
-            }
-            if showStyleStrip {
-                CameraStyleStrip(selected: $photoStyle,
-                                 order: PhotoStyleOrder.resolve(cameraStyleOrder, usage: cameraStyleUsage),
-                                 onScrollActivity: { busy in
-                    styleStripScrolling = busy
-                    styleStripActivity = UUID()
-                }) {
-                    FotomarcoHaptics.play(.galleryHold)
-                    reorderCameraStyles = true
-                }
-                .padding(.vertical, 7)
-                .background(.black.opacity(0.42), in: RoundedRectangle(cornerRadius: 16))
-                .padding(.horizontal, 12)
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
-        .onGeometryChange(for: CGRect.self) { proxy in
-            proxy.frame(in: .named("MomentraCamera"))
-        } action: { styleStripFrame = $0 }
-        .onChange(of: photoStyle) { _, _ in styleStripActivity = UUID() }
-        .onChange(of: reorderCameraStyles) { _, _ in styleStripActivity = UUID() }
-        .task(id: styleStripActivity) {
-            guard showStyleStrip, !styleHoldActive, !styleStripScrolling, !reorderCameraStyles else { return }
-            do { try await Task.sleep(for: .seconds(5)) } catch { return }
-            guard !Task.isCancelled, !styleHoldActive, !styleStripScrolling, !reorderCameraStyles else { return }
-            setStyleStrip(false)
-        }
-        .task(id: styleNameFeedback) {
-            guard let token = styleNameFeedback else { return }
-            do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            guard !Task.isCancelled, styleNameFeedback == token else { return }
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { styleNameFeedback = nil }
-        }
-        .onDisappear {
-            setStyleStrip(false)
-            styleNameFeedback = nil
-        }
-    }
-
-    private func showSwipedStyleName() {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { styleNameFeedback = UUID() }
-    }
-
-    private func setStyleStrip(_ visible: Bool) {
-        guard showStyleStrip != visible else { return }
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { showStyleStrip = visible }
-        if !visible { styleScrubStart = nil; styleStripScrolling = false }
-        styleStripActivity = UUID()
-
-    }
-
-    private func advancePhotoStyle() {
-        let defaults = UserDefaults.standard
-        let order = PhotoStyleOrder.resolve(defaults.string(forKey: PhotoStyleOrder.storageKey) ?? "",
-                                           usage: defaults.data(forKey: PhotoStyleOrder.usageKey) ?? Data())
-        guard let next = PhotoStyleOrder.next(after: photoStyle, in: order) else { return }
-        FotomarcoHaptics.play(.buttons)
-        photoStyle = next.rawValue
-        showSwipedStyleName()
-    }
-
     private func openGallery() {
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
         withTransaction(transaction) {
-            setStyleStrip(false)
-            reorderCameraStyles = false
             showOriginals = true
         }
     }

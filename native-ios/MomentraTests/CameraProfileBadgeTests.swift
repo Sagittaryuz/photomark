@@ -3,6 +3,13 @@ import XCTest
 @testable import Momentra
 
 final class CameraProfileBadgeTests: XCTestCase {
+    func testBadgeBottomKeepsSameOverlapWithCircleAtBothControlSizes() {
+        for height in [CGFloat(54), 70, 84] {
+            let circleTop = (height - CameraProfileBadge.circleDiameter) / 2
+            XCTAssertEqual(CameraProfileBadge.anchor(in: height) - circleTop, 1)
+        }
+    }
+
     @MainActor
     func testLongProfileNameWrapsRatherThanTruncatingAtCompactWidth() {
         func height(_ name: String, width: CGFloat) -> CGFloat {

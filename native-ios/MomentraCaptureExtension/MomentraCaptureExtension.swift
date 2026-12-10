@@ -201,13 +201,13 @@ private struct LockedCameraScreen: View {
     private var profileControl: some View {
         ProfileLayoutIcon()
             .frame(width: 29, height: 29)
-            .frame(width: 54, height: 54)
+            .frame(width: CameraProfileBadge.circleDiameter, height: CameraProfileBadge.circleDiameter)
             .modifier(GalleryControlSurface(rounded: true, tint: .white, interactive: false))
             .overlay(Circle().stroke(.yellow, lineWidth: 2))
             .overlay(alignment: .top) {
                 CameraProfileBadge(name: context?.profileName ?? "Captura local", organization: false, automatic: false)
                     .frame(width: 126)
-                    .alignmentGuide(.top) { $0[.bottom] - CameraProfileBadge.dropIntoButton }
+                    .alignmentGuide(.top) { $0[.bottom] - CameraProfileBadge.anchor(in: CameraProfileBadge.circleDiameter) }
                     .allowsHitTesting(false)
             }
             .accessibilityHidden(true)

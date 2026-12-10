@@ -2,6 +2,15 @@ import XCTest
 @testable import Momentra
 
 final class ZoomScaleTests: XCTestCase {
+    func testDefaultZoomDependsOnCameraFacing() {
+        let front = ZoomScale(wideFactor: 1, minimum: 1, maximum: 3)
+        XCTAssertEqual(front.defaultDeviceFactor(frontFacing: true), 1.5)
+        let rear = ZoomScale(wideFactor: 2, minimum: 1, maximum: 6)
+        XCTAssertEqual(rear.defaultDeviceFactor(frontFacing: false), 2)
+        let limited = ZoomScale(wideFactor: 1, minimum: 1, maximum: 1)
+        XCTAssertEqual(limited.defaultDeviceFactor(frontFacing: true), 1)
+    }
+
     func testSingleCameraDoesNotInventUltraWide() {
         let scale = ZoomScale(wideFactor: 1, minimum: 1, maximum: 3)
         XCTAssertEqual(scale.options, [1, 2])

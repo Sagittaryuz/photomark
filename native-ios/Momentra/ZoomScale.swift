@@ -16,6 +16,11 @@ struct ZoomScale {
         return target >= minimum && target <= maximum ? target : nil
     }
 
+    func defaultDeviceFactor(frontFacing: Bool) -> CGFloat? {
+        let display: CGFloat = frontFacing ? 1.5 : 1
+        return deviceFactor(for: display) ?? deviceFactor(for: 1)
+    }
+
     var options: [CGFloat] { [CGFloat(0.5), 1, 2, 4, 8].filter { deviceFactor(for: $0) != nil } }
 }
 

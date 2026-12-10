@@ -50,7 +50,7 @@ O nome do simulador pode variar. Consulte `xcrun simctl list devices available` 
 - O seletor Foto/Vídeo usa a mesma folga nos quatro lados da cápsula. A pinça no visor ajusta o zoom de Foto e Vídeo sem abrir o leque. Mostre o zoom selecionado em amarelo, inclusive valores intermediários.
 - Centralize o valor de zoom escolhido no eixo do obturador. Entre dois presets, o valor ocupa o slot do preset inferior e mantém os demais botões na ordem.
 - Ao abrir o app ou voltar ao primeiro plano, consulte a versão publicada no instalador privado quando houver ativação. O botão do aviso e o botão em Sobre usam o mesmo fluxo autorizado de instalação do iOS.
-- Na câmera, mantenha apenas o ícone dos estilos em repouso. Mostre o nome do filtro por dois segundos somente quando um deslizamento trocar o estilo. O seletor reutiliza as miniaturas e a ordem das opcoes, preserva a previa ao vivo, fecha ao tocar fora ou apos cinco segundos sem interacao e mostra Ordenar depois do ultimo estilo.
+- Estilos fotográficos ficam em Opções da câmera, no botão inferior. O botão e a opção Estilos ficam amarelos com um estilo ativo. Não há ícone de estilos no topo nem troca por deslizamento no visor. A abertura da Galeria por gesto continua.
 - Mostre a abertura por pelo menos um segundo ao iniciar ou voltar do segundo plano. O indicador aparece somente se a espera passar de um segundo; sem localizacao apos tres segundos, use Pessoal sem carimbo.
 - Na câmera, centralize a cápsula do perfil no botão de seleção. Mantenha o nome inteiro e quebre em linhas quando necessário, sem deslocar os botões.
 - Perfis podem ter vários locais e raios em preferências locais; a localização é avaliada com o aplicativo aberto. Fora das áreas, use o perfil padrão escolhido ou retorne ao anterior. Não altere automaticamente com uma localização antiga ou imprecisa; uma escolha manual prevalece até sair da área.
@@ -161,3 +161,7 @@ Receitas Noite, Obra, Cinema e Retrato: curva monotônica de luminância indepen
 Sem ordem manual, os seletores dão prioridade aos estilos de fotos efetivamente salvas no aparelho, por frequência e uso mais recente no desempate. Visualizar ou escolher um estilo sem tirar foto não altera a posição. A ordenação manual tem precedência e pode ser restaurada; a estatística fica só no aparelho.
 
 A galeria de Capturas abre nas 90 mais recentes; no topo, continue rolando para ver as mais antigas em lotes de 90, sem mudar filtros explícitos nem perder a posição. No lado das mais recentes, forçar a rolagem para além do fim atualiza aparelho e catálogo e mostra o status de sincronização, sem criar envios novos. Busca mantém acesso ao conjunto filtrado todo. Exclusão em massa fica indisponível enquanto houver capturas fora da janela exibida.
+
+### Photomark 0.1.103: controles da câmera
+
+Ao alternar, a frontal começa em 1,5× e a traseira em 1×, inclusive na captura bloqueada. O zoom continua ajustável. A cápsula de perfil tem a borda inferior ancorada ao círculo, na mesma posição do perfil Pessoal, com quebra de linha para cima quando necessário.

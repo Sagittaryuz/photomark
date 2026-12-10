@@ -119,15 +119,17 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
                 ? CGFloat(truncating: switches[$0 - 1]) : nil } ?? 1
             self.scale = ZoomScale(wideFactor: wide, minimum: candidate.minAvailableVideoZoomFactor,
                                    maximum: candidate.maxAvailableVideoZoomFactor)
-            if let factor = self.scale?.deviceFactor(for: 1), (try? candidate.lockForConfiguration()) != nil {
+            if let factor = self.scale?.defaultDeviceFactor(frontFacing: candidate.position == .front),
+               (try? candidate.lockForConfiguration()) != nil {
                 candidate.videoZoomFactor = factor
                 candidate.unlockForConfiguration()
             }
             let options = self.scale?.options ?? []
+            let actualZoom = candidate.videoZoomFactor / wide
             DispatchQueue.main.async {
                 self.activeDevice = candidate
                 self.zoomOptions = options
-                self.selectedZoom = 1
+                self.selectedZoom = actualZoom
             }
         }
     }

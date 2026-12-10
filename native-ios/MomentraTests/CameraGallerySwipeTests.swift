@@ -4,7 +4,7 @@ import UIKit
 
 final class CameraGallerySwipeTests: XCTestCase {
     func testHorizontalDirectionsHaveDifferentActions() {
-        XCTAssertEqual(CameraHorizontalSwipe.route(CGSize(width: 90, height: 20)), .nextStyle)
+        XCTAssertNil(CameraHorizontalSwipe.route(CGSize(width: 90, height: 20)))
         XCTAssertEqual(CameraHorizontalSwipe.route(CGSize(width: -90, height: 20)), .openGallery)
         XCTAssertNil(CameraHorizontalSwipe.route(CGSize(width: 81, height: 0)))
         XCTAssertNil(CameraHorizontalSwipe.route(CGSize(width: -81, height: 0)))
