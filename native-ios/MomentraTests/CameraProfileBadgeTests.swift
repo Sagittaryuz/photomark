@@ -13,8 +13,9 @@ final class CameraProfileBadgeTests: XCTestCase {
     @MainActor
     func testProfileNameOnlyChangesWidthWithinTheAvailableSpace() {
         func size(_ name: String, width: CGFloat, organization: Bool = false, automatic: Bool = false) -> CGSize {
+            // Let the badge answer a width proposal. An outer maxWidth frame
+            // expands to the proposal and measures the wrapper, not the capsule.
             let view = CameraProfileBadge(name: name, organization: organization, automatic: automatic)
-                .frame(maxWidth: width)
             let host = UIHostingController(rootView: view)
             return host.sizeThatFits(in: CGSize(width: width, height: 500))
         }

@@ -161,7 +161,8 @@ struct StampLayoutEditor: View {
                 } label: {
                     Label(store.selected.name.isEmpty ? "Sem nome" : store.selected.name, systemImage: "square.on.square")
                         .font(.headline).lineLimit(1).truncationMode(.tail)
-                        .padding(.horizontal, 14).frame(minHeight: PhotomarkControlMetrics.controlHeight)
+                        .padding(.horizontal, 14).frame(minHeight: 48)
+                        .contentShape(Rectangle())
                         .modifier(GalleryControlSurface(rounded: true))
                 }
                 .accessibilityIdentifier("stamp.editor.profile")
@@ -170,7 +171,8 @@ struct StampLayoutEditor: View {
                     FotomarcoHaptics.play(.editor)
                     if store.canCreateProfile { namingNewProfile = true } else { showLimit = true }
                 } label: {
-                    Image(systemName: "plus").frame(width: PhotomarkControlMetrics.controlHeight, height: PhotomarkControlMetrics.controlHeight)
+                    Image(systemName: "plus").frame(width: 48, height: 48)
+                        .contentShape(Rectangle())
                         .modifier(GalleryControlSurface(rounded: true))
                 }
                 .buttonStyle(.plain)
@@ -397,7 +399,6 @@ struct StampLayoutEditor: View {
             .padding(.horizontal, 16)
             .padding(.top, 12)
             .padding(.bottom, 6)
-            .accessibilityIdentifier("stamp.editor.header")
 
             editorWithImporters
         }
@@ -433,12 +434,15 @@ struct StampLayoutEditor: View {
             Text(title)
                 .font(PhotomarkControlMetrics.headerActionFont)
                 .padding(.horizontal, 14)
-                .frame(minWidth: PhotomarkControlMetrics.controlHeight, minHeight: PhotomarkControlMetrics.controlHeight)
+                .frame(minWidth: 48, minHeight: 48)
                 .fixedSize(horizontal: true, vertical: false)
                 .modifier(GalleryControlSurface(rounded: true))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(logoLoading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(title))
         .accessibilityIdentifier(identifier)
     }
 
