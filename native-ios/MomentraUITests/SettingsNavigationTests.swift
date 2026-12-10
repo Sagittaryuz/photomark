@@ -203,8 +203,10 @@ final class SettingsNavigationTests: XCTestCase {
         }
         XCTAssertTrue(badge.label.contains(name))
         XCTAssertEqual(badge.frame.midX, profile.frame.midX, accuracy: 2)
-        // The approved design lowers this capsule four points over the button.
-        XCTAssertEqual(badge.frame.maxY - profile.frame.minY, 4, accuracy: 1)
+        // The button is a larger hit area; its visible 54 pt ring is centered.
+        // Include the outer half of its 2 pt stroke when checking the 5 pt gap.
+        let outerRingTop = profile.frame.midY - 27 - 1
+        XCTAssertEqual(outerRingTop - badge.frame.maxY, 5, accuracy: 1)
         XCTAssertTrue(profile.isHittable)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Nome do perfil centralizado"

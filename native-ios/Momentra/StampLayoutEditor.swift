@@ -32,7 +32,8 @@ struct StampLayoutEditor: View {
 
     init(store: StampProfilesStore, initialElement: Element? = nil) {
         originalStore = store
-        _editingElement = State(initialValue: initialElement ?? (store.selected.layout.template == .original ? .map : .combined))
+        let requested = initialElement ?? (store.selected.layout.template == .original ? .map : .combined)
+        _editingElement = State(initialValue: store.selected.layout.template == .original && requested == .combined ? .map : requested)
         _store = StateObject(wrappedValue: StampProfilesStore(draftOf: store))
     }
 

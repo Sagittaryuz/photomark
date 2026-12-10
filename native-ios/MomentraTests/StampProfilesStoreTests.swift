@@ -45,6 +45,21 @@ final class StampProfilesStoreTests: XCTestCase {
         XCTAssertEqual(store.selected.layout, personal.layout)
     }
 
+    func testDraftChangesAreAppliedOnlyWhenSaved() {
+        let store = StampProfilesStore(defaults: defaults)
+        XCTAssertTrue(store.create(named: "Obra"))
+        let before = store.selected.layout
+        let cancelled = StampProfilesStore(draftOf: store)
+        var moved = cancelled.selected.layout
+        moved.setIndividualPosition(StampPoint(x: 1, y: 1), for: .map)
+        cancelled.setLayout(moved)
+        XCTAssertEqual(store.selected.layout, before)
+        XCTAssertEqual(StampProfilesStore(defaults: defaults).selected.layout, before)
+        store.applyDraft(cancelled)
+        XCTAssertEqual(store.selected.layout, moved)
+        XCTAssertEqual(StampProfilesStore(defaults: defaults).selected.layout, moved)
+    }
+
     func testPersonalNameIsFixedAndCannotBeReused() {
         let store = StampProfilesStore(defaults: defaults)
         let personal = store.personalID
