@@ -59,13 +59,15 @@ struct BusinessPublishProfileView: View {
 
     @MainActor private func publish(_ profile: StampProfile, expectedUserID: String) async throws {
         let token = try await identity.verifiedToken(expectedUserID: expectedUserID)
-        let authorized = try await api.myOrganizations(token: token).organizations.contains {
+        let current = try await api.myOrganizations(token: token).organizations.first {
             $0.id == organization.id && ($0.role == "owner" || $0.role == "administrator")
         }
-        guard authorized, identity.userID == expectedUserID, identity.emailVerified else {
+        guard let current, identity.userID == expectedUserID, identity.emailVerified else {
             throw BusinessIdentity.IdentityError.signedOut
         }
-        _ = try await BusinessProfileTransfer(api: api).publish(profile, organizationID: organization.id, token: token, onlyIfAbsent: creating)
+        if creating && current.profileReady != false { throw BusinessAPIClient.Failure.invalidResponse }
+        _ = try await BusinessProfileTransfer(api: api).publish(profile, organizationID: organization.id, token: token,
+                                                               onlyIfAbsent: creating && current.role == "owner")
         guard identity.userID == expectedUserID, identity.emailVerified else { throw BusinessIdentity.IdentityError.signedOut }
         await BusinessProfileSync.refresh(into: profiles)
     }
