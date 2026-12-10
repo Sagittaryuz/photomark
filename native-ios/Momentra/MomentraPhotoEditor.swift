@@ -86,16 +86,22 @@ struct MomentraPhotoEditor: View {
 
     private var header: some View {
         VStack(spacing: 8) {
-            HStack {
-                Button("Cancelar") { lightEditorTap(); if changed { confirmCancel = true } else { dismiss() } }
-                    .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary)
-                    .disabled(saving)
-                Spacer()
-                Text("Editor Photomark").font(.headline).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("Salvar cópia") { lightEditorTap(); save() }
-                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.yellow).foregroundStyle(.black)
-                    .disabled(!changed || input == nil || saving)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: PhotomarkControlMetrics.headerSpacing) {
+                    cancelButton
+                    Spacer(minLength: 0)
+                    editorTitle.fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                    saveCopyButton
+                }
+                VStack(spacing: 4) {
+                    editorTitle
+                    HStack(spacing: PhotomarkControlMetrics.headerSpacing) {
+                        cancelButton
+                        Spacer(minLength: 0)
+                        saveCopyButton
+                    }
+                }
             }
             editorGlassGroup {
                 HStack(spacing: 10) {
@@ -117,6 +123,42 @@ struct MomentraPhotoEditor: View {
             }
             .disabled(input == nil || saving)
         }
+    }
+
+    private var editorTitle: some View {
+        Text("Editor Photomark").font(.headline).accessibilityAddTraits(.isHeader)
+    }
+
+    private var cancelButton: some View {
+        Button {
+            lightEditorTap()
+            if changed { confirmCancel = true } else { dismiss() }
+        } label: {
+            Text("Cancelar").font(PhotomarkControlMetrics.headerActionFont)
+                .padding(.horizontal, 14)
+                .frame(minHeight: PhotomarkControlMetrics.controlHeight)
+                .fixedSize(horizontal: true, vertical: false)
+                .modifier(GalleryControlSurface(rounded: true))
+        }
+        .buttonStyle(.plain)
+        .disabled(saving)
+    }
+
+    private var saveCopyButton: some View {
+        Button {
+            lightEditorTap()
+            save()
+        } label: {
+            Text("Salvar cópia").font(PhotomarkControlMetrics.headerActionFont)
+                .foregroundStyle(.black)
+                .padding(.horizontal, 14)
+                .frame(minHeight: PhotomarkControlMetrics.controlHeight)
+                .fixedSize(horizontal: true, vertical: false)
+                .background(.yellow, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!changed || input == nil || saving)
+        .opacity(!changed || input == nil || saving ? 0.5 : 1)
     }
 
     private var canvas: some View {

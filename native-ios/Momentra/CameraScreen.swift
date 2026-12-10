@@ -1601,7 +1601,7 @@ struct CameraScreen: View {
             Text(title)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(minHeight: 50)
+        .frame(minHeight: PhotomarkControlMetrics.navigationRowHeight)
         .contentShape(Rectangle())
     }
 

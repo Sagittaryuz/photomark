@@ -29,6 +29,9 @@ struct CameraProfileBadge: View {
                 .accessibilityHidden(true)
         }
         .font(.caption2.weight(.semibold))
+        // A fixed view must never draw letters outside the capsule at accessibility sizes.
+        // VoiceOver and the profile menu continue to expose the full name.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .foregroundStyle(.white)
         .padding(.horizontal, 9)
         .frame(height: Self.capsuleHeight)

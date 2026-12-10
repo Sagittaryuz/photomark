@@ -14,65 +14,67 @@ struct GallerySelectionBar<Share: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 12) {
-            share()
-                .accessibilityLabel("Compartilhar seleção")
-                .disabled(count == 0)
-            Spacer(minLength: 0)
-            Button(action: { FotomarcoHaptics.play(.gallery); review() }) {
-                Text("Mostrar seleção (\(count))").font(.subheadline.weight(.semibold))
-                    .lineLimit(1).minimumScaleFactor(0.72)
-                    .frame(minHeight: 44).padding(.horizontal, 12)
-                    .modifier(GalleryControlSurface(rounded: true, tint: .yellow))
-            }
-            .disabled(count == 0)
-            Spacer(minLength: 0)
-            if showsActionMenu {
-                Menu {
-                    if let migrate {
-                        Button(action: migrate) { Label("Migrar", systemImage: "arrow.left.arrow.right") }
-                    }
-                    Button(role: .destructive, action: delete) {
-                        Label("Excluir seleção", systemImage: "trash")
-                    }.disabled(count == 0)
-                    if let deleteAll {
-                        Section {
-                            Button(role: .destructive, action: deleteAll) {
-                                Label("Excluir tudo do filtro", systemImage: "trash")
-                            }
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis").frame(width: 44, height: 44)
-                        .modifier(GalleryControlSurface(rounded: true))
-                }
-                .accessibilityLabel("Ações da galeria")
-                .accessibilityIdentifier("gallery.batch.actions")
-                .disabled(count == 0 && deleteAll == nil)
-            } else {
-                Button(role: .destructive, action: { FotomarcoHaptics.play(.gallery); delete() }) {
-                    Image(systemName: "trash").frame(width: 44, height: 44)
-                        .modifier(GalleryControlSurface(rounded: true, tint: .red))
-                }
-                .accessibilityLabel("Excluir seleção")
-                .disabled(count == 0)
-            }
-        }
-        .buttonStyle(.plain)
-        .disabled(busy)
-        .opacity(count == 0 && deleteAll == nil ? 0.52 : 1)
-        .padding(.horizontal, 14).padding(.vertical, 8)
-        .background(.background)
-        .overlay(alignment: .top) {
+        // The footer reports its height to the gallery. Keeping the tip inside it
+        // reserves room in the grid even when the message wraps at a larger text size.
+        VStack(spacing: 0) {
             if showTip {
                 Text("Segure para compartilhar ou arraste as fotos selecionadas para outro app.")
                     .font(.footnote.weight(.medium)).multilineTextAlignment(.center)
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .modifier(GalleryControlSurface(rounded: true, interactive: false))
-                    .padding(.horizontal, 16).offset(y: -58)
+                    .padding(.horizontal, 16).padding(.top, 8)
                     .transition(.opacity).allowsHitTesting(false)
             }
+            HStack(spacing: 12) {
+                share()
+                    .accessibilityLabel("Compartilhar seleção")
+                    .disabled(count == 0)
+                Spacer(minLength: 0)
+                Button(action: { FotomarcoHaptics.play(.gallery); review() }) {
+                    Text("Mostrar seleção (\(count))").font(.subheadline.weight(.semibold))
+                        .lineLimit(1).minimumScaleFactor(0.72)
+                        .frame(minHeight: PhotomarkControlMetrics.controlHeight).padding(.horizontal, 12)
+                        .modifier(GalleryControlSurface(rounded: true, tint: .yellow))
+                }
+                .disabled(count == 0)
+                Spacer(minLength: 0)
+                if showsActionMenu {
+                    Menu {
+                        if let migrate {
+                            Button(action: migrate) { Label("Migrar", systemImage: "arrow.left.arrow.right") }
+                        }
+                        Button(role: .destructive, action: delete) {
+                            Label("Excluir seleção", systemImage: "trash")
+                        }.disabled(count == 0)
+                        if let deleteAll {
+                            Section {
+                                Button(role: .destructive, action: deleteAll) {
+                                    Label("Excluir tudo do filtro", systemImage: "trash")
+                                }
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis").frame(width: PhotomarkControlMetrics.controlHeight, height: PhotomarkControlMetrics.controlHeight)
+                            .modifier(GalleryControlSurface(rounded: true))
+                    }
+                    .accessibilityLabel("Ações da galeria")
+                    .accessibilityIdentifier("gallery.batch.actions")
+                    .disabled(count == 0 && deleteAll == nil)
+                } else {
+                    Button(role: .destructive, action: { FotomarcoHaptics.play(.gallery); delete() }) {
+                        Image(systemName: "trash").frame(width: PhotomarkControlMetrics.controlHeight, height: PhotomarkControlMetrics.controlHeight)
+                            .modifier(GalleryControlSurface(rounded: true, tint: .red))
+                    }
+                    .accessibilityLabel("Excluir seleção")
+                    .disabled(count == 0)
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(busy)
+            .opacity(count == 0 && deleteAll == nil ? 0.52 : 1)
+            .padding(.horizontal, 14).padding(.vertical, 8)
         }
+        .background(.background)
         .task(id: count > 0) {
             guard count > 0 else { showTip = false; return }
             guard !tipSeen else { return }

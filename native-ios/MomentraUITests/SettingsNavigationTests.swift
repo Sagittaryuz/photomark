@@ -26,9 +26,9 @@ final class SettingsNavigationTests: XCTestCase {
             XCTAssertFalse(profile.frame.intersects(addProfile.frame))
             let scroll = app.scrollViews["stamp.editor.scroll"]
             XCTAssertTrue(scroll.exists)
-            for _ in 0..<3 where !app.sliders["Tamanho do QR Code"].isHittable {
-                scroll.swipeUp()
-            }
+            let qrSize = app.sliders["Tamanho do QR Code"]
+            for _ in 0..<3 where !qrSize.isHittable { scroll.swipeUp() }
+            XCTAssertTrue(qrSize.isHittable)
             XCTAssertTrue(back.isHittable)
             XCTAssertTrue(save.isHittable)
             let screenshot = XCTAttachment(screenshot: app.screenshot())
