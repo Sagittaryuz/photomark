@@ -45,6 +45,37 @@ final class StampProfilesStoreTests: XCTestCase {
         XCTAssertEqual(store.selected.layout, personal.layout)
     }
 
+    func testDeletingLocalNamesakeDoesNotRemoveOrganizationProfile() {
+        let store = StampProfilesStore(defaults: defaults)
+        XCTAssertTrue(store.create(named: "JMD Hamoa"))
+        let localID = store.selectedID
+        let organizationID = UUID()
+        let shared = StampProfile(name: "JMD Hamoa", note: "Corporativo")
+        store.replaceOrganizationProfiles([(organizationID.uuidString, shared)])
+        let draft = StampProfilesStore(draftOf: store)
+        draft.select(localID)
+        draft.removeSelected()
+        store.applyDraft(draft)
+        XCTAssertFalse(store.profiles.contains(where: { $0.id == localID }))
+        XCTAssertEqual(store.organizationProfiles.first?.id, organizationID)
+        XCTAssertEqual(store.organizationProfiles.first?.note, "Corporativo")
+        store.cacheVerifiedOrganizationProfiles(userID: "conta-a")
+        let restarted = StampProfilesStore(defaults: defaults)
+        XCTAssertNil(restarted.cachedOrganizationProfile(id: organizationID, verifiedUserID: "conta-b"))
+        XCTAssertEqual(restarted.cachedOrganizationProfile(id: organizationID, verifiedUserID: "conta-a")?.note, "Corporativo")
+        restarted.replaceOrganizationProfiles([(organizationID.uuidString, shared)])
+        XCTAssertEqual(restarted.organizationProfiles.first?.id, organizationID)
+        XCTAssertFalse(restarted.profiles.contains(where: { $0.id == localID }))
+    }
+
+    func testExistingUserNamedPadraoIsNotRenamed() throws {
+        let user = StampProfile(name: "Padrão", note: "Criado pelo usuário")
+        defaults.set(try JSONEncoder().encode([user]), forKey: "native.stamp.layoutProfiles.v1")
+        let store = StampProfilesStore(defaults: defaults)
+        XCTAssertNotEqual(store.personalID, user.id)
+        XCTAssertEqual(store.profiles.first(where: { $0.id == user.id }), user)
+    }
+
     func testDraftChangesAreAppliedOnlyWhenSaved() {
         let store = StampProfilesStore(defaults: defaults)
         XCTAssertTrue(store.create(named: "Obra"))
@@ -66,7 +97,7 @@ final class StampProfilesStoreTests: XCTestCase {
         store.rename("Outro")
         store.removeSelected()
         XCTAssertEqual(store.selectedID, personal)
-        XCTAssertEqual(store.selected.name, "Pessoal")
+        XCTAssertEqual(store.selected.name, "Padrão")
         XCTAssertFalse(store.create(named: "  PeSsOaL  "))
         XCTAssertFalse(store.create(named: "  "))
         XCTAssertTrue(store.create(named: "  Hamoa  "))
@@ -120,7 +151,7 @@ final class StampProfilesStoreTests: XCTestCase {
         XCTAssertEqual(store.selectedID, organizationID)
         store.replaceOrganizationProfiles([])
         XCTAssertEqual(store.selectedID, personalID)
-        XCTAssertEqual(store.selected.name, "Pessoal")
+        XCTAssertEqual(store.selected.name, "Padrão")
     }
 
     func testOrganizationStorageIdentityIsBoundToCurrentSnapshotAndUser() {
@@ -201,7 +232,7 @@ final class StampProfilesStoreTests: XCTestCase {
         defaults.set("old-logo.png", forKey: "native.profile.piresco.logo")
         let store = StampProfilesStore(defaults: defaults)
         XCTAssertEqual(store.profiles.count, 2)
-        XCTAssertEqual(store.profiles.first?.name, "Pessoal")
+        XCTAssertEqual(store.profiles.first?.name, "Padrão")
         XCTAssertEqual(store.selected.name, "Padrão")
         XCTAssertEqual(store.selected.note, "Nota existente")
         XCTAssertEqual(store.selected.logoName, "old-logo.png")
@@ -226,7 +257,7 @@ final class StampProfilesStoreTests: XCTestCase {
         XCTAssertTrue(store.create(named: "Obra"))
         store.removeSelected()
         XCTAssertEqual(store.profiles.count, 1)
-        XCTAssertEqual(store.selected.name, "Pessoal")
+        XCTAssertEqual(store.selected.name, "Padrão")
     }
 
     func testNewPersonalProfileIsSimpleAndExistingProfilesArePreserved() throws {
@@ -235,7 +266,7 @@ final class StampProfilesStoreTests: XCTestCase {
         defaults.set(old.id.uuidString, forKey: "native.stamp.selectedLayoutProfile.v1")
         let store = StampProfilesStore(defaults: defaults)
         let personal = try XCTUnwrap(store.profiles.first)
-        XCTAssertEqual(personal.name, "Pessoal")
+        XCTAssertEqual(personal.name, "Padrão")
         XCTAssertEqual(personal.layout.mode, .separate)
         XCTAssertTrue(personal.layout.showsMap)
         XCTAssertTrue(personal.layout.showsInformation)
@@ -252,7 +283,7 @@ final class StampProfilesStoreTests: XCTestCase {
         defaults.set(old[3].id.uuidString, forKey: "native.stamp.selectedLayoutProfile.v1")
         let store = StampProfilesStore(defaults: defaults)
         XCTAssertEqual(store.profiles.count, 6)
-        XCTAssertEqual(store.profiles.first?.name, "Pessoal")
+        XCTAssertEqual(store.profiles.first?.name, "Padrão")
         XCTAssertEqual(Set(store.profiles.dropFirst().map(\.id)), Set(old.map(\.id)))
         XCTAssertEqual(store.selectedID, old[3].id)
     }

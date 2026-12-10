@@ -106,6 +106,8 @@ struct CameraScreen: View {
     @ObservedObject private var profileLocations = ProfileLocationRules.shared
     @State private var locationProfile: StampProfile?
     @State private var showingCameraProfiles = false
+    @State private var creatingProfileFromCamera = false
+    @State private var pendingProfileCreation = false
     @State private var profileLocationReady = false
     @State private var profileSessionStarted = false
     @ObservedObject private var businessIdentity = BusinessIdentity.shared
@@ -282,6 +284,15 @@ struct CameraScreen: View {
                 }
                 Divider()
                 Button {
+                    pendingProfileCreation = true
+                    showingCameraProfiles = false
+                } label: {
+                    Label("Criar perfil", systemImage: "plus.circle")
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                Button {
                     showingCameraProfiles = false
                     FotomarcoHaptics.play(.buttons)
                     locationProfile = stampProfiles.selected
@@ -296,7 +307,7 @@ struct CameraScreen: View {
             }
             .padding(8)
         }
-        .frame(width: 250, height: min(340, CGFloat(stampProfiles.availableProfiles.count + 1) * 48 +
+        .frame(width: 250, height: min(340, CGFloat(stampProfiles.availableProfiles.count + 2) * 48 +
                                        (stampProfiles.organizationProfiles.isEmpty ? 52 : 78)))
     }
 
@@ -1286,7 +1297,16 @@ struct CameraScreen: View {
         .onChange(of: showSettings) { _, showing in
             if !showing { resolveLocationProfile(); publishCaptureContext(); Task { await scanSharedPhotos() } }
         }
-        .onChange(of: stampEditorSection) { _, section in if section == nil { resolveLocationProfile(); publishCaptureContext() } }
+        .onChange(of: stampEditorSection) { _, section in
+            if section == nil { creatingProfileFromCamera = false; resolveLocationProfile(); publishCaptureContext() }
+        }
+        .onChange(of: showingCameraProfiles) { _, showing in
+            if !showing && pendingProfileCreation {
+                pendingProfileCreation = false
+                creatingProfileFromCamera = true
+                openStampEditor(.map)
+            }
+        }
         .onChange(of: locationProfile) { _, profile in if profile == nil { resolveLocationProfile() } }
 
     }
@@ -1359,7 +1379,7 @@ struct CameraScreen: View {
         }
         .sheet(isPresented: $showSettings) { settingsSheet }
         .sheet(item: $stampEditorSection) { section in
-            NavigationStack { StampLayoutEditor(store: stampProfiles, initialElement: section) }
+            NavigationStack { StampLayoutEditor(store: stampProfiles, initialElement: section, createOnOpen: creatingProfileFromCamera) }
                 .presentationDetents([.medium, .large], selection: $stampEditorDetent)
                 .presentationDragIndicator(.visible)
         }

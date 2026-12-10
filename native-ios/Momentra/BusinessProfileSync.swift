@@ -7,34 +7,16 @@ enum BusinessProfileSync {
         guard let userID = identity.userID, identity.emailVerified, let api = BusinessAPIClient.configured() else { return }
         do {
             let token = try await identity.verifiedToken(expectedUserID: userID)
-            var ownerOrganizationID: String?
-            if identity.email?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "mrpires72@gmail.com" {
-                ownerOrganizationID = try await api.ensureOwnerOrganization(token: token).organizationId
-                if BusinessAPIClient.legacyMigrationEnabled(), let ownerOrganizationID, let orgID = UUID(uuidString: ownerOrganizationID) {
-                    // User requested the historical association on 23 Nov 2026 (São Paulo).
-                    // The cutoff prevents captures subsequently made in Pessoal from being reassigned.
-                    _ = try await Task.detached(priority: .utility) {
-                        try PhotoProfileIndex.associateLegacyCaptures(organizationID: orgID, name: "JMD Hamoa",
-                            before: Date(timeIntervalSince1970: 1_795_484_909))
-                    }.value
-                    guard !Task.isCancelled, identity.userID == userID else { return }
-                }
-            }
             let organizations = try await api.myOrganizations(token: token).organizations
+            let owned = organizations.filter { $0.role == "owner" }
+            let ownerOrganizationID = owned.count == 1 ? owned.first?.id : nil
             var snapshots: [(organizationID: String, profile: StampProfile)] = []
             let transfer = BusinessProfileTransfer(api: api)
-            if let id = ownerOrganizationID, let ownerOrg = organizations.first(where: { $0.id == id && $0.role == "owner" }), ownerOrg.profileReady == false {
-                let candidate = store.profiles.first(where: { $0.name.localizedCaseInsensitiveContains("hamoa") }) ??
-                    store.profiles.first(where: { $0.id == store.selectedID && $0.name.localizedCaseInsensitiveCompare("Pessoal") != .orderedSame }) ??
-                    store.profiles.first(where: { $0.name.localizedCaseInsensitiveCompare("Pessoal") != .orderedSame })
-                if let candidate { _ = try await transfer.publish(candidate, organizationID: id, token: token, onlyIfAbsent: true) }
-            }
-            for organization in organizations where organization.captureReady == true {
+            // Membership and a published profile govern visibility. A cloud
+            // destination is checked separately before any business capture.
+            for organization in organizations where organization.profileReady == true {
                 guard !Task.isCancelled, identity.userID == userID else { return }
                 do {
-                    if organization.role == "owner" {
-                        _ = try await api.migrateHybridMapDefault(organizationID: organization.id, token: token)
-                    }
                     var profile = try await transfer.fetch(organizationID: organization.id, token: token)
                     profile.name = organization.name
                     snapshots.append((organization.id, profile))
@@ -43,13 +25,14 @@ enum BusinessProfileSync {
                 } catch {
                     // Preserve an already loaded snapshot across a transient network error.
                     if let id = UUID(uuidString: organization.id),
-                       let cached = store.organizationProfiles.first(where: { $0.id == id }) {
+                       let cached = (store.organizationIdentityUserID == userID ? store.organizationProfiles.first(where: { $0.id == id }) : nil) ?? store.cachedOrganizationProfile(id: id, verifiedUserID: userID) {
                         snapshots.append((organization.id, cached))
                     }
                 }
             }
             guard !Task.isCancelled, identity.userID == userID, identity.emailVerified else { return }
             store.replaceOrganizationProfiles(snapshots)
+            store.cacheVerifiedOrganizationProfiles(userID: userID)
             let storageIdentities = organizations.reduce(into: [UUID: String]()) { result, organization in
                 if let id = UUID(uuidString: organization.id), let storageIdentity = organization.storageIdentity {
                     result[id] = storageIdentity

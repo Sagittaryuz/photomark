@@ -30,10 +30,12 @@ struct StampLayoutEditor: View {
         var id: Self { self }
     }
 
-    init(store: StampProfilesStore, initialElement: Element? = nil) {
+    init(store: StampProfilesStore, initialElement: Element? = nil, createOnOpen: Bool = false) {
         originalStore = store
         let requested = initialElement ?? (store.selected.layout.template == .original ? .map : .combined)
         _editingElement = State(initialValue: store.selected.layout.template == .original && requested == .combined ? .map : requested)
+        _namingNewProfile = State(initialValue: createOnOpen && store.canCreateProfile)
+        _showLimit = State(initialValue: createOnOpen && !store.canCreateProfile)
         _store = StateObject(wrappedValue: StampProfilesStore(draftOf: store))
     }
 
@@ -158,7 +160,7 @@ struct StampLayoutEditor: View {
         VStack(spacing: 8) {
             HStack {
                 Menu {
-                    ForEach(store.profiles) { item in
+                    ForEach(store.profiles.filter { $0.id != store.personalID }) { item in
                         Button { FotomarcoHaptics.play(.editor); store.select(item.id) } label: {
                             if item.id == store.selectedID { Label(item.name, systemImage: "checkmark") }
                             else { Text(item.name) }
@@ -170,7 +172,7 @@ struct StampLayoutEditor: View {
                         if store.profiles.count > 1 { Button("Apagar perfil", role: .destructive) { FotomarcoHaptics.play(.editor); confirmRemove = true } }
                     }
                 } label: {
-                    Label(store.selected.name.isEmpty ? "Sem nome" : store.selected.name, systemImage: "square.on.square")
+                    Label(store.isPersonalSelected ? "Escolher perfil" : (store.selected.name.isEmpty ? "Sem nome" : store.selected.name), systemImage: "square.on.square")
                         .font(.headline).lineLimit(1).truncationMode(.tail)
                         .padding(.horizontal, 14).frame(minHeight: 48)
                         .contentShape(Rectangle())
@@ -750,7 +752,7 @@ private struct StampProfileNamingSheet: View {
 
     private func submit() {
         if StampProfilesStore.isReservedPersonalName(name) {
-            message = "Pessoal é um perfil reservado, sem carimbo."
+            message = "Padrão é um perfil reservado, sem carimbo."
             fieldFocused = true
             withAnimation(reduceMotion ? nil : .linear(duration: 0.32)) { attempts += 1 }
             UIAccessibility.post(notification: .announcement, argument: message)

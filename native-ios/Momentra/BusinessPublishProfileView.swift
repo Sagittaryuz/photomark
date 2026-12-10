@@ -12,7 +12,7 @@ struct BusinessPublishProfileView: View {
         Form {
             Section("Carimbo da organização") {
                 Picker("Perfil pessoal", selection: $selectedID) {
-                    ForEach(profiles.profiles) { profile in
+                    ForEach(profiles.profiles.filter { $0.id != profiles.personalID }) { profile in
                         Text(profile.name.isEmpty ? "Sem nome" : profile.name).tag(Optional(profile.id))
                     }
                 }
@@ -25,14 +25,14 @@ struct BusinessPublishProfileView: View {
         }
         .navigationTitle("Carimbo da equipe")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { if selectedID == nil { selectedID = profiles.profiles.first?.id } }
+        .onAppear { if selectedID == nil { selectedID = profiles.profiles.first(where: { $0.id != profiles.personalID })?.id } }
         .alert("Carimbo da organização", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK") { message = nil }
         } message: { Text(message ?? "") }
     }
 
     @MainActor private func publish() async {
-        guard !busy, let profile = profiles.profiles.first(where: { $0.id == selectedID }) else { return }
+        guard !busy, let profile = profiles.profiles.first(where: { $0.id == selectedID && $0.id != profiles.personalID }) else { return }
         busy = true
         defer { busy = false }
         do {

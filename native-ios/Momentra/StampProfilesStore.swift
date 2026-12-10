@@ -30,6 +30,11 @@ final class StampProfilesStore: ObservableObject {
     private let profilesKey = "native.stamp.layoutProfiles.v1"
     private let selectedKey = "native.stamp.selectedLayoutProfile.v1"
     private let startupKey = "native.stamp.startupProfile.v1"
+    private let organizationCacheKey = "native.stamp.verifiedOrganizationSnapshots.v1"
+    private struct OrganizationCache: Codable {
+        let userID: String
+        let profiles: [StampProfile]
+    }
 
     @Published private(set) var profiles: [StampProfile] { didSet { persist() } }
     /// Organization profiles are separately held immutable snapshots, never personal drafts.
@@ -72,10 +77,11 @@ final class StampProfilesStore: ObservableObject {
         let hasLegacyData = data != nil || defaults.object(forKey: "native.profile") != nil
         let previousFirstID = loaded[0].id
         let savedPersonal = defaults.string(forKey: personalIDKey).flatMap(UUID.init(uuidString:))
-        if let index = loaded.firstIndex(where: { $0.id == savedPersonal })
-            ?? loaded.firstIndex(where: { Self.isReservedPersonalName($0.name) }) {
+        // Names are not identities: only the persisted ID can identify the
+        // old default. If it is missing, preserve every existing profile.
+        if let index = loaded.firstIndex(where: { $0.id == savedPersonal }) {
             var personal = loaded.remove(at: index)
-            personal.name = "Pessoal"
+            personal.name = "Padrão"
             loaded.insert(personal, at: 0)
         } else {
             var layout = StampLayout()
@@ -84,7 +90,7 @@ final class StampProfilesStore: ObservableObject {
             layout.showsMap = true
             layout.showsInformation = true
             layout.map = StampPoint(x: 0.15, y: 0.88)
-            let personal = StampProfile(name: "Pessoal", layout: layout)
+            let personal = StampProfile(name: "Padrão", layout: layout)
             if hasLegacyData { loaded.insert(personal, at: 0) } else { loaded = [personal] }
         }
         self.personalID = loaded[0].id
@@ -153,6 +159,11 @@ final class StampProfilesStore: ObservableObject {
     var canCreateProfile: Bool { profiles.count < Self.maximumProfiles }
 
     static func isReservedPersonalName(_ raw: String) -> Bool {
+        isLegacyPersonalName(raw) || raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .compare("Padrão", options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+    }
+
+    static func isLegacyPersonalName(_ raw: String) -> Bool {
         raw.trimmingCharacters(in: .whitespacesAndNewlines)
             .compare("Pessoal", options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
     }
@@ -171,6 +182,21 @@ final class StampProfilesStore: ObservableObject {
 
     var isOrganizationSelected: Bool { organizationProfiles.contains(where: { $0.id == selectedID }) }
     var selected: StampProfile { availableProfiles.first(where: { $0.id == selectedID }) ?? profiles[0] }
+
+    // Called only after the server confirms that this user still belongs to the
+    // organization. The cache does not establish membership or grant access.
+    func cachedOrganizationProfile(id: UUID, verifiedUserID: String) -> StampProfile? {
+        guard !verifiedUserID.isEmpty, let data = defaults.data(forKey: organizationCacheKey),
+              let cache = try? JSONDecoder().decode(OrganizationCache.self, from: data),
+              cache.userID == verifiedUserID else { return nil }
+        return cache.profiles.first { $0.id == id }
+    }
+
+    func cacheVerifiedOrganizationProfiles(userID: String) {
+        guard !isDraft, !userID.isEmpty,
+              let data = try? JSONEncoder().encode(OrganizationCache(userID: userID, profiles: organizationProfiles)) else { return }
+        defaults.set(data, forKey: organizationCacheKey)
+    }
 
     /// The organization ID is the stable ID of its read-only profile. Personal
     /// IDs are never replaced and snapshots are never written into personal keys.
