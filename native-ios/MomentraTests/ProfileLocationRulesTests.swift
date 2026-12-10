@@ -4,6 +4,44 @@ import CoreLocation
 
 @MainActor
 final class ProfileLocationRulesTests: XCTestCase {
+    func testExplicitScopeRepairsLegacyRuleAndKeepsBothOriginsDistinct() throws {
+        let suite = "ProfileLocationRulesTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let rules = ProfileLocationRules(defaults: defaults), id = UUID()
+        let local = StampProfilesStore.Reference(id: id, scope: .local)
+        let organization = StampProfilesStore.Reference(id: id, scope: .organization)
+        let area = ProfileArea(profileID: id, name: "Obra", latitude: -17.88, longitude: -51.72, radius: 200)
+        XCTAssertTrue(rules.save(id, areas: [area], fallback: nil))
+        XCTAssertTrue(rules.hasAmbiguousStoredReference(in: [id]))
+        XCTAssertFalse(rules.resolveScoped(for: location(-17.88, -51.72), available: [local, organization], current: local).ready)
+        let repair = try XCTUnwrap(rules.unresolvedScopes(in: [id]).first)
+        rules.assign(.organization, to: repair)
+        XCTAssertFalse(rules.hasAmbiguousStoredReference(in: [id]))
+        let restored = ProfileLocationRules(defaults: defaults)
+        XCTAssertEqual(restored.areas.first?.id, area.id)
+        XCTAssertEqual(restored.areas.first?.profileScope, .organization)
+        XCTAssertEqual(restored.resolveScoped(for: location(-17.88, -51.72), available: [local, organization], current: local).selection, organization)
+        XCTAssertEqual(restored.resolveScoped(for: location(-18, -52), available: [local, organization], current: organization).selection, local)
+    }
+    func testScopedSavesDoNotDeleteSameUUIDFromOtherOrigin() throws {
+        let suite = "ProfileLocationRulesTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let rules = ProfileLocationRules(defaults: defaults), id = UUID()
+        let local = StampProfilesStore.Reference(id: id, scope: .local)
+        let organization = StampProfilesStore.Reference(id: id, scope: .organization)
+        let localArea = ProfileArea(profileID: id, name: "Casa", latitude: -17, longitude: -51, radius: 100, profileScope: .local)
+        let orgArea = ProfileArea(profileID: id, name: "Obra", latitude: -18, longitude: -52, radius: 100, profileScope: .organization)
+        XCTAssertTrue(rules.saveScoped(local, areas: [localArea], fallback: local, ambiguous: true))
+        XCTAssertTrue(rules.saveScoped(organization, areas: [orgArea], fallback: local, ambiguous: true))
+        let restored = ProfileLocationRules(defaults: defaults)
+        XCTAssertEqual(restored.areas(for: local, ambiguous: true).map(\.id), [localArea.id])
+        XCTAssertEqual(restored.areas(for: organization, ambiguous: true).map(\.id), [orgArea.id])
+        XCTAssertEqual(restored.fallbackID, id)
+        XCTAssertEqual(restored.fallbackScope, .local)
+        XCTAssertEqual(restored.resolveScoped(for: location(-18, -52), available: [local, organization], current: local).selection, organization)
+    }
     func testLegacyAmbiguousAreaOrFallbackIsDetected() throws {
         let suite = "ProfileLocationRulesTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

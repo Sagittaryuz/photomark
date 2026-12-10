@@ -26,6 +26,11 @@ final class StampProfilesStore: ObservableObject {
         let id: UUID
         let scope: Scope
     }
+    struct ScopedProfile: Identifiable {
+        let reference: Reference
+        let profile: StampProfile
+        var id: Reference { reference }
+    }
     // The personal default must not displace any of the five existing profiles.
     static let maximumProfiles = 6
     let personalID: UUID
@@ -147,6 +152,18 @@ final class StampProfilesStore: ObservableObject {
         startupSelection = source.startupSelection
     }
 
+    /// A business editor owns an isolated draft; it never writes personal profiles.
+    init(organizationDraft profile: StampProfile) {
+        defaults = UserDefaults(suiteName: "photomark.business.draft." + UUID().uuidString)!
+        isDraft = true
+        var personal = StampProfile(name: "Padrão")
+        while personal.id == profile.id { personal.id = UUID() }
+        personalID = personal.id
+        profiles = [personal, profile]
+        selectedID = profile.id
+        startupSelection = "last"
+    }
+
     func applyDraft(_ draft: StampProfilesStore) {
         let keepOrganizationSelection = isOrganizationSelected
         profiles = draft.profiles
@@ -155,6 +172,10 @@ final class StampProfilesStore: ObservableObject {
     }
 
     var availableProfiles: [StampProfile] { profiles + organizationProfiles }
+    var scopedProfiles: [ScopedProfile] {
+        profiles.map { ScopedProfile(reference: .init(id: $0.id, scope: .local), profile: $0) } +
+        organizationProfiles.map { ScopedProfile(reference: .init(id: $0.id, scope: .organization), profile: $0) }
+    }
     var editableStampProfiles: [StampProfile] { profiles.filter { $0.id != personalID } }
     func hasAmbiguousID(_ id: UUID) -> Bool {
         profiles.contains { $0.id == id } && organizationProfiles.contains { $0.id == id }

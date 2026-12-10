@@ -17,6 +17,10 @@ on:
         description: Build for iPhone without running the simulator
         type: boolean
         default: false
+      skip_simulator:
+        description: Skip simulator after the device package checks
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -162,7 +166,7 @@ jobs:
           retention-days: 1
   simulator-build:
     needs: device-package-check
-    if: ${{ !inputs.device_only }}
+    if: ${{ !inputs.device_only && !inputs.skip_simulator }}
     runs-on: ${{ inputs.xcode27 && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 50
     steps:

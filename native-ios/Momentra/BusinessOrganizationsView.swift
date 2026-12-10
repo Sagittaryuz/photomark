@@ -71,7 +71,7 @@ struct BusinessOrganizationsView: View {
                 }
                 if org.role == "owner" || org.role == "administrator" {
                     NavigationLink("Carimbo da equipe") {
-                        BusinessPublishProfileView(api: client, organizationID: org.id, profiles: profiles)
+                        BusinessPublishProfileView(api: client, organization: org, profiles: profiles)
                     }
                     NavigationLink("Dados da organização") {
                         BusinessOrganizationSettingsView(api: client, organizationID: org.id,

@@ -3,6 +3,20 @@ import XCTest
 
 @MainActor
 final class BusinessProfileTransferTests: XCTestCase {
+    func testInitializeDoesNotClaimSuccessWhenAnotherProfileAlreadyExists() async throws {
+        let existing = StampProfile(name: "Existente"), draft = StampProfile(name: "Novo")
+        let existingJSON = try XCTUnwrap(String(data: JSONEncoder().encode(existing), encoding: .utf8))
+        let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
+            let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil))
+            let object: [String: Any] = request.url?.path.hasSuffix("/initialize") == true
+                ? ["versionId": "existing"] : ["organizationId": "org", "versionId": "existing", "layoutJSON": existingJSON]
+            return (try JSONSerialization.data(withJSONObject: object), response)
+        }
+        do {
+            _ = try await BusinessProfileTransfer(api: client).publish(draft, organizationID: "org", token: "token", onlyIfAbsent: true)
+            XCTFail("A draft that did not become the active version must not be reported as saved.")
+        } catch { XCTAssertTrue(error is BusinessProfileTransfer.Failure) }
+    }
     func testProfileWithoutLogoRoundTripsWithoutChangingPersonalProfile() async throws {
         let personal = StampProfile(name: "Equipe", note: "Nota")
         let profileData = try JSONEncoder().encode(personal)

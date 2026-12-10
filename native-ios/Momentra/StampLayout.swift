@@ -134,6 +134,12 @@ struct StampLayout: Codable, Equatable {
     /// an individual element. Existing per-element positions and all legacy
     /// placement/size fields remain available when switching to separate mode.
     mutating func setIndividualPosition(_ point: StampPoint, for element: IndividualElement) {
+        if template.hasFixedRenderer && element != .locationQR {
+            let key = "_position_" + element.rawValue
+            templateValues[template.rawValue, default: [:]]["_individualPositions"] = "1"
+            templateValues[template.rawValue, default: [:]][key] = "\(point.x),\(point.y)"
+            return
+        }
         if template == .original && mode == .combined && element != .locationQR {
             mode = .separate
         }
@@ -145,7 +151,23 @@ struct StampLayout: Codable, Equatable {
         }
     }
 
-    enum IndividualElement { case map, information, logo, locationQR }
+    enum IndividualElement: String { case map, information, logo, locationQR }
+
+    var usesIndividualFixedPositions: Bool {
+        template.hasFixedRenderer && templateValues[template.rawValue]?["_individualPositions"] == "1"
+    }
+    mutating func enableIndividualFixedPositions() {
+        guard template.hasFixedRenderer else { return }
+        templateValues[template.rawValue, default: [:]]["_individualPositions"] = "1"
+    }
+
+    func fixedPosition(for element: IndividualElement) -> StampPoint? {
+        guard usesIndividualFixedPositions,
+              let raw = templateValues[template.rawValue]?["_position_" + element.rawValue] else { return nil }
+        let parts = raw.split(separator: ",")
+        guard parts.count == 2, let x = Double(parts[0]), let y = Double(parts[1]), x.isFinite, y.isFinite else { return nil }
+        return StampPoint(x: x, y: y)
+    }
 
     init() {}
 

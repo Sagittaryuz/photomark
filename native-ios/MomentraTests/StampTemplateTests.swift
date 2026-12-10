@@ -3,6 +3,22 @@ import UIKit
 @testable import Momentra
 
 final class StampTemplateTests: XCTestCase {
+    func testAllFixedModelsRenderWithIndividualInformationPosition() throws {
+        let size = CGSize(width: 390, height: 520)
+        let logo = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 10)).image { context in
+            UIColor.white.setFill(); context.fill(CGRect(x: 0, y: 0, width: 20, height: 10))
+        }
+        for template in StampLayout.Template.allCases where template.hasFixedRenderer {
+            var layout = StampLayout(); layout.template = template
+            layout.setIndividualPosition(.init(x: 1, y: 0), for: .information)
+            let snapshot = StampSnapshot(capturedAt: Date(), gpsEnabled: false, logo: logo,
+                                         location: nil, heading: nil, layout: layout)
+            let rect = StampRenderer.fixedInformationRect(snapshot: snapshot, in: size)
+            XCTAssertTrue(CGRect(origin: .zero, size: size).contains(rect), template.rawValue)
+            XCTAssertLessThan(rect.minY, size.height / 2, template.rawValue)
+            XCTAssertNotNil(StampRenderer.overlay(size: size, snapshot: snapshot, map: nil, address: nil), template.rawValue)
+        }
+    }
     func testFixedTemplateLogoHitRegionsOnlyCoverExistingImages() throws {
         let size = CGSize(width: 390, height: 520)
         let logo = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 10)).image { context in

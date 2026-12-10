@@ -105,9 +105,12 @@ struct CameraScreen: View {
     @StateObject private var stampProfiles = StampProfilesStore()
     @ObservedObject private var profileLocations = ProfileLocationRules.shared
     @State private var locationProfile: StampProfile?
+    @State private var locationProfileScope: StampProfilesStore.Scope = .local
     @State private var showingCameraProfiles = false
     @State private var creatingProfileFromCamera = false
     @State private var pendingProfileCreation = false
+    @State private var pendingLocationScopeRepair = false
+    @State private var showingLocationScopeRepair = false
     @State private var profileLocationReady = false
     @State private var profileSessionStarted = false
     @ObservedObject private var businessIdentity = BusinessIdentity.shared
@@ -255,7 +258,8 @@ struct CameraScreen: View {
     }
 
     private func selectCameraProfile(_ reference: StampProfilesStore.Reference) {
-        profileLocations.manualSelection()
+        let collisions = Set(stampProfiles.profiles.map(\.id)).intersection(stampProfiles.organizationProfiles.map(\.id))
+        profileLocations.manualSelection(preservingUnscopedIn: collisions)
         stampProfiles.select(reference)
         profileLocationReady = true
     }
@@ -295,7 +299,13 @@ struct CameraScreen: View {
                 Button {
                     showingCameraProfiles = false
                     FotomarcoHaptics.play(.buttons)
-                    locationProfile = stampProfiles.selected
+                    let collisions = Set(stampProfiles.profiles.map(\.id)).intersection(stampProfiles.organizationProfiles.map(\.id))
+                    if !profileLocations.unresolvedScopes(in: collisions).isEmpty {
+                        pendingLocationScopeRepair = true
+                    } else {
+                        locationProfileScope = stampProfiles.selectedScope
+                        locationProfile = stampProfiles.selected
+                    }
                 } label: {
                     Label("Ativação por localização", systemImage: "location.circle")
                         .padding(.horizontal, 12)
@@ -303,10 +313,9 @@ struct CameraScreen: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(stampProfiles.hasAmbiguousID(stampProfiles.selectedID))
                 .accessibilityIdentifier("camera.profile.location")
                 if stampProfiles.hasAmbiguousID(stampProfiles.selectedID) {
-                    Text("A localização automática não está disponível para perfis com identificador compartilhado.")
+                    Text("Confira as origens das regras para evitar que o perfil errado seja usado.")
                         .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12)
                 }
             }
@@ -596,19 +605,21 @@ struct CameraScreen: View {
                                 GeometryReader { geometry in
                                     let snapshot = makeSnapshot(at: timeline.date)
                                     if let image = StampRenderer.overlay(size: geometry.size, snapshot: snapshot, map: nil, address: snapshot.cachedAddress) {
-                                        if snapshot.layout.template == .largeMap && snapshot.mapEnabled && snapshot.location != nil {
-                                            let mapBox = StampRenderer.workReportRect(in: geometry.size)
-                                            StampMapPreview(snapshot: snapshot, markerSize: max(5, mapBox.height * 0.09), fillsFrame: true)
+                                        if snapshot.layout.template.usesMap && snapshot.mapEnabled && snapshot.location != nil {
+                                            let mapBox = StampRenderer.visibleFixedMapRect(snapshot: snapshot, in: geometry.size)
+                                            StampMapPreview(snapshot: snapshot, markerSize: max(5, min(mapBox.width, mapBox.height) * (snapshot.layout.template == .largeMap ? 0.09 : 0.12)), fillsFrame: snapshot.layout.template == .largeMap)
                                                 .frame(width: mapBox.width, height: mapBox.height)
                                                 .position(x: mapBox.midX, y: mapBox.midY)
                                         }
                                         Image(uiImage: image).resizable().frame(width: geometry.size.width, height: geometry.size.height).allowsHitTesting(false)
-                                        let box = StampRenderer.workReportRect(in: geometry.size)
+                                        let box = snapshot.layout.usesIndividualFixedPositions ? StampRenderer.fixedInformationRect(snapshot: snapshot, in: geometry.size) : StampRenderer.workReportRect(in: geometry.size)
+                                        if !snapshot.layout.usesIndividualFixedPositions || snapshot.layout.showsInformation {
                                         Button { openStampEditor(.information) } label: { Color.clear.contentShape(Rectangle()) }
                                             .frame(width: box.width, height: box.height)
                                             .position(x: box.midX, y: box.midY)
                                             .accessibilityLabel("Personalizar carimbo")
-                                        ForEach(Array(StampRenderer.fixedLogoHitRects(snapshot: snapshot, in: geometry.size).enumerated()), id: \.offset) { entry in
+                                        }
+                                        ForEach(Array(StampRenderer.visibleFixedLogoRects(snapshot: snapshot, in: geometry.size).enumerated()), id: \.offset) { entry in
                                             let logoBox = entry.element
                                             Button { openStampEditor(.logo) } label: { Color.clear.contentShape(Rectangle()) }
                                                 .frame(width: logoBox.width, height: logoBox.height)
@@ -616,17 +627,14 @@ struct CameraScreen: View {
                                                 .accessibilityLabel("Editar logotipo")
                                         }
                                         if snapshot.layout.template.usesMap && snapshot.layout.template != .largeMap && snapshot.mapEnabled && snapshot.location != nil {
-                                            let mapBox = StampRenderer.fixedMapRect(in: geometry.size)
-                                            StampMapPreview(snapshot: snapshot, markerSize: max(5, mapBox.width * 0.12))
-                                                .frame(width: mapBox.width, height: mapBox.height)
-                                                .position(x: mapBox.midX, y: mapBox.midY)
+                                            let mapBox = StampRenderer.visibleFixedMapRect(snapshot: snapshot, in: geometry.size)
                                             Button { openStampEditor(.map) } label: { Color.clear.contentShape(Rectangle()) }
                                                 .frame(width: mapBox.width, height: mapBox.height)
                                                 .position(x: mapBox.midX, y: mapBox.midY)
                                                 .accessibilityLabel("Editar mapa")
                                         }
                                         if snapshot.layout.template == .largeMap && snapshot.mapEnabled && snapshot.location != nil {
-                                            let mapBox = StampRenderer.workReportRect(in: geometry.size)
+                                            let mapBox = StampRenderer.visibleFixedMapRect(snapshot: snapshot, in: geometry.size)
                                             Button { openStampEditor(.map) } label: { Color.clear.contentShape(Rectangle()) }
                                                 .frame(width: mapBox.width, height: mapBox.height * 0.64)
                                                 .position(x: mapBox.midX, y: mapBox.minY + mapBox.height * 0.32)
@@ -1312,6 +1320,10 @@ struct CameraScreen: View {
             if section == nil { creatingProfileFromCamera = false; resolveLocationProfile(); publishCaptureContext() }
         }
         .onChange(of: showingCameraProfiles) { _, showing in
+            if !showing && pendingLocationScopeRepair {
+                pendingLocationScopeRepair = false
+                showingLocationScopeRepair = true
+            }
             if !showing && pendingProfileCreation {
                 pendingProfileCreation = false
                 creatingProfileFromCamera = true
@@ -1351,7 +1363,13 @@ struct CameraScreen: View {
                 save: saveSharedPhoto, didSave: { advanceSharedPhoto = true; refreshGalleryThumbnail() })
         }
         .sheet(item: $locationProfile) { profile in
-            NavigationStack { ProfileLocationSettingsView(profile: profile, profiles: stampProfiles.availableProfiles, currentLocation: location.location, rules: profileLocations) }
+            NavigationStack { ProfileLocationSettingsView(profile: profile, choices: stampProfiles.scopedProfiles, scope: locationProfileScope, currentLocation: location.location, rules: profileLocations) }
+        }
+        .sheet(isPresented: $showingLocationScopeRepair, onDismiss: { resolveLocationProfile() }) {
+            NavigationStack {
+                ProfileLocationScopeRepairView(store: stampProfiles, rules: profileLocations,
+                                               expectedUserID: businessIdentity.userID ?? "")
+            }
         }
         .fullScreenCover(isPresented: $showOriginals) { OriginalsView(stampProfiles: stampProfiles) }
         .overlay { if let cameraShareProgress { GalleryShareProgressOverlay(progress: cameraShareProgress) } }
@@ -1971,14 +1989,10 @@ struct CameraScreen: View {
             profileLocationReady = false
             return
         }
-        let available = Set(stampProfiles.availableProfiles.map(\.id))
-        let result = profileLocations.resolve(for: location.location, available: available, current: stampProfiles.selectedID)
+        let available = Set(stampProfiles.profiles.map { StampProfilesStore.Reference(id: $0.id, scope: .local) } +
+                            stampProfiles.organizationProfiles.map { StampProfilesStore.Reference(id: $0.id, scope: .organization) })
+        let result = profileLocations.resolveScoped(for: location.location, available: available, current: stampProfiles.selectedReference)
         if let selected = result.selection {
-            // Older location rules store only a UUID. Never guess its scope.
-            guard stampProfiles.availableProfiles.filter({ $0.id == selected }).count == 1 else {
-                profileLocationReady = false
-                return
-            }
             stampProfiles.select(selected)
         }
         profileLocationReady = result.ready

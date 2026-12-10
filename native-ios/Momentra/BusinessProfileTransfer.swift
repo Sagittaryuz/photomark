@@ -33,7 +33,14 @@ struct BusinessProfileTransfer {
         }
         let data = try JSONEncoder().encode(profile)
         guard let json = String(data: data, encoding: .utf8) else { throw Failure.invalidProfile }
-        return try await api.publishProfile(organizationID: organizationID, layoutJSON: json, token: token, onlyIfAbsent: onlyIfAbsent).versionId
+        let version = try await api.publishProfile(organizationID: organizationID, layoutJSON: json, token: token, onlyIfAbsent: onlyIfAbsent).versionId
+        let confirmed = try await api.readProfile(organizationID: organizationID, token: token)
+        guard confirmed.organizationId == organizationID, confirmed.versionId == version,
+              let data = confirmed.layoutJSON.data(using: .utf8),
+              let published = try? JSONDecoder().decode(StampProfile.self, from: data), published == profile else {
+            throw Failure.invalidProfile
+        }
+        return version
     }
 
     func fetch(organizationID: String, token: String) async throws -> StampProfile {

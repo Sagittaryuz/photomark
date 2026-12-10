@@ -1268,6 +1268,79 @@ enum StampRenderer {
         return fits ? image : nil
     }
 
+    static func fixedInformationRect(snapshot: StampSnapshot, in size: CGSize) -> CGRect {
+        let old = workReportRect(in: size)
+        guard let point = snapshot.layout.fixedPosition(for: .information) else { return old }
+        return positionedRect(size: size, element: old.size, centre: point, margin: min(size.width, size.height) * 0.035)
+    }
+
+    static func individualFixedMapRect(snapshot: StampSnapshot, in size: CGSize) -> CGRect {
+        let old = snapshot.layout.template == .largeMap ? workReportRect(in: size) : fixedMapRect(in: size)
+        guard let point = snapshot.layout.fixedPosition(for: .map) else { return old }
+        return positionedRect(size: size, element: old.size, centre: point, margin: min(size.width, size.height) * 0.035)
+    }
+
+    static func visibleFixedMapRect(snapshot: StampSnapshot, in size: CGSize) -> CGRect {
+        if snapshot.layout.usesIndividualFixedPositions { return individualFixedMapRect(snapshot: snapshot, in: size) }
+        return snapshot.layout.template == .largeMap ? workReportRect(in: size) : fixedMapRect(in: size)
+    }
+
+    static func visibleFixedLogoRects(snapshot: StampSnapshot, in size: CGSize) -> [CGRect] {
+        if snapshot.layout.usesIndividualFixedPositions {
+            return snapshot.layout.showsLogo ? individualFixedLogoRects(snapshot: snapshot, in: size) : []
+        }
+        return fixedLogoHitRects(snapshot: snapshot, in: size)
+    }
+
+    static func individualFixedLogoRects(snapshot: StampSnapshot, in size: CGSize) -> [CGRect] {
+        let old = fixedLogoHitRects(snapshot: snapshot, in: size)
+        guard !old.isEmpty, let point = snapshot.layout.fixedPosition(for: .logo) else { return old }
+        let union = old.dropFirst().reduce(old[0]) { $0.union($1) }
+        let moved = positionedRect(size: size, element: union.size, centre: point, margin: min(size.width, size.height) * 0.035)
+        return old.map { $0.offsetBy(dx: moved.minX - union.minX, dy: moved.minY - union.minY) }
+    }
+
+    private static func drawIndividualFixed(snapshot: StampSnapshot, map: UIImage?, address: String?,
+                                            size: CGSize, context: UIGraphicsImageRendererContext) -> Bool {
+        let layout = snapshot.layout
+        if layout.template.usesMap, layout.showsMap, let map {
+            let rect = individualFixedMapRect(snapshot: snapshot, in: size)
+            map.draw(in: rect)
+            let marker = min(rect.width, rect.height) * (layout.template == .largeMap ? 0.09 : 0.12)
+            drawLocationMarker(center: CGPoint(x: rect.midX, y: rect.midY), diameter: marker, context: context.cgContext)
+            drawMapBorder(rect, context: context.cgContext)
+        }
+        if layout.showsInformation {
+            var isolated = layout
+            isolated.templateValues[isolated.template.rawValue, default: [:]]["_individualPositions"] = "0"
+            isolated.showsLocationQR = false
+            let textOnly = StampSnapshot(capturedAt: snapshot.capturedAt, gpsEnabled: snapshot.gpsEnabled,
+                mapEnabled: false, addressEnabled: snapshot.addressEnabled, cachedAddress: snapshot.cachedAddress,
+                title: snapshot.title, note: snapshot.note, logo: nil, extraLogos: [], logoCorner: snapshot.logoCorner,
+                compact: snapshot.compact, position: snapshot.position, horizontal: snapshot.horizontal,
+                longDate: snapshot.longDate, fontStyle: snapshot.fontStyle, mapScale: snapshot.mapScale,
+                mapCorner: snapshot.mapCorner, pressure: snapshot.pressure, forecast: snapshot.forecast,
+                location: snapshot.location, heading: snapshot.heading, layout: isolated)
+            let old = workReportRect(in: size), moved = fixedInformationRect(snapshot: snapshot, in: size)
+            context.cgContext.saveGState()
+            context.cgContext.translateBy(x: moved.minX - old.minX, y: moved.minY - old.minY)
+            let fits = drawStamp(snapshot: textOnly, map: nil, address: address, size: size, context: context)
+            context.cgContext.restoreGState()
+            if !fits { return false }
+        }
+        if layout.template.usesLogo && layout.showsLogo {
+            let images = ([snapshot.logo] + Array(snapshot.extraLogos.prefix(2))).compactMap { $0 }
+            let boxes = individualFixedLogoRects(snapshot: snapshot, in: size)
+            for (image, box) in zip(images, boxes) where image.size.width > 0 && image.size.height > 0 {
+                let inset: CGFloat = layout.template == .construction ? 0.9 : 1
+                let factor = min(box.width / image.size.width, box.height / image.size.height) * inset
+                let fitted = CGSize(width: image.size.width * factor, height: image.size.height * factor)
+                image.draw(in: CGRect(x: box.midX - fitted.width / 2, y: box.midY - fitted.height / 2, width: fitted.width, height: fitted.height))
+            }
+        }
+        return true
+    }
+
     private static func drawStamp(snapshot: StampSnapshot, map: UIImage?, address: String?,
                                   size: CGSize, context: UIGraphicsImageRendererContext) -> Bool {
         var fits = true
@@ -1275,6 +1348,10 @@ enum StampRenderer {
             // Do not rely solely on upstream callers to filter location-derived assets.
             let map = snapshot.mapEnabled && snapshot.location != nil ? map : nil
             let address = snapshot.addressEnabled && snapshot.location != nil ? address : nil
+            if snapshot.layout.usesIndividualFixedPositions {
+                fits = drawIndividualFixed(snapshot: snapshot, map: map, address: address, size: size, context: context)
+                return
+            }
             if snapshot.layout.template == .workReport {
                 fits = drawWorkReport(snapshot: snapshot, address: address, size: size, context: context.cgContext)
                 return

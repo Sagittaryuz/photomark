@@ -35,6 +35,36 @@ final class StampProfilesStoreTests: XCTestCase {
         XCTAssertEqual(layout.logo, original.logo)
     }
 
+    func testFixedModelPositionsAreOptInAndPersistPerTemplate() throws {
+        var layout = StampLayout()
+        layout.template = .construction
+        layout.setTemplateValue("Dados preservados", for: "Título")
+        XCTAssertFalse(layout.usesIndividualFixedPositions)
+        layout.setIndividualPosition(.init(x: 1, y: 0), for: .logo)
+        XCTAssertTrue(layout.usesIndividualFixedPositions)
+        XCTAssertEqual(layout.fixedPosition(for: .logo), .init(x: 1, y: 0))
+        XCTAssertEqual(layout.templateValue("Título"), "Dados preservados")
+        layout.selectTemplate(.portrait)
+        XCTAssertFalse(layout.usesIndividualFixedPositions)
+        layout.selectTemplate(.construction)
+        XCTAssertEqual(layout.fixedPosition(for: .logo), .init(x: 1, y: 0))
+        XCTAssertEqual(try JSONDecoder().decode(StampLayout.self, from: JSONEncoder().encode(layout)), layout)
+    }
+
+    func testOrganizationEditorDraftDoesNotEditLocalNamesake() {
+        let store = StampProfilesStore(defaults: defaults)
+        XCTAssertTrue(store.create(named: "Obra"))
+        let original = store.selected
+        let organization = StampProfile(id: original.id, name: "Obra", note: "Empresa")
+        let isolated = StampProfilesStore(organizationDraft: organization)
+        let draft = StampProfilesStore(draftOf: isolated)
+        draft.setNote("Somente rascunho da empresa")
+        XCTAssertEqual(draft.selected.note, "Somente rascunho da empresa")
+        XCTAssertEqual(store.selected, original)
+        XCTAssertEqual(StampProfilesStore(defaults: defaults).selected, original)
+        XCTAssertFalse(draft.editableStampProfiles.contains(where: { $0.id == draft.personalID }))
+    }
+
     func testNewProfileUsesIndividualPositionsAndKeepsPersonalProfile() {
         let store = StampProfilesStore(defaults: defaults)
         let personal = store.selected

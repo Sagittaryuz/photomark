@@ -25,15 +25,28 @@ struct StampLayoutEditor: View {
     @State private var draftNote = ""
     @State private var locationProfile: StampProfile?
     @State private var editingElement: Element
+    @State private var externalSaving = false
+    @State private var externalSaveError: String?
+    private let externalSave: ((StampProfile) async throws -> Void)?
+    private let organizationLocationStore: StampProfilesStore?
+    private let organizationID: UUID?
+    private let organizationUserID: String?
     enum Element: String, CaseIterable, Identifiable {
         case combined = "Carimbo", map = "Mapa", information = "Informações", logo = "Logotipo", locationQR = "QR Code"
         var id: Self { self }
     }
 
-    init(store: StampProfilesStore, initialElement: Element? = nil, createOnOpen: Bool = false) {
+    init(store: StampProfilesStore, initialElement: Element? = nil, createOnOpen: Bool = false,
+         organizationLocationStore: StampProfilesStore? = nil, organizationID: UUID? = nil,
+         organizationUserID: String? = nil,
+         externalSave: ((StampProfile) async throws -> Void)? = nil) {
         originalStore = store
-        let requested = initialElement ?? (store.selected.layout.template == .original ? .map : .combined)
-        _editingElement = State(initialValue: store.selected.layout.template == .original && requested == .combined ? .map : requested)
+        self.organizationLocationStore = organizationLocationStore
+        self.organizationID = organizationID
+        self.organizationUserID = organizationUserID
+        self.externalSave = externalSave
+        let requested = initialElement ?? (store.selected.layout.template == .original ? .map : .information)
+        _editingElement = State(initialValue: requested == .combined ? (store.selected.layout.template == .original ? .map : .information) : requested)
         _namingNewProfile = State(initialValue: createOnOpen && store.canCreateProfile)
         _showLimit = State(initialValue: createOnOpen && !store.canCreateProfile)
         _store = StateObject(wrappedValue: StampProfilesStore(draftOf: store))
@@ -44,12 +57,12 @@ struct StampLayoutEditor: View {
     }
     private func flag(_ keyPath: WritableKeyPath<StampLayout, Bool>) -> Binding<Bool> {
         Binding(get: { store.selected.layout[keyPath: keyPath] },
-                set: { value in var next = store.selected.layout; next[keyPath: keyPath] = value; store.setLayout(next) })
+                set: { value in var next = store.selected.layout; next[keyPath: keyPath] = value; if keyPath != \.showsLocationQR { next.enableIndividualFixedPositions() }; store.setLayout(next) })
     }
 
     private func individualPosition(_ keyPath: WritableKeyPath<StampLayout, StampPoint>,
                                     element: StampLayout.IndividualElement) -> Binding<StampPoint> {
-        Binding(get: { store.selected.layout[keyPath: keyPath] }, set: { point in
+        Binding(get: { store.selected.layout.fixedPosition(for: element) ?? store.selected.layout[keyPath: keyPath] }, set: { point in
             var next = store.selected.layout
             next.setIndividualPosition(point, for: element)
             store.setLayout(next)
@@ -84,6 +97,11 @@ struct StampLayoutEditor: View {
             if element != .information && current.showsInformation && sameCorner(current.information) { result.append("Informações") }
             if element != .logo && current.showsLogo && previewLogo != nil && sameCorner(current.logo) { result.append("Logotipo") }
         }
+        if current.usesIndividualFixedPositions {
+            if element != .map && current.showsMap, let position = current.fixedPosition(for: .map), sameCorner(position) { result.append("Mapa") }
+            if element != .information && current.showsInformation, let position = current.fixedPosition(for: .information), sameCorner(position) { result.append("Informações") }
+            if element != .logo && current.showsLogo, let position = current.fixedPosition(for: .logo), sameCorner(position) { result.append("Logotipo") }
+        }
         if element != .locationQR && current.showsLocationQR && sameCorner(current.locationQR) { result.append("QR Code") }
         return result
     }
@@ -100,7 +118,8 @@ struct StampLayoutEditor: View {
             HStack(spacing: 10) {
                 ForEach(0..<4, id: \.self) { index in
                     let corner = corners[index]
-                    let legacyGroup = layout.wrappedValue.template == .original && layout.wrappedValue.mode == .combined && element != .locationQR
+                    let fixedElement: StampLayout.IndividualElement? = element == .map ? .map : element == .information ? .information : element == .logo ? .logo : nil
+                    let legacyGroup = (layout.wrappedValue.template == .original && layout.wrappedValue.mode == .combined && element != .locationQR) || (layout.wrappedValue.template.hasFixedRenderer && fixedElement.map { layout.wrappedValue.fixedPosition(for: $0) == nil } == true)
                     let selected = !legacyGroup && point.wrappedValue.sharesCorner(with: corner.1)
                     let existing = occupants(at: corner.1, excluding: element)
                     Button { FotomarcoHaptics.play(.editor); point.wrappedValue = corner.1 } label: {
@@ -195,13 +214,15 @@ struct StampLayoutEditor: View {
             if !store.isPersonalSelected {
             Button {
                 FotomarcoHaptics.play(.editor)
-                locationProfile = store.selected
+                var profile = store.selected
+                if let organizationID { profile.id = organizationID }
+                locationProfile = profile
             } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "location.circle.fill").foregroundStyle(.yellow)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Ativação por localização").font(.subheadline.weight(.semibold))
-                        Text(originalStore.hasAmbiguousID(store.selectedID) ? "Indisponível para identificadores compartilhados" : (originalStore.profiles.contains(where: { $0.id == store.selectedID }) ? "Escolha os locais e raios deste perfil" : "Salve o perfil para configurar locais"))
+                        Text(originalStore.profiles.contains(where: { $0.id == store.selectedID }) ? "Escolha os locais e raios deste perfil" : "Salve o perfil para configurar locais")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -210,14 +231,14 @@ struct StampLayoutEditor: View {
                     .modifier(GalleryControlSurface(rounded: true))
             }
             .buttonStyle(.plain)
-            .disabled(!originalStore.profiles.contains(where: { $0.id == store.selectedID }) || originalStore.hasAmbiguousID(store.selectedID))
+            .disabled(!originalStore.profiles.contains(where: { $0.id == store.selectedID }))
             .accessibilityHint("Salve o perfil antes de configurar os locais.")
             Picker("Modelo", selection: Binding(
                 get: { layout.wrappedValue.template },
                 set: { value in
                     FotomarcoHaptics.play(.editor)
                     var next = layout.wrappedValue; next.selectTemplate(value); layout.wrappedValue = next
-                    editingElement = value == .original ? .map : .combined
+                    editingElement = value == .original ? .map : .information
                 }
             )) {
                 Text("Atual").tag(StampLayout.Template.original)
@@ -256,13 +277,21 @@ struct StampLayoutEditor: View {
             } else {
                 let template = layout.wrappedValue.template
                 HStack(spacing: 4) {
-                    elementButton(.combined)
                     if template.usesMap { elementButton(.map) }
                     elementButton(.information)
                     if template.usesLogo { elementButton(.logo) }
                     elementButton(.locationQR)
                 }
                 VStack(alignment: .leading, spacing: 8) {
+                    if editingElement == .map {
+                        cornerControl(individualPosition(\.map, element: .map), element: .map)
+                    } else if editingElement == .information {
+                        Toggle("Mostrar informações", isOn: flag(\.showsInformation)).toggleStyle(DirectionalSwitchStyle())
+                        cornerControl(individualPosition(\.information, element: .information), element: .information)
+                    } else if editingElement == .logo {
+                        Toggle("Mostrar logotipo", isOn: flag(\.showsLogo)).toggleStyle(DirectionalSwitchStyle())
+                        cornerControl(individualPosition(\.logo, element: .logo), element: .logo)
+                    }
                     if editingElement == .locationQR {
                         Toggle("Mostrar QR Code da localização", isOn: flag(\.showsLocationQR)).toggleStyle(DirectionalSwitchStyle())
                         Text("O código abre a localização da foto no Google Maps. Sem localização válida, ele não aparece.")
@@ -323,7 +352,7 @@ struct StampLayoutEditor: View {
             let template = layout.wrappedValue.template
             if template == .original && editingElement == .combined { editingElement = .map }
             if template != .original, (editingElement == .map && !template.usesMap) ||
-                (editingElement == .logo && !template.usesLogo) { editingElement = .combined }
+                (editingElement == .logo && !template.usesLogo) { editingElement = .information }
         }
         .task(id: ([store.selected.effectiveLogoName] + store.selected.additionalLogoNames).joined(separator: "|")) {
             let name = store.selected.effectiveLogoName
@@ -421,8 +450,20 @@ struct StampLayoutEditor: View {
     private var editorSaveButton: some View {
         editorHeaderButton("Salvar", identifier: "stamp.editor.save") {
             FotomarcoHaptics.play(.editor)
+            if let externalSave {
+                guard !store.isPersonalSelected, !externalSaving else { return }
+                let profile = store.selected
+                externalSaving = true
+                Task {
+                    defer { externalSaving = false }
+                    do { try await externalSave(profile); dismiss() }
+                    catch { externalSaveError = "Não foi possível salvar o carimbo da organização. Confira o acesso e tente novamente." }
+                }
+                return
+            }
             if !originalStore.isOrganizationSelected && originalStore.selectedID != store.selectedID {
-                ProfileLocationRules.shared.manualSelection()
+                let collisions = Set(originalStore.profiles.map(\.id)).intersection(originalStore.organizationProfiles.map(\.id))
+                ProfileLocationRules.shared.manualSelection(preservingUnscopedIn: collisions)
             }
             originalStore.applyDraft(store)
             dismiss()
@@ -440,7 +481,7 @@ struct StampLayoutEditor: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(logoLoading)
+        .disabled(logoLoading || externalSaving)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))
         .accessibilityIdentifier(identifier)
@@ -449,8 +490,20 @@ struct StampLayoutEditor: View {
     var body: some View {
         editorWithToolbar
         .sheet(item: $locationProfile) { profile in
-            NavigationStack { ProfileLocationSettingsView(profile: profile, profiles: originalStore.availableProfiles, currentLocation: nil) }
+            let realStore = organizationLocationStore ?? originalStore
+            let reference = StampProfilesStore.Reference(id: profile.id, scope: organizationID == nil ? .local : .organization)
+            let choices = realStore.scopedProfiles.filter { $0.reference != reference } + [.init(reference: reference, profile: profile)]
+            NavigationStack {
+                ProfileLocationSettingsView(profile: profile, choices: choices, scope: reference.scope, currentLocation: nil,
+                    canSave: {
+                        guard let owner = organizationUserID else { return organizationID == nil }
+                        return BusinessIdentity.shared.userID == owner && BusinessIdentity.shared.emailVerified && realStore.organizationIdentityUserID == owner
+                    })
+            }
         }
+        .alert("Carimbo da organização", isPresented: Binding(get: { externalSaveError != nil }, set: { if !$0 { externalSaveError = nil } })) {
+            Button("OK") { externalSaveError = nil }
+        } message: { Text(externalSaveError ?? "") }
         .alert("Photomark", isPresented: importAlertPresented) {
             Button("OK", role: .cancel) { FotomarcoHaptics.play(.editor); importMessage = nil }
         } message: { Text(importMessage ?? "") }

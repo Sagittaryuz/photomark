@@ -1,47 +1,72 @@
 import SwiftUI
 
+/// The organization uses the same editor, backed by an isolated draft.
 struct BusinessPublishProfileView: View {
     let api: BusinessAPIClient
-    let organizationID: String
+    let organization: BusinessAPIClient.OrganizationSummary
     @ObservedObject var profiles: StampProfilesStore
-    @State private var selectedID: UUID?
-    @State private var busy = false
-    @State private var message: String?
+    @ObservedObject private var identity = BusinessIdentity.shared
+    @State private var draft: StampProfilesStore?
+    @State private var draftOwner: String?
+    @State private var loading = true
+    @State private var error: String?
+    @State private var creating = false
 
     var body: some View {
-        Form {
-            Section("Carimbo da organização") {
-                Picker("Perfil pessoal", selection: $selectedID) {
-                    ForEach(profiles.editableStampProfiles) { profile in
-                        Text(profile.name.isEmpty ? "Sem nome" : profile.name).tag(Optional(profile.id))
-                    }
+        Group {
+            if let draft, let owner = draftOwner, let organizationID = UUID(uuidString: organization.id) {
+                StampLayoutEditor(store: draft, organizationLocationStore: profiles, organizationID: organizationID, organizationUserID: owner) { profile in
+                    try await publish(profile, expectedUserID: owner)
                 }
-                Text("Uma cópia do perfil escolhido será disponibilizada à equipe. Os membros não poderão editá-la.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                Button("Salvar carimbo da organização") { Task { await publish() } }
-                    .disabled(busy || selectedID == nil)
-                if busy { ProgressView("Salvando…") }
+            } else if loading {
+                ProgressView("Carregando carimbo…")
+            } else {
+                ContentUnavailableView(error ?? "Não foi possível carregar o carimbo.", systemImage: "exclamationmark.triangle")
             }
         }
         .navigationTitle("Carimbo da equipe")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { if selectedID == nil { selectedID = profiles.profiles.first(where: { $0.id != profiles.personalID })?.id } }
-        .alert("Carimbo da organização", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button("OK") { message = nil }
-        } message: { Text(message ?? "") }
+        .task { await load() }
     }
 
-    @MainActor private func publish() async {
-        guard !busy, let profile = profiles.profiles.first(where: { $0.id == selectedID && $0.id != profiles.personalID }) else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            let token = try await BusinessIdentity.shared.verifiedToken()
-            _ = try await BusinessProfileTransfer(api: api).publish(profile, organizationID: organizationID, token: token)
-            await BusinessProfileSync.refresh(into: profiles)
-            message = "Carimbo salvo para a equipe."
-        } catch {
-            message = "Não foi possível salvar o carimbo. Confira sua conexão e seu acesso."
+    @MainActor private func load() async {
+        guard let userID = identity.userID, identity.emailVerified,
+              let organizationID = UUID(uuidString: organization.id) else {
+            loading = false; error = "Entre novamente para editar o carimbo."; return
         }
+        do {
+            let token = try await identity.verifiedToken(expectedUserID: userID)
+            let current = try await api.myOrganizations(token: token).organizations.first {
+                $0.id == organization.id && ($0.role == "owner" || $0.role == "administrator")
+            }
+            guard let current, let ready = current.profileReady, identity.userID == userID else { throw BusinessIdentity.IdentityError.signedOut }
+            var profile: StampProfile
+            if ready {
+                profile = try await BusinessProfileTransfer(api: api).fetch(organizationID: organization.id, token: token)
+            } else {
+                var layout = StampLayout(); layout.mode = .separate
+                profile = StampProfile(name: organization.name, layout: layout)
+                creating = true
+            }
+            guard identity.userID == userID, identity.emailVerified else { throw BusinessIdentity.IdentityError.signedOut }
+            profile.id = organizationID
+            draft = StampProfilesStore(organizationDraft: profile)
+            draftOwner = userID
+        } catch {
+            self.error = "Não foi possível carregar o carimbo. Confira sua conta e seu acesso."
+        }
+        loading = false
+    }
+
+    @MainActor private func publish(_ profile: StampProfile, expectedUserID: String) async throws {
+        let token = try await identity.verifiedToken(expectedUserID: expectedUserID)
+        let authorized = try await api.myOrganizations(token: token).organizations.contains {
+            $0.id == organization.id && ($0.role == "owner" || $0.role == "administrator")
+        }
+        guard authorized, identity.userID == expectedUserID, identity.emailVerified else {
+            throw BusinessIdentity.IdentityError.signedOut
+        }
+        _ = try await BusinessProfileTransfer(api: api).publish(profile, organizationID: organization.id, token: token, onlyIfAbsent: creating)
+        guard identity.userID == expectedUserID, identity.emailVerified else { throw BusinessIdentity.IdentityError.signedOut }
+        await BusinessProfileSync.refresh(into: profiles)
     }
 }
