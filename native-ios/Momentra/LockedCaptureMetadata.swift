@@ -9,6 +9,7 @@ struct LockedCaptureMetadata: Codable {
     let profileName: String?
     let cloudOwnerHash: String?
     var archivePlan: CloudDeliveryPlan? = nil
+    var profileScope: String? = nil
 
     static func safeProfileName(_ name: String) -> String {
         let result = bounded(name, characters: 60, bytes: 240)
@@ -25,7 +26,8 @@ struct LockedCaptureMetadata: Codable {
     func isValid(for id: UUID) -> Bool {
         guard captureID == id, capturedAt.timeIntervalSince1970.isFinite,
               profileName.map({ !$0.isEmpty && $0.utf8.count <= 240 }) ?? true,
-              (profileID == nil) == (profileName == nil) else { return false }
+              (profileID == nil) == (profileName == nil),
+              profileScope == nil || (profileScope == "local" && profileID != nil) else { return false }
         if let hash = cloudOwnerHash {
             guard hash.utf8.count == 64,
                   hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return false }

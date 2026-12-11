@@ -3,9 +3,9 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.106"
+    static let version = "0.1.107"
     static let items = [
-        "Abra a galeria arrastando da borda direita da câmera para a esquerda, com transição ajustada ao gesto."
+        "Vídeos pessoais e fotos da câmera bloqueada preservam a origem do perfil na galeria."
     ]
 
     static func items(for version: String) -> [String] {

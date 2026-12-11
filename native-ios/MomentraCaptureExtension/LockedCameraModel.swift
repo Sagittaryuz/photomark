@@ -217,7 +217,8 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
             try FileManager.default.createDirectory(at: metadataDir, withIntermediateDirectories: true)
             let metadata = LockedCaptureMetadata(captureID: captureID, capturedAt: capturedAt,
                 profileID: context?.profileID, profileName: context?.profileName,
-                cloudOwnerHash: context?.cloudOwnerHash, archivePlan: context?.archivePlan)
+                cloudOwnerHash: context?.cloudOwnerHash, archivePlan: context?.archivePlan,
+                profileScope: context?.profileScope)
             guard metadata.isValid(for: captureID) else { throw CocoaError(.fileWriteInvalidFileName) }
             try JSONEncoder().encode(metadata).write(to: metadataDir.appendingPathComponent(id).appendingPathExtension("json"), options: .atomic)
             canScheduleCloud = metadata.archivePlan?.deliveries.isEmpty == false

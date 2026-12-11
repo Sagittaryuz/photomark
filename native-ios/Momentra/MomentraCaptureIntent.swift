@@ -23,13 +23,16 @@ struct MomentraCaptureContext: Codable, Equatable, Sendable {
     // Older contexts decode as nil: only an explicitly resolved profile
     // can authorize stamping or delivery from the locked session.
     var requiresUnlockedProfileResolution: Bool? = nil
+    // Missing scope is a legacy context; never infer an origin for it.
+    var profileScope: String? = nil
 }
 
 enum LockedProfileResolutionPolicy {
     static func verifiedCaptureContext(_ context: MomentraCaptureContext?) -> MomentraCaptureContext? {
         // An unresolved business/location profile never prevents saving the
         // original. It does prevent attributing or routing that capture.
-        guard let context, context.requiresUnlockedProfileResolution == false else { return nil }
+        guard let context, context.requiresUnlockedProfileResolution == false,
+              context.profileScope == nil || (context.profileScope == "local" && context.profileID != nil && context.profileName != nil) else { return nil }
         return context
     }
 }

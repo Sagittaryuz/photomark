@@ -170,3 +170,7 @@ A galeria de Capturas abre nas 90 mais recentes; no topo, continue rolando para 
 Ao alternar, a frontal começa em 1,5× e a traseira em 1×, inclusive na captura bloqueada. O zoom continua ajustável. A cápsula de perfil tem a borda inferior ancorada ao círculo, na mesma posição do perfil Pessoal, com quebra de linha para cima quando necessário.
 
 Em Ajustes > Armazenamento, a lista mostra contas conectadas e o interruptor de upload automático por conta. O painel de detalhes não repete o controle. Desligar o upload não desconecta a conta nem altera capturas já feitas.
+
+### Photomark 0.1.107: origem em vídeo e captura bloqueada
+
+Vídeos pessoais e novas capturas bloqueadas com perfil local confirmado registram a origem local no índice. Contextos e registros antigos sem origem continuam desconhecidos; a câmera bloqueada mantém a proteção para perfis corporativos ou localização não resolvida.

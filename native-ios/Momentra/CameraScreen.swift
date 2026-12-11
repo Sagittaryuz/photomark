@@ -2058,7 +2058,7 @@ struct CameraScreen: View {
             return
         }
         let snapshot = activeStampEnabled ? makeSnapshot(at: Date()) : nil
-        let profile = CaptureProfileTag(id: stampProfiles.selected.id, name: stampProfiles.selected.name)
+        let profile = CaptureProfileTag(id: stampProfiles.selected.id, name: stampProfiles.selected.name, scope: "local")
         camera.startRecording(saveToPhotos: effectiveLocalStorage, snapshot: snapshot, profile: profile)
     }
 
@@ -2350,7 +2350,8 @@ struct CameraScreen: View {
             layoutData: (try? JSONEncoder().encode(stampProfiles.selected.layout.lockedCaptureLayout())).flatMap { $0.count <= 2000 ? $0 : nil },
             hasLogo: !stampProfiles.selected.effectiveLogoName.isEmpty || stampProfiles.selected.additionalLogoNames.contains(where: { !$0.isEmpty }),
             archivePlan: plan, hapticFocusIntensity: FotomarcoHaptics.intensity(.focus),
-            requiresUnlockedProfileResolution: profileLocations.hasEnabledAreas || stampProfiles.isOrganizationSelected)
+            requiresUnlockedProfileResolution: profileLocations.hasEnabledAreas || stampProfiles.isOrganizationSelected,
+            profileScope: stampProfiles.selectedScope.rawValue)
         let previous = captureContextTask
         let publish = Task { @MainActor in
             if let previous { _ = await previous.value }

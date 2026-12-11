@@ -210,7 +210,7 @@ enum LockedCaptureImporter {
                   sourceHash == localHash else { continue }
             if let profileID = metadata.profileID, let profileName = metadata.profileName, !profileName.isEmpty {
                 try? PhotoProfileIndex.register(captureID: id,
-                    profile: CaptureProfileTag(id: profileID, name: profileName),
+                    profile: CaptureProfileTag(id: profileID, name: profileName, scope: metadata.profileScope),
                     captureDate: metadata.capturedAt, root: root)
             }
             let plan = metadata.archivePlan.flatMap { $0.deliveries.isEmpty ? nil : $0 }
@@ -224,7 +224,7 @@ enum LockedCaptureImporter {
             do {
                 if let plan {
                     let profile = metadata.profileID.flatMap { id in
-                        metadata.profileName.map { CaptureProfileTag(id: id, name: $0) }
+                        metadata.profileName.map { CaptureProfileTag(id: id, name: $0, scope: metadata.profileScope) }
                     }
                     let journal = CloudArchiveJournal(root: root)
                     try journal.enqueue(id: id, date: metadata.capturedAt,

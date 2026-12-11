@@ -33,6 +33,7 @@ final class LockedCaptureMetadataTests: XCTestCase {
         XCTAssertNil(legacy.layoutData)
         XCTAssertNil(legacy.hasLogo)
         XCTAssertNil(legacy.requiresUnlockedProfileResolution)
+        XCTAssertNil(legacy.profileScope)
         XCTAssertNil(LockedProfileResolutionPolicy.verifiedCaptureContext(legacy))
         XCTAssertNil(LockedProfileResolutionPolicy.verifiedCaptureContext(nil))
     }
@@ -128,6 +129,7 @@ final class LockedCaptureMetadataTests: XCTestCase {
         let queue = CloudCaptureQueue(directory: root.appendingPathComponent("CloudPending"))
         XCTAssertEqual(try queue.entry(id: id).phase, .ready)
         XCTAssertEqual(PhotoProfileIndex.load(root: root).captures[id]?.id, profileID)
+        XCTAssertNil(PhotoProfileIndex.load(root: root).captures[id]?.scope)
         XCTAssertTrue(FileManager.default.fileExists(atPath: session.appendingPathComponent(name).path))
         XCTAssertTrue(LockedCaptureImporter.sessionIsSafelyImported(session, root: root, allowedCloudOwnerHash: hash))
         let unexpected = session.appendingPathComponent("unrecognized.dat")
@@ -136,6 +138,44 @@ final class LockedCaptureMetadataTests: XCTestCase {
         try FileManager.default.removeItem(at: unexpected)
         XCTAssertEqual(LockedCaptureImporter.importMetadata(from: session, to: root, allowedCloudOwnerHash: hash), 1)
         XCTAssertEqual(try queue.entries(ownerHash: hash).count, 1)
+    }
+
+    func testExplicitLocalScopeSurvivesLockedCaptureImportAndLegacyRemainsUnknown() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let session = base.appendingPathComponent("session"), root = base.appendingPathComponent("app")
+        let metadataDir = session.appendingPathComponent("Metadata")
+        try FileManager.default.createDirectory(at: metadataDir, withIntermediateDirectories: true)
+        let profileID = UUID(), id = UUID(), filename = id.uuidString + ".jpg"
+        try Data("original".utf8).write(to: session.appendingPathComponent(filename))
+        let metadata = LockedCaptureMetadata(captureID: id, capturedAt: Date(), profileID: profileID,
+            profileName: "Padrão", cloudOwnerHash: nil, profileScope: "local")
+        let decoded = try JSONDecoder().decode(LockedCaptureMetadata.self, from: JSONEncoder().encode(metadata))
+        XCTAssertTrue(decoded.isValid(for: id))
+        try JSONEncoder().encode(decoded).write(to: metadataDir.appendingPathComponent(id.uuidString + ".json"))
+        LockedCaptureImporter.copyFiles(from: session, to: root.appendingPathComponent("Originals"))
+        XCTAssertEqual(LockedCaptureImporter.importMetadata(from: session, to: root, allowedCloudOwnerHash: nil), 0)
+        let tag = try XCTUnwrap(PhotoProfileIndex.load(root: root).captures[id])
+        XCTAssertEqual(tag, CaptureProfileTag(id: profileID, name: "Padrão", scope: "local"))
+        XCTAssertNil(tag.organizationID)
+        XCTAssertTrue(PhotoProfileIndex.permitsPersonalBatch(captureID: id, profileID: profileID, requireRecord: true, root: root))
+    }
+
+    func testLockedContextRejectsOrganizationOrInvalidExplicitScope() throws {
+        var context = MomentraCaptureContext(stampEnabled: false, gpsEnabled: false, title: "", note: "",
+            compact: false, position: "bottom", horizontal: "auto", longDate: false,
+            fontStyle: "system", aspect: "4:3", saveToPhotos: true,
+            profileID: UUID(), profileName: "Padrão", requiresUnlockedProfileResolution: false, profileScope: "local")
+        let decoded = try JSONDecoder().decode(MomentraCaptureContext.self, from: JSONEncoder().encode(context))
+        XCTAssertEqual(LockedProfileResolutionPolicy.verifiedCaptureContext(decoded)?.profileScope, "local")
+        context.profileScope = "organization"
+        XCTAssertNil(LockedProfileResolutionPolicy.verifiedCaptureContext(context))
+        context.profileScope = "invalid"
+        XCTAssertNil(LockedProfileResolutionPolicy.verifiedCaptureContext(context))
+        let id = UUID()
+        let invalid = LockedCaptureMetadata(captureID: id, capturedAt: Date(), profileID: context.profileID,
+            profileName: context.profileName, cloudOwnerHash: nil, profileScope: "organization")
+        XCTAssertFalse(invalid.isValid(for: id))
     }
 
     func testMismatchedCopyOrAccountCannotQueueForCloud() throws {

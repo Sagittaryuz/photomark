@@ -19,6 +19,20 @@ final class GalleryDuplicateTests: XCTestCase {
         XCTAssertEqual(GalleryItem.grouped(source, origin: nil, profile: profileID).count, 3)
     }
 
+    func testPersonalVideoRemainsInLocalProfileWhenUUIDCollides() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let captureID = UUID(), profileID = UUID(), date = Date(timeIntervalSince1970: 1_700_000_000)
+        try PhotoProfileIndex.register(captureID: captureID,
+            profile: CaptureProfileTag(id: profileID, name: "Padrão", scope: "local"), captureDate: date, root: root)
+        let profile = try XCTUnwrap(PhotoProfileIndex.load(root: root).captures[captureID])
+        let file = OriginalFile(url: URL(fileURLWithPath: "/Originals/" + captureID.uuidString + ".mov"),
+                                isVideo: true, isProcessed: false, date: date)
+        let item = GalleryItem(source: .capture(file), date: date, profile: profile)
+        XCTAssertEqual(GalleryItem.grouped([item], origin: nil, profile: profileID, profileScope: "local", requiresKnownScope: true).count, 1)
+        XCTAssertTrue(GalleryItem.grouped([item], origin: nil, profile: profileID, profileScope: "organization", requiresKnownScope: true).isEmpty)
+    }
+
     func testUploadFilterUsesCaptureIdentityAndActualCloudCopies() throws {
         let id = UUID(), date = Date(timeIntervalSince1970: 1_700_000_000)
         let local = GalleryItem(source: .capture(.init(url: URL(fileURLWithPath: "/Processed/" + id.uuidString + ".jpg"),
