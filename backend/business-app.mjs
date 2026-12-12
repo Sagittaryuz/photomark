@@ -1,3 +1,4 @@
+import { privateCopy } from './business-private-copy.mjs';
 import { privateArchiveReader } from './business-owner-reader.mjs';
 import { BusinessService } from './business-service.mjs';
 import { createBusinessHandler } from './business-http.mjs';
@@ -12,6 +13,7 @@ export function createBusinessApp({ projectId, authenticate, serverAccessToken, 
   const revoke = typeof revokeMemberStorage === 'function' ? args => revokeMemberStorage({ ...args, transaction }) : undefined;
   const revokeGoogle = typeof revokeGoogleMemberStorage === 'function' ? args => revokeGoogleMemberStorage({ ...args, transaction }) : undefined;
   return createBusinessHandler({ authenticate, preAuthLimit, rateLimit,
+    copyPrivate: privateCopy({ transaction, authorize: authorizeArchive, fetchImpl }),
     readArchive: privateArchiveReader({ transaction, authorize: authorizeArchive, fetchImpl }),
     serviceForIdentity: identity => new BusinessService({ verifyToken: async () => identity, transaction, newId, clock, canCreateOrganization, prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareGoogleMemberStorage, grantGoogleMemberStorage, revokeGoogleMemberStorage: revokeGoogle, prepareGoogleUpload, processGoogleUploadChunk, verifyGoogleUpload, reconcileGoogleUpload, openGoogleCapture, prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture, verifyMicrosoftMember, verifyGoogleDriveMember, prepareGoogleMail, prepareMicrosoftMail, prepareMailDelivery, revokeMemberStorage: revoke, prepareUpload, processUploadChunk, verifyUpload, reconcileUpload }) });
 }

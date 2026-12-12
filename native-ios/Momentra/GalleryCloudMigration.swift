@@ -100,6 +100,41 @@ final class GalleryCloudMigration {
         return result
     }
 
+    func storeOriginal(_ data: Data, name source: String, destination: CloudDeliveryPlan.Destination,
+                       check: @escaping () throws -> Void) async throws {
+        guard !copying else { throw Failure.busy }
+        let name = Self.targetName(source, provider: destination.provider)
+        guard let metadata = CloudArchiveFilename(name),
+              let type = UTType(filenameExtension: (name as NSString).pathExtension)?.preferredMIMEType,
+              ["image/jpeg","image/heic","image/heif","image/png"].contains(type) else { throw Failure.invalidSource }
+        copying = true
+        defer { copying = false }
+        try check()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let fingerprint = try await Task.detached(priority: .utility) {
+            try data.write(to: file, options: [.atomic, .completeFileProtection])
+            return try CloudFileFingerprint.read(file)
+        }.value
+        try Task.checkCancellation()
+        let token = try await CloudArchiveAccounts.shared.accessToken(for: destination)
+        try check()
+        switch destination.provider {
+        case .googleDrive:
+            try await google.checkBatchFolder(accessToken: token)
+            _ = try await copyToGoogle(file, name: name, type: type, metadata: metadata, fingerprint: fingerprint,
+                destination: destination, token: token, strict: true, checkPermission: check)
+            try await google.checkBatchFolder(accessToken: token)
+        case .oneDrive:
+            try await microsoft.checkBatchFolder(accessToken: token)
+            _ = try await copyToOneDrive(file, name: name, metadata: metadata, fingerprint: fingerprint,
+                token: token, strict: true, checkPermission: check)
+            try await microsoft.checkBatchFolder(accessToken: token)
+        }
+        try check()
+        await CloudGalleryCatalog.shared.invalidate(destination)
+    }
+
     /// Replace only the display prefix; preserve the capture identity and suffix that
     /// the gallery uses to match original/processed versions, dates, and profiles.
     static func targetName(_ name: String, provider: CloudDeliveryPlan.Provider,
@@ -135,7 +170,7 @@ final class GalleryCloudMigration {
 
     private func copyToGoogle(_ file: URL, name: String, type: String, metadata: CloudArchiveFilename,
                               fingerprint: CloudFileFingerprint, destination: CloudDeliveryPlan.Destination,
-                              token: String, checkPermission: @escaping () throws -> Void) async throws -> Outcome {
+                              token: String, strict: Bool = false, checkPermission: @escaping () throws -> Void) async throws -> Outcome {
         var seen = Set<String>()
         var conflict = false
         let alreadyPresent: (GoogleDriveArchive.Page) async throws -> Bool = { page in
@@ -154,7 +189,18 @@ final class GalleryCloudMigration {
                     let candidate = try await self.google.downloadFile(id: item.id, accessToken: token)
                     identical = try await Self.fingerprintAndRemove(candidate) == fingerprint
                 }
-                if identical { try checkPermission(); return true }
+                if identical {
+                    if strict {
+                        guard Self.matches(item.name, name, metadata), let folder = item.parents?.first,
+                              item.parents?.count == 1 else { throw Failure.duplicateConflict }
+                        try await self.google.checkBatchFolder(accessToken: token, required: folder)
+                        _ = try await self.google.galleryVersion(id: item.id, name: item.name, trashed: false, accessToken: token)
+                        try await self.google.verify(id: item.id, folderID: folder, name: item.name, mimeType: type,
+                                                     fingerprint: fingerprint, accessToken: token)
+                    }
+                    try checkPermission()
+                    return true
+                }
                 if Self.matches(item.name, name, metadata) { conflict = true }
             }
             return false
@@ -196,6 +242,7 @@ final class GalleryCloudMigration {
         guard !conflict else { throw Failure.duplicateConflict }
         try checkPermission()
         let folder = try await google.folder(accessToken: token)
+        if strict { try await google.checkBatchFolder(accessToken: token, required: folder) }
         // A concurrently provisioned folder isn't covered by the inventory above.
         if !folders.isEmpty, !folders.contains(folder) { throw GoogleDriveArchive.ArchiveError.invalidResponse }
         if folders.isEmpty {
@@ -229,11 +276,14 @@ final class GalleryCloudMigration {
         try checkPermission()
         _ = try await google.upload(file: file, id: reservation.id, folderID: folder, name: name,
                                      mimeType: type, fingerprint: fingerprint, accessToken: token)
+        if strict {
+            _ = try await google.galleryVersion(id: reservation.id, name: name, trashed: false, accessToken: token)
+        }
         return .copied
     }
 
     private func copyToOneDrive(_ file: URL, name: String, metadata: CloudArchiveFilename,
-                                fingerprint: CloudFileFingerprint, token: String,
+                                fingerprint: CloudFileFingerprint, token: String, strict: Bool = false,
                                 checkPermission: () throws -> Void) async throws -> Outcome {
         var next: String?
         var visited = Set<String>()
@@ -250,7 +300,16 @@ final class GalleryCloudMigration {
                     try checkPermission()
                     let candidate = try await microsoft.download(id: item.id, accessToken: token)
                     let actual = try await Self.fingerprintAndRemove(candidate)
-                    if actual == fingerprint { try checkPermission(); return .alreadyPresent }
+                    if actual == fingerprint {
+                        if strict {
+                            guard Self.matches(item.name, name, metadata),
+                                  let version = item.revision,
+                                  try await microsoft.galleryVersion(id: item.id, name: item.name, accessToken: token) == version
+                            else { throw Failure.duplicateConflict }
+                        }
+                        try checkPermission()
+                        return .alreadyPresent
+                    }
                 }
                 if Self.matches(item.name, name, metadata) { conflict = true }
             }

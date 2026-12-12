@@ -31,9 +31,9 @@ struct BusinessOrganizationsView: View {
                             Text("O serviço de organizações ainda não está configurado.").font(.footnote).foregroundStyle(.secondary)
                         } else {
                             ForEach(organizations) { organization in
-                                NavigationLink(organization.name) {
+                                NavigationLink {
                                     organizationMenu(organization)
-                                }
+                                } label: { Label(organization.name, systemImage: GalleryProfileVisibility.organizationIcon) }
                             }
                             if busy { ProgressView("Carregando…") }
                             Button {
@@ -100,7 +100,8 @@ struct BusinessOrganizationsView: View {
                 Text(org.captureReady == true ? "O carimbo da equipe pode ser selecionado na câmera." :
                      "A pasta da equipe ainda precisa ser configurada para habilitar capturas.")
                     .font(.footnote).foregroundStyle(.secondary)
-            }.listStyle(.insetGrouped).navigationTitle(org.name)
+            }.listStyle(.insetGrouped).navigationTitle(org.name).navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .principal) { Label(org.name, systemImage: GalleryProfileVisibility.organizationIcon).labelStyle(.titleAndIcon) } }
         }
     }
 

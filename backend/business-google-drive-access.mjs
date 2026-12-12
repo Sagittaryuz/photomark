@@ -23,7 +23,7 @@ export function verifyGoogleDriveFolderAccess({ folder, permissions, ownerPermis
 }
 
 /** Read a specific folder and its ACL using only fixed Drive API endpoints. */
-export async function checkGoogleDriveFolderAccess({ accessToken, folderId, expectedParentId, ownerPermissionId, memberPermissionId, requireNoReshare = false, requiredMemberRole, fetchImpl = fetch }) {
+export async function checkGoogleDriveFolderAccess({ accessToken, folderId, expectedParentId, ownerPermissionId, memberPermissionId, requireWrite = false, requireNoReshare = false, requiredMemberRole, fetchImpl = fetch }) {
   const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value);
   if (typeof accessToken !== 'string' || !accessToken || accessToken.length > 16384 ||
       !validId(folderId) || !validId(expectedParentId)) throw new Error('invalid-storage-configuration');
@@ -37,7 +37,9 @@ export async function checkGoogleDriveFolderAccess({ accessToken, folderId, expe
   };
   const metadata = new URL(base);
   metadata.searchParams.set('fields', 'id,mimeType,trashed,driveId,parents,writersCanShare,capabilities(canListChildren)');
+  if (requireWrite) metadata.searchParams.set('fields',metadata.searchParams.get('fields').replace('canListChildren','canListChildren,canAddChildren'));
   const folder = await get(metadata.toString());
+  if (requireWrite && folder?.capabilities?.canAddChildren !== true) throw new Error('forbidden');
   if (!folder || folder.id !== folderId || !Array.isArray(folder.parents) || folder.parents.length !== 1 || folder.parents[0] !== expectedParentId) throw new Error('unsafe-google-folder');
   const acl = new URL(`${base}/permissions`);
   acl.searchParams.set('fields', 'nextPageToken,permissions(id,type,role,deleted,allowFileDiscovery)');

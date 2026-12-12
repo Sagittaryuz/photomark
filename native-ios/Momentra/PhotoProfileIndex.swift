@@ -76,6 +76,16 @@ enum PhotoProfileIndex {
     }
 
     /// A batch action must not reinterpret a capture associated with an organization as personal.
+    static func explicitlyPersonal(_ captureID: UUID, profileID: UUID, root: URL? = nil) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard let directory = try? indexDirectory(root: root),
+              let data = try? Data(contentsOf: directory.appendingPathComponent(captureID.uuidString + ".json")),
+              data.count <= 16384, let record = try? JSONDecoder().decode(CaptureProfileRecord.self, from: data)
+        else { return false }
+        return record.captureID == captureID && record.profile.id == profileID &&
+            record.organizationID == nil && record.profile.organizationID == nil && record.profile.scope == "local"
+    }
+
     static func permitsPersonalBatch(captureID: UUID, profileID: UUID, requireRecord: Bool = false, root: URL? = nil) -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard let directory = try? indexDirectory(root: root) else { return false }

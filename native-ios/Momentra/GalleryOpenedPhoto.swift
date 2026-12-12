@@ -30,6 +30,10 @@ struct GalleryOpenedPhoto {
             let data = try await owner.bytes(api: api, priority: .original)
             return try await decode(data, name: nil, variant: "Privada")
         case .ordinary(let item):
+            if let key = item.personalPinKey, let data = try? await GalleryOfflineStore.shared.read(key),
+               item.personalPinKey == key {
+                return try await decode(data, name: item.pinFilename, variant: "Disponível offline")
+            }
             switch item.source {
             case .capture(let file):
                 let accounts = Set(CloudArchiveAccounts.shared.accounts.map(\.id))

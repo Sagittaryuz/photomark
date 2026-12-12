@@ -238,6 +238,20 @@ struct OneDriveArchive {
         return try await content(id: id, byteCount: size, accessToken: accessToken, progress: progress)
     }
 
+    func checkBatchFolder(accessToken: String) async throws {
+        let id = try await folderID(accessToken: accessToken)
+        struct Folder: Decodable {
+            struct Facet: Decodable {}
+            let id: String
+            let folder, shared, deleted, remoteItem: Facet?
+        }
+        let url = try Self.query(itemURL(id), items: [.init(name: "$select", value: "id,folder,shared,deleted,remoteItem")])
+        let data = try await get(url, accessToken: accessToken)
+        let folder = try JSONDecoder().decode(Folder.self, from: data)
+        guard folder.id == id, folder.folder != nil, folder.shared == nil, folder.deleted == nil,
+              folder.remoteItem == nil else { throw Failure.invalidResponse }
+    }
+
     private func folderID(accessToken: String) async throws -> String {
         let url = Self.graph.appendingPathComponent("special").appendingPathComponent("approot")
         let data = try await get(url, accessToken: accessToken)

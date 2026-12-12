@@ -206,6 +206,24 @@ struct BusinessAPIClient {
 
     private struct ArchivePage: Decodable { let photos: [ArchivePhoto] }
 
+    struct PrivateCapability: Decodable { let audience: String; let writable: Bool }
+    struct PrivateReceipt: Decodable { let verified: Bool; let sha256: String?; let bytes: Int? }
+
+    func privateCapability(_ org: String, token: String) async throws -> Bool {
+        let result: PrivateCapability = try await post(path: ["v1","organizations",try Self.id(org),"private-copy","capability"],
+                                                       values: [:], token: token)
+        return result.writable && result.audience == "owner"
+    }
+
+    func privateReceipt(_ org: String, token: String, digest: String, confirmedBytes: Data? = nil) async throws -> PrivateReceipt {
+        guard digest.count == 64, digest.allSatisfy(\.isHexDigit) else { throw Failure.invalidRequest }
+        let path = ["v1","organizations",try Self.id(org),"private-copy",confirmedBytes == nil ? "verify" : "confirmed-owner-copy"]
+        let (data, _) = try await send(path: path, body: confirmedBytes ?? Data("{}".utf8), token: token,
+            maxBodySize: 20_000_000, contentType: confirmedBytes == nil ? "application/json" : "application/octet-stream",
+            digest: digest)
+        return try JSONDecoder().decode(PrivateReceipt.self, from: data)
+    }
+
     func ownerPhotos(organizationID: String, token: String) async throws -> [ArchivePhoto] {
         let page: ArchivePage = try await post(path: ["v1", "organizations", try Self.id(organizationID), "owner-archive", "list"],
                                                values: [:], token: token)
@@ -296,7 +314,7 @@ struct BusinessAPIClient {
     }
 
     private func send(path: [String], body: Data, token: String, maxBodySize: Int = 98304,
-                      contentType: String = "application/json", uploadOffset: Int64? = nil) async throws -> (Data, HTTPURLResponse) {
+                      contentType: String = "application/json", uploadOffset: Int64? = nil, digest: String? = nil) async throws -> (Data, HTTPURLResponse) {
         guard !token.isEmpty, token.utf8.count <= 16384,
               token.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 46 || $0 == 95 }) else { throw Failure.invalidRequest }
         guard body.count <= maxBodySize else { throw Failure.invalidRequest }
@@ -306,6 +324,7 @@ struct BusinessAPIClient {
         request.httpMethod = "POST"
         request.httpBody = body
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        if let digest { request.setValue(digest, forHTTPHeaderField: "X-Photomark-Content-SHA256") }
         if let uploadOffset { request.setValue(String(uploadOffset), forHTTPHeaderField: "X-Upload-Offset") }
         request.setValue(String(body.count), forHTTPHeaderField: "Content-Length")
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")

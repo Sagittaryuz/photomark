@@ -6,6 +6,10 @@ struct GallerySelectionBar<Share: View>: View {
     let review: () -> Void
     let delete: () -> Void
     var showsActionMenu = false
+    var selectAll: (() -> Void)? = nil
+    var storage: ((Bool) -> Void)? = nil
+    var shareAction: (() -> Void)? = nil
+    var protectedSelection = false
     var migrate: (() -> Void)? = nil
     var deleteAll: (() -> Void)? = nil
     @ViewBuilder let share: () -> Share
@@ -17,7 +21,7 @@ struct GallerySelectionBar<Share: View>: View {
         // The footer reports its height to the gallery. Keeping the tip inside it
         // reserves room in the grid even when the message wraps at a larger text size.
         VStack(spacing: 0) {
-            if showTip {
+            if showTip && !protectedSelection {
                 Text("Segure para compartilhar ou arraste as fotos selecionadas para outro app.")
                     .font(.footnote.weight(.medium)).multilineTextAlignment(.center)
                     .padding(.horizontal, 14).padding(.vertical, 9)
@@ -28,7 +32,7 @@ struct GallerySelectionBar<Share: View>: View {
             HStack(spacing: 12) {
                 share()
                     .accessibilityLabel("Compartilhar seleção")
-                    .disabled(count == 0)
+                    .disabled(count == 0 || protectedSelection)
                 Spacer(minLength: 0)
                 Button(action: { FotomarcoHaptics.play(.gallery); review() }) {
                     Text("Mostrar seleção (\(count))").font(.subheadline.weight(.semibold))
@@ -40,13 +44,26 @@ struct GallerySelectionBar<Share: View>: View {
                 Spacer(minLength: 0)
                 if showsActionMenu {
                     Menu {
-                        if let migrate {
+                        if let selectAll {
+                            Button(action: selectAll) { Label("Selecionar todas", systemImage: "checkmark.circle") }
+                        }
+                        if let shareAction {
+                            Button(action: shareAction) { Label("Compartilhar", systemImage: "square.and.arrow.up") }
+                                .disabled(count == 0 || protectedSelection)
+                        }
+                        if let storage {
+                            Section {
+                                Button { storage(true) } label: { Label("Disponível offline", systemImage: "arrow.down.circle") }
+                                Button { storage(false) } label: { Label("Somente na nuvem", systemImage: "icloud") }
+                            }.disabled(count == 0)
+                        }
+                        if let migrate, !protectedSelection {
                             Button(action: migrate) { Label("Migrar", systemImage: "arrow.left.arrow.right") }
                         }
                         Button(role: .destructive, action: delete) {
                             Label("Excluir seleção", systemImage: "trash")
-                        }.disabled(count == 0)
-                        if let deleteAll {
+                        }.disabled(count == 0 || protectedSelection)
+                        if let deleteAll, !protectedSelection {
                             Section {
                                 Button(role: .destructive, action: deleteAll) {
                                     Label("Excluir tudo do filtro", systemImage: "trash")
@@ -59,7 +76,7 @@ struct GallerySelectionBar<Share: View>: View {
                     }
                     .accessibilityLabel("Ações da galeria")
                     .accessibilityIdentifier("gallery.batch.actions")
-                    .disabled(count == 0 && deleteAll == nil)
+                    .disabled(count == 0 && deleteAll == nil && selectAll == nil)
                 } else {
                     Button(role: .destructive, action: { FotomarcoHaptics.play(.gallery); delete() }) {
                         Image(systemName: "trash").frame(width: PhotomarkControlMetrics.controlHeight, height: PhotomarkControlMetrics.controlHeight)
@@ -71,7 +88,7 @@ struct GallerySelectionBar<Share: View>: View {
             }
             .buttonStyle(.plain)
             .disabled(busy)
-            .opacity(count == 0 && deleteAll == nil ? 0.52 : 1)
+            .opacity(count == 0 && deleteAll == nil && selectAll == nil ? 0.52 : 1)
             .padding(.horizontal, 14).padding(.vertical, 8)
         }
         .background(.background)

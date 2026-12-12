@@ -72,6 +72,26 @@ final class GoogleDriveArchive {
 
     deinit { session.invalidateAndCancel() }
 
+    func checkBatchFolder(accessToken: String, required: String? = nil) async throws {
+        struct Destination: Decodable {
+            struct Rights: Decodable { let canAddChildren: Bool }
+            let id: String
+            let capabilities: Rights
+            let driveId: String?
+            let ownedByMe: Bool
+            let shared: Bool
+            let trashed: Bool
+        }
+        let folders = try await migrationFolders(accessToken: accessToken)
+        guard folders.nextPageToken == nil, folders.files.count <= 1 else { throw ArchiveError.invalidResponse }
+        let id = folders.files.first?.id ?? "root"
+        guard required == nil || required == id else { throw ArchiveError.invalidResponse }
+        let metadata: Destination = try await decode(request(path: "/drive/v3/files/\(id)",
+            query: ["fields":"id,capabilities(canAddChildren),shared,ownedByMe,driveId,trashed"], accessToken: accessToken))
+        guard metadata.capabilities.canAddChildren, metadata.ownedByMe, !metadata.shared, !metadata.trashed,
+              metadata.driveId == nil, id == "root" || metadata.id == id else { throw ArchiveError.invalidResponse }
+    }
+
     func folder(accessToken: String) async throws -> String {
         let query = "trashed = false and mimeType = '\(Self.folderMIME)' and 'root' in parents "
             + "and appProperties has { key='\(Self.folderMarker)' and value='1' }"

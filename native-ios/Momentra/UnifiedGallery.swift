@@ -23,6 +23,7 @@ struct OriginalsView: View {
     @State private var cloudPages: [CloudDeliveryPlan.Destination: GalleryCloudItem.Page] = [:]
     @ObservedObject private var business = BusinessIdentity.shared
     @State private var ownerPhotos: [GalleryOwnerPhoto] = []
+    @State private var storageBatch: GalleryStorageBatch?
     @State private var ownerDetail: GalleryOwnerPhoto?
     @State private var loadedArchive: GalleryArchiveRequest?
     @State private var ownerLoading = false
@@ -306,6 +307,7 @@ struct OriginalsView: View {
         .fullScreenCover(item: $ownerDetail) { row in viewer(projection.items, initialID: row.id) }
         .sheet(item: $trashItem) { item in trashDetail(item) }
         .sheet(item: $shared) { $0.sheet(onSuccess: resetSelection) }
+        .sheet(item: $storageBatch) { GalleryStorageSheet(batch: $0) }
         .sheet(item: $migrationPlan) { plan in
             GalleryMigrationSheet(plan: plan) { route in
                 migrationPlan = nil
@@ -321,11 +323,15 @@ struct OriginalsView: View {
                                          pane = nil
                                      }) { item in item.thumbnail() }
             } else {
-                GallerySelectionSheet(items: items, selected: $selected,
+                if active == .selection {
+                    GallerySelectionSheet(items: projection.rows, selected: $selected) { captureTile($0) }
+                } else {
+                    GallerySelectionSheet(items: items, selected: $selected,
                                       onShare: active == .shareSelection ? {
                                           pendingSelectionShare = items.filter { selected.contains($0.id) }
                                           pane = nil
                                       } : nil) { $0.thumbnail() }
+                }
             }
         }
         .confirmationDialog("Mover a seleção para a lixeira?", isPresented: $confirmBatch, titleVisibility: .visible) {
@@ -531,8 +537,10 @@ struct OriginalsView: View {
                     GalleryGrid(groups: projection.sections, selecting: $selecting, selected: $selected, columns: $columns,
                                 contentVersion: projectionVersion, newestScrollRequest: scrollRequest,
                                 bottomInset: galleryFooterHeight,
-                                tile: captureTile, open: openRow, canSelect: { $0.ordinaryItem != nil },
-                                longPress: { _ in pane = .shareSelection },
+                                tile: captureTile, open: openRow, canSelect: { $0.ordinaryItem != nil || selecting },
+                                longPress: { row in
+                                    pane = row.ordinaryItem != nil && !protectedSelection ? .shareSelection : .selection
+                                },
                                 dragItems: { makeDragItems($0.compactMap(\.ordinaryItem)) },
                                 reachedStart: tab == .captures && projection.hasOlderItems ? showOlderCaptures : nil,
                                 reachedEnd: tab == .captures ? refreshFromEnd : nil,
@@ -547,7 +555,11 @@ struct OriginalsView: View {
                 if selecting {
                     GallerySelectionBar(count: selected.count, busy: busy,
                                         review: { pane = .selection }, delete: { confirmBatch = true },
-                                        showsActionMenu: true, migrate: migrationAction(items),
+                                        showsActionMenu: true,
+                                        selectAll: tab == .captures ? selectAllRows : nil,
+                                        storage: tab == .captures ? prepareStorage : nil,
+                                        shareAction: { shareSelection(items) }, protectedSelection: protectedSelection,
+                                        migrate: migrationAction(items),
                                         deleteAll: bulkAction(items)) {
                         Button { FotomarcoHaptics.play(.gallery); shareSelection(items) } label: { GalleryShareIcon() }
                     }
@@ -588,7 +600,7 @@ struct OriginalsView: View {
                         .accessibilityHidden(latest == nil)
                 }
                 Spacer()
-                if tab != .trash, tab != .map, !projection.items.isEmpty {
+                if tab != .trash, tab != .map, !projection.rows.isEmpty {
                     Button {
                         FotomarcoHaptics.play(.gallery)
                         if selecting { resetSelection() } else { selecting = true }
@@ -877,7 +889,7 @@ struct OriginalsView: View {
     }
 
     private func showOlderCaptures() {
-        guard tab == .captures, !selecting, projection.hasOlderItems else { return }
+        guard tab == .captures, projection.hasOlderItems else { return }
         openedAtNewest = false
         visibleHistoryCount += 90
         updateProjection()
@@ -1140,7 +1152,30 @@ struct OriginalsView: View {
         return try JSONEncoder().encode(keys)
     }
 
+    private var protectedSelection: Bool {
+        !selected.isSubset(of: Set(projection.items.map(\.id)))
+    }
+
+    private func selectAllRows() {
+        visibleHistoryCount = max(visibleHistoryCount, projection.rows.count)
+        selected = Set(projection.rows.map(\.id))
+        updateProjection()
+    }
+
+    private func prepareStorage(_ offline: Bool) {
+        let rows = projection.rows.filter { selected.contains($0.id) }
+        guard !rows.isEmpty, rows.count == selected.count else {
+            message = "A seleção mudou. Confira as fotos e tente novamente."
+            return
+        }
+        let organizations = stampProfiles.organizationIdentityUserID == business.userID
+            ? Set(stampProfiles.organizationProfiles.map(\.id)) : []
+        storageBatch = GalleryStorageBatch(rows: rows, offline: offline, owner: business.userID,
+            pending: pendingUploadIDs, profiles: Set(stampProfiles.profiles.map(\.id)), organizations: organizations)
+    }
+
     private func shareSelection(_ items: [GalleryItem]) {
+        guard !protectedSelection else { return }
         shareItems(items.filter { selected.contains($0.id) })
     }
 

@@ -364,7 +364,10 @@ struct ProfileLocationSettingsView: View {
                 Picker("Fora das áreas", selection: $fallback) {
                     Text("Perfil anterior").tag(Optional<StampProfilesStore.Reference>.none)
                     ForEach(choices) { item in
-                        Text((item.profile.name.isEmpty ? "Sem nome" : item.profile.name) + (item.reference.scope == .organization ? " · Organização" : " · Local")).tag(Optional(item.reference))
+                        let name = item.profile.name.isEmpty ? "Sem nome" : item.profile.name
+                        if item.reference.scope == .organization {
+                            Label(name, systemImage: GalleryProfileVisibility.organizationIcon).tag(Optional(item.reference))
+                        } else { Text(name + " · Local").tag(Optional(item.reference)) }
                     }
                 }
                 .onChange(of: fallback) { _, _ in fallbackResetConfirmed = true }

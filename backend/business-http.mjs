@@ -1,5 +1,5 @@
 /** HTTP boundary for the business service. All dependencies are supplied by trusted server code. */
-export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, readArchive, serviceForIdentity }) {
+export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, readArchive, copyPrivate, serviceForIdentity }) {
   const reply = (status, body) => new Response(JSON.stringify(body), { status,
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
   return async request => {
@@ -23,6 +23,8 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, r
       const connectMicrosoftMail = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/mail\/microsoft\/connect$/.exec(new URL(request.url).pathname);
       const googleReserve = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/google-captures\/reserve$/.exec(new URL(request.url).pathname);
       const reserveCapture = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/reserve$/.exec(new URL(request.url).pathname) || googleReserve;
+      const privateRoute = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/private-copy\/(capability|verify|confirmed-owner-copy)$/.exec(new URL(request.url).pathname);
+      const transfer = privateRoute?.[2] === 'confirmed-owner-copy';
       const archive = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/owner-archive\/(list|thumbnail|image)$/.exec(new URL(request.url).pathname);
       const listCaptures = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/list$/.exec(new URL(request.url).pathname);
       const readCapture = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/([A-Za-z0-9_-]{1,128})\/(thumbnail|image)$/.exec(new URL(request.url).pathname);
@@ -38,7 +40,7 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, r
       const createOrganization = new URL(request.url).pathname === '/v1/organizations';
       const mine = new URL(request.url).pathname === '/v1/organizations/mine';
       const bootstrapOwner = new URL(request.url).pathname === '/v1/organizations/bootstrap-owner';
-      if (!match && !createOrganization && !profile && !asset && !settings && !members && !mine && !bootstrapOwner && !connectOneDrive && !connectGoogleDrive && !selectStorage && !provisionOwnerFolder && !provisionGoogleOwner && !bindMicrosoftMember && !bindGoogleDriveMember && !provisionMemberFolder && !provisionGoogleMember && !connectGoogleMail && !connectMicrosoftMail && !removeMember && !reserveCapture && !archive && !listCaptures && !readCapture && !startUpload && !uploadChunk && !verifyCapture && !reconcileCapture) return reply(404, { error: 'not-found' });
+      if (!match && !createOrganization && !profile && !asset && !settings && !members && !mine && !bootstrapOwner && !connectOneDrive && !connectGoogleDrive && !selectStorage && !provisionOwnerFolder && !provisionGoogleOwner && !bindMicrosoftMember && !bindGoogleDriveMember && !provisionMemberFolder && !provisionGoogleMember && !connectGoogleMail && !connectMicrosoftMail && !removeMember && !reserveCapture && !privateRoute && !archive && !listCaptures && !readCapture && !startUpload && !uploadChunk && !verifyCapture && !reconcileCapture) return reply(404, { error: 'not-found' });
       const auth = /^Bearer ([A-Za-z0-9_.-]{1,16384})$/.exec(request.headers.get('authorization') ?? '');
       if (!auth) return reply(401, { error: 'unauthorized' });
       if (typeof preAuthLimit !== 'function') return reply(503, { error: 'unavailable' });
@@ -53,9 +55,9 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, r
       try { allowed = await rateLimit(identity.uid); } catch { return reply(503, { error: 'unavailable' }); }
       if (allowed !== true) return reply(429, { error: 'rate-limited' });
       const size = request.headers.get('content-length');
-      const limit = uploadChunk ? 320 * 1024 * 10 : asset?.[2] === 'upload' ? 360448 : profile?.[2] === 'publish' ? 98304 : (connectOneDrive || connectGoogleDrive || connectGoogleMail || connectMicrosoftMail || bindMicrosoftMember || bindGoogleDriveMember || provisionMemberFolder || provisionGoogleMember) ? 20000 : 4096;
-      if (!size || !/^\d{1,7}$/.test(size) || Number(size) < 1 || Number(size) > limit) return reply(413, { error: 'invalid-size' });
-      const expectedType = uploadChunk ? /^application\/octet-stream(?:\s*;|\s*$)/i : /^application\/json(?:\s*;|\s*$)/i;
+      const limit = transfer ? 20000000 : uploadChunk ? 320 * 1024 * 10 : asset?.[2] === 'upload' ? 360448 : profile?.[2] === 'publish' ? 98304 : (connectOneDrive || connectGoogleDrive || connectGoogleMail || connectMicrosoftMail || bindMicrosoftMember || bindGoogleDriveMember || provisionMemberFolder || provisionGoogleMember) ? 20000 : 4096;
+      if (!size || !/^\d{1,8}$/.test(size) || Number(size) < 1 || Number(size) > limit) return reply(413, { error: 'invalid-size' });
+      const expectedType = (uploadChunk || transfer) ? /^application\/octet-stream(?:\s*;|\s*$)/i : /^application\/json(?:\s*;|\s*$)/i;
       if (!expectedType.test(request.headers.get('content-type') ?? '')) return reply(415, { error: 'invalid-content-type' });
       if (!request.body) return reply(400, { error: 'invalid-body' });
       const reader = request.body.getReader();
@@ -73,12 +75,19 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, r
       let offset = 0;
       for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
       let payload;
-      if (!uploadChunk) {
+      if (!uploadChunk && !transfer) {
         try { payload = JSON.parse(new TextDecoder().decode(bytes)); } catch { return reply(400, { error: 'invalid-body' }); }
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return reply(400, { error: 'invalid-body' });
       }
       const service = serviceForIdentity(identity);
       try {
+        if (privateRoute) {
+          if (!transfer && Object.keys(payload).length) return reply(400,{error:'invalid-body'});
+          const [,org,action] = privateRoute;
+          const digest = request.headers.get('X-Photomark-Content-SHA256');
+          if (action !== 'capability' && !/^[a-f0-9]{64}$/.test(digest ?? '')) return reply(400,{error:'invalid-body'});
+          return reply(200,await copyPrivate(identity,org,action,digest,transfer ? bytes : undefined));
+        }
         if (bootstrapOwner) {
           if (Object.keys(payload).length) return reply(400, { error: 'invalid-body' });
           return reply(200, await service.ensureOwnerOrganization(null));
