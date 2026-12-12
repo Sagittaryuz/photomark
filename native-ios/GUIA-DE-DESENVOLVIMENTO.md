@@ -206,8 +206,16 @@ A abertura escura usa LaunchArt/Titanium.png, sem indicador gravado. A aparênci
 
 Código 8690f0c, CI 48931232614 para aparelho sem simulador. Geometria em nove tamanhos, código e CMS dos três executáveis verificados. Perfis e direitos iguais aos do build 132. Release privada native-ios-v0.1.110-build133, SHA-256 684c51d908c19e2b4034f99bc640aa712ee914440d412884e613fb7d827333be. O instalador local verificou o manifesto e baixou o pacote remoto em partes com hash idêntico. O serviço em produção recusou acesso anônimo. A instalação, a consulta autenticada no iPhone e a aparência no aparelho não foram testadas. Sem alterações na recuperação empresarial.
 
-## Acervo privado anterior · diagnóstico de 12/12/2026, fora da versão distribuída
+## Acervo privado anterior · diagnóstico anterior ao build 134
 
 Fotos da organização consulta registros de capturas do serviço. Arquivos migrados diretamente para o Drive não geram esses registros. Com drive.file, conseguir ler a pasta e validar seu proprietário não prova acesso aos filhos. Na investigação, o seletor oficial do Google enumerou os arquivos da pasta verificada, enquanto a credencial do app retornou zero JPEGs na consulta original, antes de filtros locais. Isso não comprova remoção no aparelho.
 
 O caminho separado Meu acervo anterior exige que conta, organização, pasta, proprietário e perfil correspondam ao vínculo revisado. A lista e a abertura consultam o Drive sem criar capturas. O módulo público de inventário não habilita nenhum vínculo. Manter o inventário aprovado fora do Git e do CI. Ao validar uma nova autorização do Google Picker, comparar a contagem bruta com IDs únicos de arquivo e captura, testar miniatura e JPEG integral com tamanho e SHA-256 e negar acesso após troca de titular ou de pasta. Não substituir esse teste por uma listagem obtida com outra credencial. Só liberar após conferir a leitura real. A reversão desabilita o vínculo privado e não exige excluir ou mover fotos.
+
+## Photomark 0.1.111 (134) · 12/12/2026
+
+Organização e equipe → organização do titular → Meu acervo anterior usa uma consulta privada. Distinguir linhas carregadas, arquivos selecionados e acesso efetivo. Nesta recuperação funcionou selecionar até 50 IDs pendentes por vez e conferir o conjunto de IDs via credencial empresarial após cada confirmação. O retorno de uma seleção maior não garantiu acesso. Essa observação não estabelece um limite oficial do Google.
+
+Na publicação do serviço, preservar o inventário revisado na montagem privada, substituindo business-owner-snapshot.mjs antes de empacotar. A montagem padrão com o módulo vazio oculta a opção por segurança. Manter inventário, fotos e credenciais fora do Git e dos artefatos de CI.
+
+O leitor isolado com a credencial empresarial confirmou o inventário completo, tamanho e SHA-256 de dois JPEGs integrais e uma miniatura em requisições separadas. A tentativa agregada falhou na leitura. Passaram 189 testes do serviço e produção rejeitou consultas anônimas. Código f3d5a59, CI 48962198111 para aparelho sem simulador. Conferidos código e CMS dos três executáveis, perfis e direitos frente ao build 133, manifesto e hash no instalador local com release remota. Release native-ios-v0.1.111-build134, SHA-256 991e77ce01c570905187c55a3dc2fe35c02dda02411b44f2e253b43bfa5a8d06. Sem teste autenticado na interface do iPhone ou instalação física.
