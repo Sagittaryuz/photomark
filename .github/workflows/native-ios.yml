@@ -17,6 +17,10 @@ on:
         description: Build for iPhone without running the simulator
         type: boolean
         default: false
+      focused_ui:
+        description: Run focused editor and profile badge UI checks without rebuilding the device package
+        type: boolean
+        default: false
       skip_simulator:
         description: Skip simulator after the device package checks
         type: boolean
@@ -25,6 +29,7 @@ permissions:
   contents: read
 jobs:
   device-package-check:
+    if: ${{ !inputs.focused_ui }}
     runs-on: ${{ inputs.xcode27 && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 20
     steps:
@@ -166,7 +171,7 @@ jobs:
           retention-days: 1
   simulator-build:
     needs: device-package-check
-    if: ${{ !inputs.device_only && !inputs.skip_simulator }}
+    if: ${{ always() && !cancelled() && !inputs.device_only && !inputs.skip_simulator && (needs.device-package-check.result == 'success' || (inputs.focused_ui && needs.device-package-check.result == 'skipped')) }}
     runs-on: ${{ inputs.xcode27 && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 50
     steps:
@@ -206,7 +211,11 @@ jobs:
           xcrun simctl boot "$DEVICE_ID" || true
           xcrun simctl bootstatus "$DEVICE_ID" -b
           xcrun simctl ui "$DEVICE_ID" appearance dark
-          xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme MomentraSettingsUI -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath "$RUNNER_TEMP/momentra-simulator" -resultBundlePath "$RUNNER_TEMP/MomentraSettingsUI.xcresult" CODE_SIGNING_ALLOWED=NO -quiet test
+          focus=()
+          if [ "${{ inputs.focused_ui }}" = "true" ]; then
+            focus=(-only-testing:MomentraUITests/SettingsNavigationTests/testStampEditorHeaderDoesNotOverlapProfileControlsAtEitherDetent -only-testing:MomentraUITests/SettingsNavigationTests/testProfileNameIsVisibleAndCenteredAboveItsButton)
+          fi
+          xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme MomentraSettingsUI -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath "$RUNNER_TEMP/momentra-simulator" -resultBundlePath "$RUNNER_TEMP/MomentraSettingsUI.xcresult" CODE_SIGNING_ALLOWED=NO -quiet test "${focus[@]}"
       - name: Summarize settings interaction tests
         if: always()
         run: |
@@ -224,6 +233,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - name: Run native unit tests
+        if: ${{ !inputs.focused_ui }}
         working-directory: native-ios
         run: |
           DEVICE_ID=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; data=json.load(sys.stdin); print(next(d["udid"] for runtime, devices in data["devices"].items() if "iOS" in runtime for d in devices if "iPhone" in d["name"]))')
@@ -236,20 +246,20 @@ jobs:
             xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Momentra.xcresult"
           fi
       - name: Export stamp preview attachments
-        if: success()
+        if: ${{ success() && !inputs.focused_ui }}
         continue-on-error: true
         run: |
           mkdir -p "$RUNNER_TEMP/Momentra-stamp-previews"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Momentra.xcresult" --output-path "$RUNNER_TEMP/Momentra-stamp-previews"
       - uses: actions/upload-artifact@v4
-        if: success()
+        if: ${{ success() && !inputs.focused_ui }}
         with:
           name: momentra-stamp-previews
           path: ${{ runner.temp }}/Momentra-stamp-previews/
           if-no-files-found: warn
           retention-days: 3
       - name: Capture onboarding screens on the simulator
-        if: success()
+        if: ${{ success() && !inputs.focused_ui }}
         run: |
           APP="$RUNNER_TEMP/momentra-simulator/Build/Products/Debug-iphonesimulator/Momentra.app"
           xcrun simctl bootstatus "$MOMENTRA_SIM_ID" -b
@@ -268,7 +278,7 @@ jobs:
             fi
           done
       - uses: actions/upload-artifact@v4
-        if: success()
+        if: ${{ success() && !inputs.focused_ui }}
         with:
           name: momentra-onboarding-simulator
           path: ${{ runner.temp }}/Momentra-onboarding-previews/*.png

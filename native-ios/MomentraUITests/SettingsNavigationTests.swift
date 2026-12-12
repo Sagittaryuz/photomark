@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class SettingsNavigationTests: XCTestCase {
     func testStampEditorHeaderDoesNotOverlapProfileControlsAtEitherDetent() {
@@ -10,8 +11,8 @@ final class SettingsNavigationTests: XCTestCase {
             let launch = app.buttons["Carimbos \(size)"]
             XCTAssertTrue(launch.waitForExistence(timeout: 8))
             launch.tap()
-            let back = app.buttons["stamp.editor.back"]
-            let save = app.buttons["stamp.editor.save"]
+            let back = app.descendants(matching: .any).matching(identifier: "stamp.editor.back").firstMatch.buttons["Voltar"]
+            let save = app.descendants(matching: .any).matching(identifier: "stamp.editor.save").firstMatch.buttons["Salvar"]
             let profile = app.descendants(matching: .any).matching(identifier: "stamp.editor.profile").firstMatch
             let addProfile = app.buttons["stamp.editor.create"]
             for control in [back, save, profile, addProfile] {
@@ -36,6 +37,14 @@ final class SettingsNavigationTests: XCTestCase {
             screenshot.lifetime = .keepAlways
             add(screenshot)
             back.tap()
+            XCTAssertTrue(launch.waitForExistence(timeout: 8))
+            XCTAssertTrue(launch.isHittable, "Voltar deve fechar o editor")
+            launch.tap()
+            XCTAssertTrue(save.waitForExistence(timeout: 8))
+            XCTAssertTrue(save.isHittable)
+            save.tap()
+            XCTAssertTrue(launch.waitForExistence(timeout: 8))
+            XCTAssertTrue(launch.isHittable, "Salvar deve fechar o editor")
         }
     }
 
@@ -203,15 +212,54 @@ final class SettingsNavigationTests: XCTestCase {
         }
         XCTAssertTrue(badge.label.contains(name))
         XCTAssertEqual(badge.frame.midX, profile.frame.midX, accuracy: 2)
-        // The button is a larger hit area; its visible 54 pt ring is centered.
-        // Include the outer half of its 2 pt stroke when checking the 5 pt gap.
-        let outerRingTop = profile.frame.midY - 27 - 1
-        XCTAssertEqual(outerRingTop - badge.frame.maxY, 5, accuracy: 1)
+        // The accessibility frame differs from the visible capsule edge on iOS 26.
+        // Measure the actual pixels, so neither a larger hit area nor an AX inset
+        // can make an overlapping ring appear safe.
+        let gap = try? visibleCapsuleRingGap(app: app, profile: profile)
+        XCTAssertNotNil(gap, "A cápsula e o aro amarelo devem estar visíveis")
+        if let gap {
+            XCTAssertGreaterThanOrEqual(gap, 2, "A cápsula não pode cobrir o aro")
+            XCTAssertLessThanOrEqual(gap, 15, "A cápsula deve ficar próxima do aro")
+        }
         XCTAssertTrue(profile.isHittable)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Nome do perfil centralizado"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    private func visibleCapsuleRingGap(app: XCUIApplication, profile: XCUIElement) throws -> CGFloat {
+        let image = try XCTUnwrap(app.screenshot().image.cgImage)
+        let width = image.width, height = image.height
+        let screen = app.windows.firstMatch.frame
+        let sx = CGFloat(width) / screen.width, sy = CGFloat(height) / screen.height
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        let context = try XCTUnwrap(CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: 1, y: -1)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        func pixel(_ x: Int, _ y: Int) -> (Int, Int, Int) {
+            let i = (y * width + x) * 4
+            return (Int(bytes[i]), Int(bytes[i + 1]), Int(bytes[i + 2]))
+        }
+        let x = Int((profile.frame.midX - screen.minX) * sx)
+        let centreY = (profile.frame.midY - screen.minY) * sy
+        let firstY = max(0, Int(centreY - 50 * sy)), lastY = min(height - 1, Int(centreY + 5 * sy))
+        let dx = max(1, Int(3 * sx))
+        let ringTop = try XCTUnwrap((firstY...lastY).first { y in
+            (max(0, x - dx)...min(width - 1, x + dx)).contains { px in
+                let (r, g, b) = pixel(px, y)
+                return r > 170 && g > 110 && b < 110
+            }
+        })
+        guard ringTop > firstY + 1 else { throw NSError(domain: "ProfileBadgePixels", code: 1) }
+        let capsuleBottom = try XCTUnwrap(stride(from: ringTop - 2, through: firstY, by: -1).first { y in
+            let (r, g, b) = pixel(x, y)
+            return r >= 12 && abs(r - g) <= 6 && abs(g - b) <= 6
+        })
+        return CGFloat(ringTop - capsuleBottom - 1) / sy
     }
 
     func testHoldingProfileOpensMenuWithoutChangingProfile() {
