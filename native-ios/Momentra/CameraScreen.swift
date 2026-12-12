@@ -264,7 +264,7 @@ struct CameraScreen: View {
 
     private var cameraOptionsActive: Bool {
         camera.flashMode != .off || timerSeconds > 0 || photoAspect != PhotoAspect.standard.rawValue ||
-        photoStyleActive || showGrid
+        photoStyleActive || showGrid || (mode != .video && mirrorFrontPhoto)
     }
 
     private func selectCameraProfile(_ reference: StampProfilesStore.Reference) {
