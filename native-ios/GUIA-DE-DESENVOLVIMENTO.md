@@ -176,3 +176,10 @@ Em Ajustes > Armazenamento, a lista mostra contas conectadas e o interruptor de 
 Vídeos pessoais e novas capturas bloqueadas com perfil local confirmado registram a origem local no índice. Contextos e registros antigos sem origem continuam desconhecidos; a câmera bloqueada mantém a proteção para perfis corporativos ou localização não resolvida.
 
 A escolha automática por localização usa referências com origem local ou corporativa; regras legadas ambíguas continuam exigindo resolução. A prévia do editor usa o renderizador do carimbo com dados de exemplo, preservando os controles de edição.
+
+
+#### Publicação e observações de validação da 0.1.107 (130)
+
+A release privada usa o app compilado no commit `a71a06bc285427cd7fd45ec5b40cbbf97eb5646f`. O CI 48902615625 compilou para iPhone e aprovou 397 testes unitários; dois testes de interface falharam. No editor, a árvore acessível mostra os identificadores de Voltar e Salvar em contêineres com botões filhos, enquanto o teste procurava os identificadores diretamente em botões. A correção do teste de interface não foi concluída nem aplicada à release. Na câmera, o frame acessível produziu folga de 10,33 pt; medição da captura sintética mostrou aproximadamente 5,3 pt entre as bordas visíveis da cápsula e do aro. Não houve mudança de layout.
+
+O IPA foi assinado no Signulous, conferido contra o código compilado e a assinatura anterior e publicado na release privada `native-ios-v0.1.107-build130`. SHA-256: `c489b451f8d45da1792b83905a73b2391f16b2c968bb9aaa39c1de45bc1d2d43`. O instalador executado localmente com a release remota retornou versão, build e hash esperados; o serviço em produção recusou acesso anônimo. A consulta autenticada do iPhone, a instalação e os fluxos no aparelho não foram verificados nesta entrega.
