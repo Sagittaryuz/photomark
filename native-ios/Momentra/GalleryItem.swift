@@ -283,7 +283,7 @@ struct GalleryItem: Identifiable {
         case .capture(let item): CapturePage(item: item, active: active)
         case .device(let asset):
             if isVideo { DeviceVideoPreview(asset: asset, active: active) }
-            else { DeviceThumbnail(asset: asset, fullView: true) }
+            else if active { DeviceThumbnail(asset: asset, fullView: true) }
         case .cloud(let item): item.fullImage(active: active)
         }
     }

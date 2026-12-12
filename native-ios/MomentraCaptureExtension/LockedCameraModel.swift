@@ -54,6 +54,7 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
                 self.session.sessionPreset = .photo
                 self.session.addInput(input)
                 self.session.addOutput(self.output)
+                PhotoResolution.configure(self.output, for: device)
                 if #available(iOS 18.0, *), self.session.supportsControls {
                     self.session.setControlsDelegate(self, queue: self.queue)
                     let zoom = AVCaptureSystemZoomSlider(device: device)
@@ -101,11 +102,15 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
             self.session.beginConfiguration()
             self.session.removeInput(previous)
             guard self.session.canAddInput(input) else {
-                if self.session.canAddInput(previous) { self.session.addInput(previous) }
+                if self.session.canAddInput(previous) {
+                    self.session.addInput(previous)
+                    PhotoResolution.configure(self.output, for: previous.device)
+                }
                 self.session.commitConfiguration()
                 return
             }
             self.session.addInput(input)
+            PhotoResolution.configure(self.output, for: candidate)
             if #available(iOS 18.0, *), self.session.supportsControls {
                 for control in self.session.controls { self.session.removeControl(control) }
                 let zoom = AVCaptureSystemZoomSlider(device: candidate)
@@ -174,12 +179,13 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
             }
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
             if self.output.supportedFlashModes.contains(flash) { settings.flashMode = flash }
-            settings.photoQualityPrioritization = .speed
+            PhotoResolution.prepare(settings, output: self.output, device: self.device)
             self.output.capturePhoto(with: settings, delegate: self)
         }
     }
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
+        PhotoResolution.resolved(photo)
         queue.async {
             guard error == nil, let directory = self.destination else {
                 DispatchQueue.main.async {

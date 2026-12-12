@@ -312,6 +312,10 @@ struct BusinessAPIClient {
         request.cachePolicy = .reloadIgnoringLocalCacheData
         let (data, response) = try await transport(request)
         guard let http = response as? HTTPURLResponse else { throw Failure.invalidResponse }
+        if path.contains("owner-archive") || path.last == "mine" {
+            if http.statusCode == 429 { throw GalleryPreviewQueue.Throttled() }
+            if http.statusCode == 503 { throw URLError(.resourceUnavailable) }
+        }
         if http.statusCode == 409 { throw Failure.storageAccountChangeRequiresMigration }
         if http.statusCode == 412 { throw Failure.mailNotConfigured }
         if http.statusCode == 422 { throw Failure.mailboxMismatch }

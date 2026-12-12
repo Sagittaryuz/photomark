@@ -61,6 +61,7 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
     var reachedEnd: (() -> Void)? = nil
     var dragToCamera: ((CGFloat, Bool) -> Void)? = nil
     var userStartedScrolling: (() -> Void)? = nil
+    var visibleItems: ((Set<Item.ID>) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -271,6 +272,27 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
         func collectionView(_ collectionView: UICollectionView, dragSessionWillBegin session: UIDragSession) {
             FotomarcoHaptics.play(.galleryHold)
         }
+        private var visibilityScheduled = false
+
+        private func reportVisible(_ view: UICollectionView) {
+            guard parent.visibleItems != nil, !visibilityScheduled else { return }
+            visibilityScheduled = true
+            DispatchQueue.main.async { [weak self, weak view] in
+                guard let self, let view else { return }
+                self.visibilityScheduled = false
+                let ids = view.indexPathsForVisibleItems.compactMap { self.pathOffsets[$0] }.compactMap {
+                    self.orderedIDs.indices.contains($0) ? self.orderedIDs[$0] : nil
+                }
+                self.parent.visibleItems?(Set(ids))
+            }
+        }
+
+        func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell,
+                            forItemAt indexPath: IndexPath) { reportVisible(collectionView) }
+
+        func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell,
+                            forItemAt indexPath: IndexPath) { reportVisible(collectionView) }
+
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             scrollGeneration += 1
             scrolledRequest = parent.newestScrollRequest

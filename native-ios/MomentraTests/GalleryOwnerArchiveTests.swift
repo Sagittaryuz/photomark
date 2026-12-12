@@ -15,6 +15,32 @@ final class GalleryOwnerArchiveTests: XCTestCase {
                          sha256: String(repeating: "a", count: 64), createdAt: Int64(index * 1000)))
     }
 
+    func testTransientRefreshRetainsOnlyCurrentScopeAndNeverAcceptsLateList() throws {
+        let current = try XCTUnwrap(request())
+        func refreshed(_ owner: String, _ organization: UUID, _ activation: Int) throws -> GalleryArchiveRequest {
+            try XCTUnwrap(GalleryArchiveRequest(user: owner, verified: true, profileUser: owner, profiles: [organization],
+                selected: organization, corporate: true, eligible: true, refresh: 1, activation: activation))
+        }
+        let retry = try refreshed("owner", org, 0)
+        let late = UUID(), latest = UUID()
+        let verified = (0..<783).map { row($0) }
+        func count(_ next: GalleryArchiveRequest?, retaining: GalleryArchiveRequest?) -> Int {
+            55 + (next?.canRetain(retaining) == true ? verified.filter { $0.allowed(by: next) }.count : 0)
+        }
+        XCTAssertEqual(count(current, retaining: nil), 55)
+        XCTAssertEqual(count(current, retaining: current), 838)
+        XCTAssertEqual(count(retry, retaining: current), 838)
+        XCTAssertFalse(retry.accepts(current, currentLoad: latest, responseLoad: late))
+        XCTAssertFalse(retry.accepts(retry, currentLoad: latest, responseLoad: late))
+        XCTAssertTrue(retry.accepts(retry, currentLoad: latest, responseLoad: latest))
+        XCTAssertEqual(count(try refreshed("owner", other, 0), retaining: current), 55)
+        XCTAssertEqual(count(try refreshed("other", org, 0), retaining: current), 55)
+        XCTAssertEqual(count(nil, retaining: current), 55)
+        let back = try refreshed("owner", org, 1)
+        XCTAssertEqual(count(back, retaining: current), 55)
+        XCTAssertEqual(count(back, retaining: back), 838)
+    }
+
     func testAllAndCorporateCountsPaginationAndReentry() throws {
         let archived = (0..<783).map { row($0) }
         let list = try GalleryOwnerPhoto.unique(archived + [archived[0]])

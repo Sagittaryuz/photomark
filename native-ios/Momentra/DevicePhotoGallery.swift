@@ -387,6 +387,8 @@ private struct DevicePhotoPager: View {
 struct DeviceThumbnail: View {
     let asset: PHAsset
     var fullView = false
+    @State private var generation = UUID()
+    @State private var failed = false
     @State private var thumbnail: UIImage?
     @State private var requestID: PHImageRequestID?
     @State private var loading = true
@@ -398,12 +400,17 @@ struct DeviceThumbnail: View {
                 if let thumbnail {
                     Image(uiImage: thumbnail).resizable().aspectRatio(contentMode: fullView ? .fit : .fill)
                 }
-                else if fullView && loading { ProgressView("Abrindo foto…") }
-                else { Image(systemName: "photo").foregroundStyle(.secondary) }
+                else if !fullView { Image(systemName: "photo").foregroundStyle(.secondary) }
+                if fullView && loading { ProgressView("Abrindo foto…") }
+                if fullView && failed { Button("Tentar abrir novamente") { generation = UUID() } }
             }.frame(width: proxy.size.width, height: fullView ? proxy.size.height : proxy.size.width).clipped()
         }
         .aspectRatio(fullView ? nil : 1, contentMode: .fit)
-        .onAppear {
+        .task(id: generation) {
+            if let requestID { PHImageManager.default().cancelImageRequest(requestID) }
+            let current = generation
+            loading = true
+            failed = false
             let options = PHImageRequestOptions()
             options.deliveryMode = .opportunistic
             options.isNetworkAccessAllowed = fullView
@@ -412,8 +419,12 @@ struct DeviceThumbnail: View {
                 contentMode: fullView ? .aspectFit : .aspectFill, options: options) { image, info in
                 let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) == true
                 DispatchQueue.main.async {
+                    guard generation == current else { return }
                     if let image { thumbnail = image }
-                    if !degraded { loading = false }
+                    if !degraded || info?[PHImageErrorKey] != nil {
+                        loading = false
+                        failed = image == nil
+                    }
                 }
             }
         }

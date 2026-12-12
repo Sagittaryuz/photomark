@@ -133,6 +133,8 @@ struct CapturePage: View {
     @State private var preview: UIImage?
     @State private var player: AVPlayer?
     @State private var failed = false
+    @State private var loadingPhoto = false
+    @State private var retry = 0
     @GestureState private var magnification: CGFloat = 1
 
     var body: some View {
@@ -147,7 +149,7 @@ struct CapturePage: View {
                             scale = min(5, max(1, value.magnification))
                         })
                 } else if failed {
-                    ContentUnavailableView("Não foi possível abrir a captura", systemImage: "photo.badge.exclamationmark")
+                    Color.black
                 } else if active {
                     ProgressView("Abrindo captura…")
                 } else {
@@ -155,11 +157,19 @@ struct CapturePage: View {
                 }
             }.frame(width: proxy.size.width, height: proxy.size.height).clipped()
         }
-        .task(id: active) {
+        .overlay {
+            if active && !item.isVideo {
+                if failed { Button("Tentar abrir novamente") { preview = nil; retry += 1 } }
+                else if loadingPhoto && preview != nil { ProgressView() }
+            }
+        }
+        .task(id: "\(active):\(retry)") {
+            failed = false
             guard active else { player?.pause(); preview = nil; return }
             if item.isVideo {
                 if player == nil { player = AVPlayer(url: item.url) }
             } else if preview == nil {
+                loadingPhoto = true
                 let url = item.url
                 if let thumbnail = await GalleryThumbnailCache.shared.cachedImage(forFile: url,
                     isVideo: false, maximumPixels: 320), !Task.isCancelled {
@@ -175,7 +185,8 @@ struct CapturePage: View {
                 }
                 if !Task.isCancelled {
                     if let image { preview = UIImage(cgImage: image) }
-                    failed = preview == nil
+                    failed = image == nil
+                    loadingPhoto = false
                 }
             }
         }.onDisappear { player?.pause() }
@@ -200,23 +211,27 @@ struct Thumbnail: View {
         .task(id: url) {
             let file = url
             let video = isVideo
-            let pixels = video ? 256 : 320
-            let thumbnail = try? await GalleryThumbnailCache.shared.image(forFile: file, isVideo: video,
-                                                                           maximumPixels: pixels) {
-                if video {
-                    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
-                    generator.appliesPreferredTrackTransform = true
-                    generator.maximumSize = CGSize(width: pixels, height: pixels)
-                    return try await generator.image(at: .zero).image
-                }
-                guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
-                return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: pixels
-                ] as CFDictionary)
-            }
+            let thumbnail = await Self.bitmap(file: file, video: video)
             if !Task.isCancelled { image = thumbnail.map { UIImage(cgImage: $0) } }
+        }
+    }
+
+    static func bitmap(file: URL, video: Bool) async -> CGImage? {
+        let pixels = video ? 256 : 320
+        return try? await GalleryThumbnailCache.shared.image(forFile: file, isVideo: video,
+                                                                       maximumPixels: pixels) {
+            if video {
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
+                generator.appliesPreferredTrackTransform = true
+                generator.maximumSize = CGSize(width: pixels, height: pixels)
+                return try await generator.image(at: .zero).image
+            }
+            guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: pixels
+            ] as CFDictionary)
         }
     }
 }

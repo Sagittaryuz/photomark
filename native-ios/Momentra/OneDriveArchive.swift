@@ -250,6 +250,15 @@ struct OneDriveArchive {
         Self.graph.appendingPathComponent("items").appendingPathComponent(id)
     }
 
+    func checkGalleryVersion(id: String, revision: String, accessToken: String) async throws {
+        guard Self.validID(id) else { throw Failure.invalidResponse }
+        let folder = try await folderID(accessToken: accessToken)
+        let data = try await get(Self.query(itemURL(id), items: [Self.fields]), accessToken: accessToken)
+        let item = try JSONDecoder().decode(DriveItem.self, from: data)
+        guard item.id == id, item.file != nil, item.folder == nil, item.parentReference?.id == folder,
+              item.eTag == revision else { throw Failure.invalidResponse }
+    }
+
     func thumbnail(id: String, accessToken: String) async throws -> Data? {
         guard Self.validID(id) else { throw Failure.invalidResponse }
         let url = itemURL(id).appendingPathComponent("thumbnails").appendingPathComponent("0")

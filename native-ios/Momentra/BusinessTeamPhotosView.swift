@@ -117,6 +117,15 @@ struct BusinessTeamPhotosView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: authorized) { await load() }
+        .onReceive(NotificationCenter.default.publisher(for: GalleryOwnerPhoto.accessDenied)) { notice in
+            guard let row = notice.object as? GalleryOwnerPhoto, row.owner == scope.viewerID,
+                  row.organization == scope.organizationID else { return }
+            loadID = UUID()
+            loading = false
+            photos.removeAll { if case .owner = $0.source { return true }; return false }
+            selected = nil
+            error = "Acesso ao acervo privado não autorizado."
+        }
         .refreshable { await load() }
         .fullScreenCover(item: $selected) { photo in
             ZStack(alignment: .topLeading) {
@@ -141,13 +150,6 @@ struct BusinessTeamPhotosView: View {
                item.id.organization == scope.organizationID, item.id.author == scope.viewerID {
                 OwnerArchiveImage(api: api, organizationID: scope.organizationID, ownerID: scope.viewerID,
                                   photo: photo, thumbnail: thumbnail)
-                    .overlay(alignment: .bottomTrailing) {
-                        if thumbnail {
-                            Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.white)
-                                .padding(5).background(.black.opacity(0.55), in: Circle()).padding(4)
-                                .accessibilityLabel("Só você")
-                        }
-                    }
             }
         }
     }
@@ -230,6 +232,59 @@ private struct TeamPhotoImage: View {
 }
 
 /// Private images never enter the team cache, warmup, or delivery paths.
+extension GalleryOwnerPhoto {
+    static let accessDenied = Notification.Name("PhotomarkOwnerArchiveDenied")
+    func key(thumbnail: Bool) -> GalleryPreviewQueue.Key {
+        .init(owner: owner, organization: organization, capture: photo.id, file: photo.fileID,
+              digest: photo.sha256, bytes: photo.bytes, thumbnail: thumbnail)
+    }
+
+    @MainActor func bytes(api: BusinessAPIClient, priority: GalleryPreviewQueue.Priority) async throws -> Data {
+        let identity = BusinessIdentity.shared
+        let thumbnail = priority != .original
+        let key = self.key(thumbnail: thumbnail)
+        for attempt in 0...1 {
+            guard identity.userID == owner, identity.emailVerified else { throw CancellationError() }
+            do {
+                let data = try await GalleryPreviewQueue.shared.fetch(key, priority: priority) {
+                    let token = try await BusinessTokenBinding.acquire(expectedUserID: owner,
+                        currentUserID: { identity.userID }, operation: { try await identity.cachedVerifiedToken() })
+                    try Task.checkCancellation()
+                    if !thumbnail, let cached = await GalleryOriginalStore.shared.read(key.originalFields,
+                        expectedSHA: photo.sha256, bytes: photo.bytes) {
+                        // A local file is never a grant. Recheck the manifest, folder,
+                        // current role, Drive owner and exact version before reuse.
+                        let valid = try await api.ownerPhotos(organizationID: organization, token: token)
+                        guard valid.contains(where: { $0.id == photo.id && $0.fileID == photo.fileID &&
+                            $0.bytes == photo.bytes && $0.sha256 == photo.sha256 }),
+                              identity.userID == owner, identity.emailVerified else {
+                            throw BusinessAPIClient.Failure.unauthorized
+                        }
+                        return cached
+                    }
+                    try Task.checkCancellation()
+                    let bytes = try await api.ownerImage(organizationID: organization, photo: photo,
+                                                        thumbnail: thumbnail, token: token)
+                    guard identity.userID == owner, identity.emailVerified else { throw CancellationError() }
+                    guard UIImage(data: bytes) != nil else { throw BusinessAPIClient.Failure.invalidResponse }
+                    if !thumbnail { await GalleryOriginalStore.shared.save(bytes, fields: key.originalFields) }
+                    return bytes
+                }
+                guard identity.userID == owner, identity.emailVerified else { throw CancellationError() }
+                return data
+            } catch let error as URLError where attempt == 0 && (priority == .visible || priority == .original) && error.code == .resourceUnavailable {
+                try await Task.sleep(for: .seconds(2))
+            } catch BusinessAPIClient.Failure.unauthorized {
+                if identity.userID == owner && !Task.isCancelled {
+                    NotificationCenter.default.post(name: Self.accessDenied, object: self)
+                }
+                throw BusinessAPIClient.Failure.unauthorized
+            }
+        }
+        throw BusinessAPIClient.Failure.unavailable
+    }
+}
+
 struct OwnerArchiveImage: View {
     let api: BusinessAPIClient
     let organizationID: String
@@ -238,33 +293,47 @@ struct OwnerArchiveImage: View {
     let thumbnail: Bool
     @ObservedObject private var identity = BusinessIdentity.shared
     @Environment(\.scenePhase) private var phase
-    @State private var image: UIImage?
+    @State private var loaded: (key: GalleryPreviewQueue.Key, image: UIImage)?
     @State private var failed = false
     @State private var retry = 0
 
     var body: some View {
+        let row = GalleryOwnerPhoto(organization: organizationID, owner: ownerID, photo: photo)
+        let key = row.key(thumbnail: thumbnail)
+        let allowed = phase == .active && identity.userID == ownerID && identity.emailVerified
         ZStack {
             Color.black
-            if phase == .active && identity.userID == ownerID && identity.emailVerified {
-                if let image {
-                    Image(uiImage: image).resizable().aspectRatio(contentMode: thumbnail ? .fill : .fit)
+            if allowed {
+                if let loaded, loaded.key == key {
+                    Image(uiImage: loaded.image).resizable().aspectRatio(contentMode: thumbnail ? .fill : .fit)
                 } else if failed {
-                    if thumbnail { Image(systemName: "photo") }
+                    if thumbnail { Image(systemName: "exclamationmark.icloud").accessibilityLabel("Miniatura indisponível") }
                     else { Button("Tentar abrir novamente") { retry += 1 } }
-                } else { ProgressView() }
+                } else {
+                    if !thumbnail, let data = GalleryPreviewQueue.shared.cached(row.key(thumbnail: true)),
+                       let image = UIImage(data: data) {
+                        Image(uiImage: image).resizable().scaledToFit()
+                    }
+                    ProgressView()
+                }
             }
         }
-        .task(id: retry) {
+        .task(id: Request(key: key, allowed: allowed, retry: retry)) {
             failed = false
-            guard identity.userID == ownerID, identity.emailVerified, phase == .active else { return }
+            loaded = nil
+            guard allowed else { return }
             do {
-                let token = try await BusinessTokenBinding.acquire(expectedUserID: ownerID,
-                    currentUserID: { identity.userID }, operation: { try await identity.cachedVerifiedToken() })
-                let data = try await api.ownerImage(organizationID: organizationID, photo: photo, thumbnail: thumbnail, token: token)
+                let data = try await row.bytes(api: api, priority: thumbnail ? .visible : .original)
                 guard !Task.isCancelled, identity.userID == ownerID, identity.emailVerified, phase == .active else { return }
                 guard let decoded = UIImage(data: data) else { throw BusinessAPIClient.Failure.invalidResponse }
-                image = decoded
+                loaded = (key, decoded)
             } catch { if !Task.isCancelled { failed = true } }
         }
+    }
+
+    private struct Request: Equatable {
+        let key: GalleryPreviewQueue.Key
+        let allowed: Bool
+        let retry: Int
     }
 }

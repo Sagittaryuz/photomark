@@ -26,7 +26,12 @@ struct OriginalsView: View {
     @State private var ownerDetail: GalleryOwnerPhoto?
     @State private var loadedArchive: GalleryArchiveRequest?
     @State private var ownerLoading = false
-    @State private var ownerError = false
+    @State private var ownerFailure: String?
+    private var ownerError: Bool { ownerFailure != nil }
+    @State private var ownerActivation = 0
+    @State private var ownerLoadID = UUID()
+    @State private var visibleIDs: Set<String> = []
+    @State private var ownerAPI = BusinessAPIClient.configured()
     @State private var projection = GalleryProjection()
     @State private var projectionVersion = 0
     @State private var catalogLoaded = false
@@ -97,6 +102,7 @@ struct OriginalsView: View {
     private struct GalleryProjection {
         var items: [GalleryItem] = []
         var sections: [GalleryGroup<GalleryCaptureRow>] = []
+        var rows: [GalleryCaptureRow] = []
         var total = 0
         var latest: Date?
         var hasOlderItems = false
@@ -109,45 +115,90 @@ struct OriginalsView: View {
             selected: profile, corporate: profileScope == .organization && historicalScope == nil,
             eligible: scenePhase == .active && tab == .captures && destination == nil &&
                 (origin == nil || origin == .google) && uploadFilter != .pending,
-            refresh: manualRefreshGeneration, activation: cloudActivation)
+            refresh: manualRefreshGeneration, activation: ownerActivation)
     }
 
     @MainActor private func loadOwnerArchive(_ request: GalleryArchiveRequest?) async {
         guard archiveRequest == request, !Task.isCancelled else { return }
         if request != nil, loadedArchive == request, !ownerError { return }
         if request == nil, loadedArchive == nil, !ownerLoading, !ownerError { return }
-        ownerDetail = nil
-        ownerPhotos = []
-        loadedArchive = nil
-        ownerError = false
+        let loadID = UUID()
+        ownerLoadID = loadID
+        if request?.canRetain(loadedArchive) != true {
+            ownerDetail = nil
+            ownerPhotos = []
+            loadedArchive = nil
+        }
+        ownerFailure = nil
         ownerLoading = false
         updateProjection()
-        guard let request, let api = BusinessAPIClient.configured() else { return }
+        guard let request, let api = ownerAPI else { return }
         ownerLoading = true
-        defer { if !Task.isCancelled && archiveRequest == request { ownerLoading = false } }
+        defer { if !Task.isCancelled && ownerLoadID == loadID && archiveRequest == request { ownerLoading = false } }
+        var step = "sessão"
         do {
             let token = try await business.verifiedToken(expectedUserID: request.owner)
-            let organizations = try await api.myOrganizations(token: token).organizations
+            step = "perfis"
+            let organizations = try await retryRead {
+                try await api.myOrganizations(token: token).organizations
+            }
+            guard !Task.isCancelled, archiveRequest?.accepts(request, currentLoad: ownerLoadID, responseLoad: loadID) == true else { return }
+            let permitted = Set(organizations.filter(request.permits).map { $0.id.lowercased() })
+            if ownerPhotos.contains(where: { !permitted.contains($0.organization.lowercased()) }) {
+                ownerDetail = nil
+                ownerPhotos = []
+                loadedArchive = nil
+                updateProjection()
+            }
+            step = "lista"
             var photos: [GalleryOwnerPhoto] = []
             for organization in organizations where request.permits(organization) {
-                guard !Task.isCancelled, archiveRequest == request else { return }
-                let page = try await api.ownerPhotos(organizationID: organization.id, token: token)
+                guard !Task.isCancelled, archiveRequest?.accepts(request, currentLoad: ownerLoadID, responseLoad: loadID) == true else { return }
+                let page = try await retryRead {
+                    try await api.ownerPhotos(organizationID: organization.id, token: token)
+                }
                 photos += page.map { GalleryOwnerPhoto(organization: organization.id, owner: request.owner, photo: $0) }
             }
-            guard !Task.isCancelled, archiveRequest == request else { return }
+            guard !Task.isCancelled, archiveRequest?.accepts(request, currentLoad: ownerLoadID, responseLoad: loadID) == true else { return }
             ownerPhotos = try GalleryOwnerPhoto.unique(photos)
+            if let detail = ownerDetail, !ownerPhotos.contains(where: { $0.key(thumbnail: false) == detail.key(thumbnail: false) }) {
+                ownerDetail = nil
+            }
             loadedArchive = request
             updateProjection()
             if !selecting && openedAtNewest { scrollRequest += 1 }
         } catch {
-            guard !Task.isCancelled, archiveRequest == request else { return }
-            ownerError = true
+            guard !Task.isCancelled, archiveRequest?.accepts(request, currentLoad: ownerLoadID, responseLoad: loadID) == true else { return }
+            let transient = (error as? URLError).map {
+                [.resourceUnavailable, .timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost].contains($0.code)
+            } ?? (error is GalleryPreviewQueue.Throttled)
+            if !transient || step == "sessão" {
+                ownerDetail = nil
+                ownerPhotos = []
+                loadedArchive = nil
+                updateProjection()
+            }
+            switch error {
+            case is GalleryPreviewQueue.Throttled: ownerFailure = "Limite temporário (\(step), 429). Aguarde um minuto."
+            case BusinessAPIClient.Failure.unauthorized: ownerFailure = "Acesso não autorizado (\(step))."
+            case BusinessAPIClient.Failure.invalidResponse: ownerFailure = "Resposta inválida (\(step))."
+            case let e as URLError where e.code == .resourceUnavailable: ownerFailure = "Serviço indisponível (\(step), 503)."
+            default: ownerFailure = "Não foi possível consultar \(step)."
+            }
+        }
+    }
+
+    @MainActor private func retryRead<T>(_ read: () async throws -> T) async throws -> T {
+        do { return try await read() }
+        catch let error as URLError where error.code == .resourceUnavailable {
+            try await Task.sleep(for: .seconds(2))
+            return try await read()
         }
     }
 
     @ViewBuilder private func ownerImage(_ row: GalleryOwnerPhoto, thumbnail: Bool) -> some View {
-        if row.allowed(by: archiveRequest), loadedArchive == archiveRequest,
-           let api = BusinessAPIClient.configured() {
+        if row.allowed(by: archiveRequest), archiveRequest?.canRetain(loadedArchive) == true,
+           let api = ownerAPI {
             OwnerArchiveImage(api: api, organizationID: row.organization, ownerID: row.owner,
                               photo: row.photo, thumbnail: thumbnail)
                 .id(row.id)
@@ -163,11 +214,6 @@ struct OriginalsView: View {
                     GalleryStorageBadges(badges: [.init(id: "private", origin: .google, label: "Google Drive")],
                                          captureID: nil)
                 }
-                .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.white)
-                        .padding(5).background(.black.opacity(0.55), in: Circle()).padding(4)
-                        .accessibilityLabel("Só você")
-                }
         }
     }
 
@@ -175,7 +221,7 @@ struct OriginalsView: View {
         switch row {
         case .ordinary(let item): open(item)
         case .privatePhoto(let entry):
-            if entry.allowed(by: archiveRequest), loadedArchive == archiveRequest { ownerDetail = entry }
+            if entry.allowed(by: archiveRequest), archiveRequest?.canRetain(loadedArchive) == true { ownerDetail = entry }
         }
     }
 
@@ -196,7 +242,7 @@ struct OriginalsView: View {
         let cloud = tab == .favorites ? Self.decode(cloudFavorites) : []
         let ambiguous = profile.map { id in stampProfiles.profiles.contains { $0.id == id } && stampProfiles.organizationProfiles.contains { $0.id == id } } ?? false
         let request = archiveRequest
-        let privateRows = loadedArchive == request ? ownerPhotos.filter {
+        let privateRows = request?.canRetain(loadedArchive) == true ? ownerPhotos.filter {
             $0.allowed(by: request) && (dateFilter?.includes($0.photo.date) ?? true)
         } : []
         let ordinary = GalleryCaptureRow.excludingVerifiedFiles(source, archive: privateRows)
@@ -211,7 +257,7 @@ struct OriginalsView: View {
         let sections = GalleryGrouping.groups(shown, date: \.date, profile: { _ in nil }).reversed().map {
             GalleryGroup(date: $0.date, profile: nil, items: $0.items, showsProfile: false)
         }
-        projection = GalleryProjection(items: rows.compactMap(\.ordinaryItem), sections: sections,
+        projection = GalleryProjection(items: rows.compactMap(\.ordinaryItem), sections: sections, rows: rows,
             total: rows.count, latest: rows.last?.date, hasOlderItems: shown.count < rows.count)
         projectionVersion += 1
     }
@@ -305,10 +351,71 @@ struct OriginalsView: View {
         } message: { Text(message ?? "") }
     }
 
+    private struct WarmRequest: Equatable {
+        let version: Int
+        let visible: Set<String>
+        let archive: GalleryArchiveRequest?
+        let accounts: [CloudDeliveryPlan.Destination]
+    }
+
+    private var warmRequest: WarmRequest? {
+        guard scenePhase == .active, tab == .captures, detail == nil, ownerDetail == nil,
+              pane == nil, !visibleIDs.isEmpty else { return nil }
+        return WarmRequest(version: projectionVersion, visible: visibleIDs, archive: archiveRequest,
+                           accounts: archive.accounts.map(\.id))
+    }
+
+    @MainActor private func prefetch(_ request: WarmRequest) async {
+        do {
+            try await Task.sleep(for: .milliseconds(300))
+            let rows = projection.rows
+            let indices = rows.indices.filter { request.visible.contains(rows[$0].id) }
+            guard let first = indices.first, let last = indices.last else { return }
+            let lower = max(0, first - 12), upper = min(rows.count, last + 13)
+            let near = (lower..<upper).filter { !request.visible.contains(rows[$0].id) }
+            // Stop at the cache horizon instead of churning the visible entries.
+            let idle = rows.indices.reversed().filter { $0 < lower || $0 >= upper }.prefix(300)
+            for (indices, priority) in [(near, GalleryPreviewQueue.Priority.near), (Array(idle), .idle)] {
+                for (offset, index) in indices.enumerated() {
+                    if priority == .idle, offset % 6 == 0 { try await Task.sleep(for: .seconds(1)) }
+                    try Task.checkCancellation()
+                    guard request == warmRequest else { return }
+                    switch rows[index] {
+                    case .privatePhoto(let row):
+                        guard loadedArchive == request.archive, row.allowed(by: request.archive), let api = ownerAPI else { return }
+                        do { _ = try await row.bytes(api: api, priority: priority) }
+                        catch { return }
+                    case .ordinary(let item):
+                        switch item.source {
+                        case .cloud(let cloud):
+                            if request.accounts.contains(cloud.destination) { await cloud.warmThumbnail() }
+                        case .capture(let file):
+                            if !file.isVideo { _ = await Thumbnail.bitmap(file: file.url, video: false) }
+                        case .device: break // PhotoKit manages its own derivatives.
+                        }
+                    }
+                }
+            }
+        } catch { return }
+    }
+
     private func galleryObserved(items: [GalleryItem]) -> some View {
         galleryMain(items: items)
         .background(.black)
         .preferredColorScheme(.dark)
+        .onReceive(NotificationCenter.default.publisher(for: GalleryOwnerPhoto.accessDenied)) { notice in
+            guard let row = notice.object as? GalleryOwnerPhoto, row.allowed(by: archiveRequest) else { return }
+            ownerLoadID = UUID()
+            ownerLoading = false
+            ownerPhotos = []
+            loadedArchive = nil
+            ownerDetail = nil
+            ownerFailure = "Acesso não autorizado."
+            updateProjection()
+        }
+        .task(id: warmRequest) { [request = warmRequest] in
+            if let request { await prefetch(request) }
+        }
         .task(id: archiveRequest) { [request = archiveRequest] in await loadOwnerArchive(request) }
         .task(id: reloadVersion) {
             guard loadedLocalVersion != reloadVersion else { return }
@@ -337,7 +444,7 @@ struct OriginalsView: View {
             updateProjection()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { reloadVersion += 1; cloudActivation += 1 }
+            if phase == .active { reloadVersion += 1; cloudActivation += 1; ownerActivation += 1 }
         }
         .onReceive(NotificationCenter.default.publisher(for: CloudGalleryCatalog.deliveryChanged)) { _ in
             catalogLoaded = false
@@ -382,15 +489,17 @@ struct OriginalsView: View {
             header(total: projection.total, latest: projection.latest)
                 .contentShape(Rectangle())
                 .simultaneousGesture(gallerySwipe(toward: .down))
-            GalleryCapacitySummary(section: 0, accounts: archive.accounts, compact: true,
+            if tab != .captures {
+                GalleryCapacitySummary(section: 0, accounts: archive.accounts, compact: true,
                                    syncingCatalog: cloudSyncing, syncingQuota: $quotaSyncing,
                                    refresh: cloudActivation + cloudRefresh)
                 .frame(height: storageBandHeight)
                 .clipped()
-            if ownerError, archiveRequest != nil {
+            }
+            if let ownerFailure, archiveRequest != nil {
                 Button { manualRefreshGeneration += 1 } label: {
-                    Label("Acervo privado indisponível. Tentar novamente", systemImage: "arrow.clockwise")
-                        .font(.caption).lineLimit(2)
+                    Label("Acervo privado. \(ownerFailure) Tentar novamente", systemImage: "arrow.clockwise")
+                        .font(.caption).fixedSize(horizontal: false, vertical: true)
                 }.padding(.vertical, 5)
             }
             if cloudError, origin != .local {
@@ -429,7 +538,8 @@ struct OriginalsView: View {
                                 reachedStart: tab == .captures && projection.hasOlderItems ? showOlderCaptures : nil,
                                 reachedEnd: tab == .captures ? refreshFromEnd : nil,
                                 dragToCamera: { distance, ended in trackSwipe(distance, toward: .right, ended: ended) },
-                                userStartedScrolling: { openedAtNewest = false })
+                                userStartedScrolling: { openedAtNewest = false },
+                                visibleItems: { ids in if ids != visibleIDs { visibleIDs = ids } })
                         .accessibilityIdentifier("momentra-gallery-grid")
                 }
                 if showsManualRefresh, tab == .captures, !selecting {
@@ -775,7 +885,7 @@ struct OriginalsView: View {
     }
 
     private func refreshFromEnd() {
-        guard tab == .captures, !selecting, !busy, !loading, !cloudSyncing, !quotaSyncing,
+        guard tab == .captures, !selecting, !busy, !loading, !cloudSyncing,
               archive.accounts.isEmpty || cloudRefresh == lastCatalogRefresh else { return }
         FotomarcoHaptics.play(.gallery)
         openedAtNewest = true
@@ -792,7 +902,9 @@ struct OriginalsView: View {
             else { Image(systemName: (cloudError || ownerError) ? "exclamationmark.icloud" : "checkmark.circle") }
             if updating {
                 Text("Atualizando galeria…")
-            } else if cloudError || ownerError {
+            } else if ownerError {
+                Text("Falha no acervo privado")
+            } else if cloudError {
                 Text("Algumas contas não responderam")
             } else if !pendingUploadIDs.isEmpty {
                 Text(pendingUploadIDs.count == 1 ? "1 foto com envio pendente" :

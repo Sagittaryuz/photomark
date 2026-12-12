@@ -57,6 +57,7 @@ fileprivate struct ArchiveGalleryPhoto: Identifiable {
     let thumbnailLink: String?
     let revision: String?
     let providerCaptureDate: Date?
+    var inTrash = false
 
     init?(id: String, name: String, date: Date?, thumbnailLink: String? = nil, revision: String? = nil, providerCaptureDate: Date? = nil) {
         guard let metadata = CloudArchiveFilename(name) else { return nil }
@@ -324,8 +325,9 @@ struct GalleryCloudItem: Identifiable {
             // Older thumbnails are still loaded on demand when the user browses them.
             let recent = warm.sorted(by: { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) })
                 .prefix(GalleryThumbnailCache.gridDiskCountLimit)
-            for item in recent {
-                guard !Task.isCancelled else { return }
+            for (offset, item) in recent.enumerated() {
+                if offset % 6 == 0 { try? await Task.sleep(for: .seconds(1)) }
+                guard !Task.isCancelled, CloudArchiveAccounts.shared.accounts.contains(where: { $0.id == item.destination }) else { return }
                 await item.warmThumbnail()
             }
         }
@@ -596,8 +598,10 @@ fileprivate final class ArchiveGalleryImages: ObservableObject {
     static func googlePhoto(_ item: GoogleDriveArchive.Item, trashed: Bool) -> ArchiveGalleryPhoto? {
         guard item.mimeType.hasPrefix("image/"), item.appProperties?["momentraArchivePhoto"] == "1",
               item.trashed == trashed else { return nil }
-        return ArchiveGalleryPhoto(id: item.id, name: item.name, date: parseDate(item.createdTime),
-                                   thumbnailLink: item.thumbnailLink, revision: item.version)
+        var photo = ArchiveGalleryPhoto(id: item.id, name: item.name, date: parseDate(item.createdTime),
+                                        thumbnailLink: item.thumbnailLink, revision: item.version)
+        photo?.inTrash = trashed
+        return photo
     }
 
     static func parseDate(_ text: String?) -> Date? {
@@ -672,13 +676,6 @@ fileprivate final class ArchiveGalleryImages: ObservableObject {
             return image
         }
 
-        if let key = persistentThumbnailKey(photo) {
-            let bitmap = try await GalleryThumbnailCache.viewer.image(for: key, maximumPixels: maximumPixels) {
-                try await self.acquireFullPreview(photo, pixels: maximumPixels)
-            }
-            guard let bitmap else { throw CocoaError(.fileReadCorruptFile) }
-            return UIImage(cgImage: bitmap)
-        }
         return UIImage(cgImage: try await acquireFullPreview(photo, pixels: maximumPixels))
     }
 
@@ -690,11 +687,14 @@ fileprivate final class ArchiveGalleryImages: ObservableObject {
         if let cached = cache.object(forKey: thumbnailMemoryKey(photo, pixels: Self.gridPixels, version: revision)) {
             return cached
         }
-        return await offlineGridPreview(photo, pixels: 640).map { UIImage(cgImage: $0) }
+        return nil
     }
 
     func mapThumbnail(_ photo: ArchiveGalleryPhoto) async -> UIImage? {
         if let cached = await cachedGridImage(photo) { return cached }
+        await acquireDownload()
+        defer { releaseDownload() }
+        guard !Task.isCancelled else { return nil }
         if let key = persistentThumbnailKey(photo) {
             guard let bitmap = try? await GalleryThumbnailCache.shared.image(for: key, maximumPixels: Self.gridPixels,
                 generate: { try await self.strictMapImage(photo) }) else { return nil }
@@ -728,11 +728,11 @@ fileprivate final class ArchiveGalleryImages: ObservableObject {
 
     private func persistentThumbnailKey(_ photo: ArchiveGalleryPhoto) -> String? {
         guard let revision = photo.revision, !revision.isEmpty else { return nil }
-        return "cloud/\(photo.favoriteKey(in: destination))/\(revision)"
+        return "cloud/\(photo.favoriteKey(in: destination))/\(photo.profile?.historicalKey ?? "none")/\(photo.profile?.organizationID?.uuidString ?? "-")/\(revision)"
     }
 
     private func thumbnailMemoryKey(_ photo: ArchiveGalleryPhoto, pixels: Int, version: UUID) -> NSString {
-        "\(version.uuidString):\(photo.id):\(pixels)" as NSString
+        "\(version.uuidString):\(photo.favoriteKey(in: destination)):\(photo.profile?.historicalKey ?? "none"):\(pixels)" as NSString
     }
 
     private func acquireGridPreview(_ photo: ArchiveGalleryPhoto, pixels: Int) async throws -> CGImage {
@@ -742,38 +742,13 @@ fileprivate final class ArchiveGalleryImages: ObservableObject {
         return try await gridPreview(photo, pixels: pixels)
     }
 
-    private func offlineGridPreview(_ photo: ArchiveGalleryPhoto, pixels: Int) async -> CGImage? {
-        guard !photo.isOriginal else { return nil }
-        // Successful deliveries already leave a stamped thumbnail on this iPhone.
-        let captureID = photo.captureID
-        return await Task.detached(priority: .utility) {
-            guard let root = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
-                appropriateFor: nil, create: false) else { return nil as CGImage? }
-            let file = root.appendingPathComponent("CloudThumbnails", isDirectory: true)
-                .appendingPathComponent(captureID.uuidString).appendingPathExtension("jpg")
-            let attributes = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-            guard attributes?.isRegularFile == true, attributes?.isSymbolicLink != true,
-                  let size = attributes?.fileSize, (1...2_000_000).contains(size) else { return nil }
-            let source = CGImageSourceCreateWithURL(file as CFURL, nil)
-            return Self.downsample(source, pixels: pixels)
-        }.value
-    }
-
+    // A delivery thumbnail named only by UUID is not proof of this account,
+    // profile and file revision. Only provider derivatives may fill this cache.
     private func gridPreview(_ photo: ArchiveGalleryPhoto, pixels: Int) async throws -> CGImage {
-        if let offline = await offlineGridPreview(photo, pixels: pixels) { return offline }
         try Task.checkCancellation()
-        let token = try await CloudArchiveAccounts.shared.accessToken(for: destination)
-        if destination.provider == .googleDrive,
-           let thumbnail = try await googleThumbnail(photo, token: token) {
-            let bitmap = await Task.detached(priority: .utility) {
-                Self.downsample(CGImageSourceCreateWithData(thumbnail as CFData, nil), pixels: pixels)
-            }.value
-            try Task.checkCancellation()
-            guard let bitmap else { throw CocoaError(.fileReadCorruptFile) }
-            return bitmap
-        }
-
-        return try await originalPreview(photo, pixels: pixels, token: token)
+        guard let preview = try await strictMapImage(photo) else { throw URLError(.resourceUnavailable) }
+        try Task.checkCancellation()
+        return preview
     }
 
     private func googleThumbnail(_ photo: ArchiveGalleryPhoto, token: String) async throws -> Data? {
@@ -785,6 +760,21 @@ fileprivate final class ArchiveGalleryImages: ObservableObject {
     }
 
     private func originalPreview(_ photo: ArchiveGalleryPhoto, pixels: Int, token: String) async throws -> CGImage {
+        let fields = persistentThumbnailKey(photo).map { ["cloud", $0] }
+        if let fields, let revision = photo.revision {
+            if destination.provider == .googleDrive {
+                try await drive.checkGalleryVersion(id: photo.id, revision: revision,
+                    trashed: photo.inTrash, accessToken: token)
+            } else {
+                try await OneDriveArchive().checkGalleryVersion(id: photo.id, revision: revision, accessToken: token)
+            }
+            try Task.checkCancellation()
+            if let data = await GalleryOriginalStore.shared.read(fields),
+               let bitmap = await Task.detached(priority: .utility, operation: {
+                   Self.downsample(CGImageSourceCreateWithData(data as CFData, nil), pixels: pixels)
+               }).value { return bitmap }
+        }
+        try Task.checkCancellation()
         let file = try await download(photo, accessToken: token)
         defer { try? FileManager.default.removeItem(at: file) }
         try Task.checkCancellation()
@@ -793,6 +783,9 @@ fileprivate final class ArchiveGalleryImages: ObservableObject {
         }.value
         try Task.checkCancellation()
         guard let bitmap else { throw CocoaError(.fileReadCorruptFile) }
+        if let fields, let data = try? Data(contentsOf: file, options: .mappedIfSafe) {
+            await GalleryOriginalStore.shared.save(data, fields: fields)
+        }
         return bitmap
     }
 
@@ -840,26 +833,30 @@ private struct ArchiveGalleryImage: View {
     let images: ArchiveGalleryImages
     var fullView = false
     var active = true
-    @State private var loaded: (key: String, image: UIImage)?
+    @ObservedObject private var accounts = CloudArchiveAccounts.shared
+    @Environment(\.scenePhase) private var phase
+    @State private var loaded: (key: String, image: UIImage, complete: Bool)?
     @State private var failed = false
     @State private var retry = UUID()
 
     var body: some View {
-        let key = photo.favoriteKey(in: images.destination)
+        let key = "\(photo.favoriteKey(in: images.destination))/\(photo.profile?.historicalKey ?? "-")/\(photo.revision ?? images.revision.uuidString)"
+        let available = accounts.accounts.contains { $0.id == images.destination } && phase == .active
         GeometryReader { proxy in
             ZStack {
                 fullView ? Color.black : Color.secondary.opacity(0.15)
-                if let loaded, loaded.key == key {
+                if available, let loaded, loaded.key == key {
                     Image(uiImage: loaded.image).resizable()
                         .aspectRatio(contentMode: fullView ? .fit : .fill)
                         .accessibilityLabel(fullView ? "Imagem" : "Miniatura disponível")
-                } else if fullView {
+                }
+                if available && fullView && (loaded?.key != key || loaded?.complete != true) {
                     if failed && active {
                         Button("Tentar abrir novamente") { retry = UUID() }.buttonStyle(.bordered)
                     } else if active {
                         ProgressView()
                     }
-                } else {
+                } else if !fullView && (!available || loaded?.key != key) {
                     Image(systemName: failed ? "exclamationmark.circle" : "icloud.and.arrow.down")
                         .foregroundStyle(.secondary)
                         .accessibilityLabel(failed ? "Miniatura indisponível" : "Miniatura pendente")
@@ -869,17 +866,17 @@ private struct ArchiveGalleryImage: View {
             .clipped()
         }
         .aspectRatio(fullView ? nil : 1, contentMode: .fit)
-        .task(id: "\(images.revision):\(key):\(photo.revision ?? ""):\(retry):\(active)") {
+        .task(id: "\(images.revision):\(key):\(photo.revision ?? ""):\(retry):\(active):\(available)") {
             failed = false
             if fullView || loaded?.key != key { loaded = nil }
-            guard !fullView || active else { return }
+            guard available, !fullView || active else { return }
             if fullView, let thumbnail = await images.cachedGridImage(photo), !Task.isCancelled {
-                loaded = (key, thumbnail)
+                loaded = (key, thumbnail, false)
             }
             do {
                 let preview = try await images.image(photo, maximumPixels: fullView ? 1800 : 320)
                 guard !Task.isCancelled else { return }
-                loaded = (key, preview)
+                loaded = (key, preview, true)
             } catch {
                 if !Task.isCancelled { failed = true }
             }

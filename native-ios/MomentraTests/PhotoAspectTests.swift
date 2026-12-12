@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import ImageIO
 @testable import Momentra
 
 final class PhotoAspectTests: XCTestCase {
@@ -32,6 +33,28 @@ final class PhotoAspectTests: XCTestCase {
                 XCTAssertEqual(actual, ratio, accuracy: 0.0001)
                 XCTAssertLessThanOrEqual(size.width, bounds.width)
                 XCTAssertLessThanOrEqual(size.height, bounds.height)
+            }
+        }
+    }
+
+    func testExportPreservesFullStandardRasterAndExifWithStyle() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        for size in [CGSize(width: 4032, height: 3024), CGSize(width: 3672, height: 4896)] {
+            try autoreleasepool {
+                let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+                    UIColor.red.setFill()
+                    context.fill(CGRect(origin: .zero, size: size))
+                }
+                let data = try XCTUnwrap(image.jpegData(compressionQuality: 1))
+                let result = try XCTUnwrap(StampRenderer.render(data, aspect: .standard, snapshot: nil, style: .vivid))
+                let source = try XCTUnwrap(CGImageSourceCreateWithData(result as CFData, nil))
+                let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any])
+                let exif = try XCTUnwrap(properties[kCGImagePropertyExifDictionary as String] as? [String: Any])
+                XCTAssertEqual(properties[kCGImagePropertyPixelWidth as String] as? Int, Int(size.width))
+                XCTAssertEqual(properties[kCGImagePropertyPixelHeight as String] as? Int, Int(size.height))
+                XCTAssertEqual(exif[kCGImagePropertyExifPixelXDimension as String] as? Int, Int(size.width))
+                XCTAssertEqual(exif[kCGImagePropertyExifPixelYDimension as String] as? Int, Int(size.height))
             }
         }
     }

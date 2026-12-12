@@ -21,6 +21,18 @@ struct GalleryArchiveRequest: Equatable {
         self.activation = activation
     }
 
+    // Manual refresh changes only the request generation. Activation, owner
+    // and tenant membership must still match to retain an authorized projection.
+    func canRetain(_ previous: Self?) -> Bool {
+        guard let previous else { return false }
+        return owner == previous.owner && organizations == previous.organizations &&
+            activation == previous.activation
+    }
+
+    func accepts(_ response: Self, currentLoad: UUID, responseLoad: UUID) -> Bool {
+        self == response && currentLoad == responseLoad
+    }
+
     func permits(_ organization: BusinessAPIClient.OrganizationSummary) -> Bool {
         guard let id = UUID(uuidString: organization.id), organizations.contains(id),
               organization.profileReady == true else { return false }

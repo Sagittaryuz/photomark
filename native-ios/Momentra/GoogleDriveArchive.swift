@@ -8,6 +8,7 @@ final class GoogleDriveArchive {
     struct Item: Decodable {
         struct Capabilities: Decodable {
             let canUntrash: Bool?
+            var canDownload: Bool? = nil
         }
 
         let id: String
@@ -187,6 +188,16 @@ final class GoogleDriveArchive {
         let googleImageHost = host.range(of: #"^lh[0-9]+\.googleusercontent\.com$"#, options: .regularExpression) != nil
         guard googleImageHost || host == "drive.google.com" || host == "drive.googleusercontent.com" else { return nil }
         return url
+    }
+
+    func checkGalleryVersion(id: String, revision: String, trashed: Bool, accessToken: String) async throws {
+        guard Self.validID(id) else { throw ArchiveError.invalidRequest }
+        let lookup = try request(path: "/drive/v3/files/\(id)",
+            query: ["fields": "id,name,mimeType,version,trashed,appProperties,capabilities(canDownload)"], accessToken: accessToken)
+        let metadata: Item = try await decode(lookup)
+        guard metadata.id == id, metadata.version == revision, metadata.trashed == trashed,
+              metadata.mimeType.hasPrefix("image/"), metadata.capabilities?.canDownload == true,
+              metadata.appProperties?["momentraArchivePhoto"] == "1" else { throw ArchiveError.invalidResponse }
     }
 
     func thumbnailLink(id: String, accessToken: String) async throws -> String? {

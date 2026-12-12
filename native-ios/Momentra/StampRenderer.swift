@@ -1543,6 +1543,10 @@ enum PhotoMetadata {
         }
         copyFields(kCGImagePropertyTIFFDictionary, [kCGImagePropertyTIFFMake, kCGImagePropertyTIFFModel, kCGImagePropertyTIFFSoftware])
         copyFields(kCGImagePropertyExifDictionary, [kCGImagePropertyExifDateTimeOriginal, kCGImagePropertyExifExposureTime, kCGImagePropertyExifFNumber, kCGImagePropertyExifISOSpeedRatings, kCGImagePropertyExifFocalLength, kCGImagePropertyExifLensModel])
+        var exif = result[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
+        exif[kCGImagePropertyExifPixelXDimension as String] = Int(size.width)
+        exif[kCGImagePropertyExifPixelYDimension as String] = Int(size.height)
+        result[kCGImagePropertyExifDictionary as String] = exif
         if snapshot?.forecast != nil, snapshot?.layout.showsInformation == true {
             result[kCGImagePropertyIPTCDictionary as String] = [
                 kCGImagePropertyIPTCSource as String: "https://momentra-camera.vercel.app/privacidade.html#creditos"
