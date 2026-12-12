@@ -1,0 +1,142 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ownerArchiveContext, scopeDigest, selectLegacy } from './business-owner-archive.mjs';
+
+const profileID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const captureID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const scope = { orgID:'org', ownerID:'owner', accountID:'account', permissionID:'permission',
+  parentID:'parent', folderID:'folder', profileID };
+const expected = await scopeDigest(scope);
+const owner = { uid:'owner', emailVerified:true };
+function records() {
+  return {
+    organization: async () => ({ id:'org', ownerId:'owner', storageProvider:'googleDrive' }),
+    membership: async () => ({ organizationId:'org', userId:'owner', role:'owner', active:true }),
+    googleDriveCredential: async () => ({ providerAccountId:'account', ownerPermissionId:'permission' }),
+    googleDriveHierarchy: async () => ({ status:'ready', ownerId:'owner', folderId:'folder', parentId:'parent',
+      imagesId:'images', providerAccountId:'account', ownerPermissionId:'permission' }),
+    googleMemberStorage: async () => null,
+    latestProfile: async () => ({ organizationId:'org', layoutJSON:JSON.stringify({ id:profileID }) })
+  };
+}
+const name = captureID + '.1795453274.' + profileID + '.VGVzdA-stamped.jpg';
+const file = { id:'file', name, mimeType:'image/jpeg', parents:['folder'], trashed:false, ownedByMe:true,
+  shared:false, owners:[{ permissionId:'permission' }], capabilities:{ canDownload:true }, size:'4', sha256Checksum:'a'.repeat(64) };
+
+test('owner needs the entire reviewed binding even when the folder and profile names match', async () => {
+  assert.deepEqual((await ownerArchiveContext(records(), owner, 'org', expected)).scope, scope);
+  await assert.rejects(ownerArchiveContext(records(), owner, 'org'));
+  for (const who of [{ ...owner, emailVerified:false }, { ...owner, uid:'other' }])
+    await assert.rejects(ownerArchiveContext(records(), who, 'org', expected));
+  for (const [key, changes] of [['membership',{active:false}],['membership',{role:'administrator'}],
+    ['googleDriveHierarchy',{folderId:'other'}],['googleDriveCredential',{providerAccountId:'other'}],
+    ['organization',{storageProvider:'oneDrive'}],['latestProfile',{layoutJSON:'{}'}],
+    ['latestProfile',{organizationId:'foreign'}]]) {
+    const tx=records(), original=await tx[key]();
+    tx[key]=async () => ({ ...original, ...changes });
+    await assert.rejects(ownerArchiveContext(tx, owner, 'org', expected));
+  }
+});
+
+test('both reviewed formats, repeated pages, and conflicts in either order', () => {
+  const prefixed={ ...file, name:'30-11-2026 - OneDrive - 16-19-04 - '+name };
+  for (const entry of [file,prefixed]) assert.equal(selectLegacy(scope,[entry, entry])[0].id,captureID);
+  for (const conflicting of [{ ...file, id:'other' },{ ...file, sha256Checksum:'b'.repeat(64) },
+    { ...file, name:name.replace(captureID,profileID) }]) {
+    for (const pair of [[file,conflicting],[conflicting,file]]) assert.deepEqual(selectLegacy(scope,pair),[]);
+  }
+});
+
+test('exclude personal, untagged, shared, moved, deleted and ordinary team files', () => {
+  for (const change of [{name:'Padrão.jpg'},{name:name.replace(profileID,captureID)},{name:'untrusted - '+name},
+    {name:name.replace('stamped','original')},{parents:['other']},{shared:true},{ownedByMe:false},{trashed:true},
+    {owners:[{permissionId:'foreign'}]},{appProperties:{photomarkMarker:'team'}},{sha256Checksum:null},
+    {capabilities:{canDownload:false}}]) assert.deepEqual(selectLegacy(scope,[{ ...file,...change }]),[]);
+});
+
+import { privateArchiveReader, fingerprint } from './business-owner-reader.mjs';
+import { createBusinessHandler } from './business-http.mjs';
+
+async function fixture() {
+  const state = { tx:records(), files:[file], grants:[], opened:0, requests:[], snapshot:new Set([await fingerprint(file)]) };
+  const account = { providerAccountId:'account', ownerPermissionId:'permission', accessToken:'synthetic' };
+  const read = privateArchiveReader({
+    transaction: action => action(state.tx), binding:expected, snapshot:state.snapshot, authorize:async () => account,
+    fetchImpl: async (url, options) => {
+      assert.equal(options.method ?? 'GET','GET');
+      assert.equal(options.redirect,'manual');
+      const u=new URL(url);
+      state.requests.push(u.pathname);
+      if (u.pathname.endsWith('/folder')) return Response.json({ id:'folder', parents:['parent'],
+        mimeType:'application/vnd.google-apps.folder', trashed:false, capabilities:{canListChildren:true} });
+      if (u.pathname.endsWith('/permissions')) return Response.json({ permissions:[
+        {id:'permission',role:'owner',type:'user'}, ...state.grants] });
+      if (u.pathname.endsWith('/files')) {
+        const index=Number(u.searchParams.get('pageToken') || 0);
+        return Response.json({files:state.files.slice(index,index+1), incompleteSearch:!!state.incomplete,
+          nextPageToken:index+1<state.files.length ? String(index+1) : undefined});
+      }
+      if (u.searchParams.get('alt')==='media' || u.hostname==='lh3.googleusercontent.com') {
+        state.opened++;
+        state.onRead?.();
+        return new Response('jpeg',{headers:{'content-type':'image/jpeg'}});
+      }
+      if (u.pathname.endsWith('/file')) return Response.json({thumbnailLink:'https://lh3.googleusercontent.com/preview', ...state.files[0]});
+      throw Error('unexpected request');
+    }
+  });
+  const handler=createBusinessHandler({ authenticate:async()=>owner, preAuthLimit:async()=>true,rateLimit:async()=>true,
+    serviceForIdentity:()=>({}), readArchive:read });
+  const request = (operation,body={},auth=true) => {
+    const json=JSON.stringify(body);
+    return handler(new Request('https://test.invalid/v1/organizations/org/owner-archive/'+operation,
+      {method:'POST',body:json,headers:{'content-length':String(json.length),'content-type':'application/json',
+        ...(auth?{authorization:'Bearer synthetic'}:{})}}));
+  };
+  return {state, request, account};
+}
+const open = { id:captureID, fileID:file.id, sha256:file.sha256Checksum };
+test('private list and both image routes use read-only provider requests without catalog writes', async () => {
+  const {request,state}=await fixture();
+  const result=await (await request('list')).json();
+  assert.deepEqual(result.photos,[{...open,createdAt:1795453274000,bytes:4}]);
+  for(const kind of ['thumbnail','image']){
+    const r=await request(kind,open);
+    assert.equal(r.status,200);
+    assert.match(r.headers.get('cache-control'),/no-store/);
+    assert.equal(await r.text(),'jpeg');
+  }
+  assert.equal(state.opened,2);
+  assert.equal((await request('list',{},false)).status,401);
+  assert.equal((await request('list',{folderID:'other'})).status,400);
+});
+test('zero accessible files, incomplete pages and a collision across pages',async()=>{
+  const {state,request}=await fixture();
+  state.files=[];
+  assert.deepEqual(await (await request('list')).json(),{photos:[]});
+  state.files=[file,{...file,id:'other'}];
+  assert.deepEqual(await (await request('list')).json(),{photos:[]});
+  state.incomplete=true;
+  assert.equal((await request('list')).status,503);
+});
+test('deny forged or replaced files, wrong account, changed ACL and revoked membership',async()=>{
+  for(const change of [{parents:['elsewhere']},{shared:true},{sha256Checksum:'b'.repeat(64)},
+    {name:name.replace('VGVzdA','QmFk')},{size:'5'},{thumbnailLink:'https://other.invalid/thumb'}]){
+    const {state,request}=await fixture();
+    state.files=[{...file,...change}];
+    assert.equal((await request('thumbnail',open)).status,403);
+    assert.equal(state.opened,0);
+  }
+  for(const change of [s=>{s.tx.membership=async()=>null},s=>s.grants.push({id:'other',role:'reader',type:'user'}),
+    s=>{s.files=[{...file,trashed:true}]}]){
+    const {state,request}=await fixture();
+    state.onRead=()=>change(state);
+    assert.notEqual((await request('image',open)).status,200);
+    assert.equal(state.opened,1);
+  }
+  const {account,request,state}=await fixture();
+  account.providerAccountId='other';
+  assert.equal((await request('list')).status,403);
+  assert.equal((await request('image',open)).status,403);
+  assert.equal(state.requests.length,0);
+});

@@ -211,14 +211,20 @@ export function createBusinessWorker(env, overrides = {}) {
       { refreshToken: verified.refreshToken, providerAccountId: verified.providerAccountId }, 'google-drive');
     return { verified: true, ownerCredential: { ...sealed, providerAccountId: verified.providerAccountId, ownerPermissionId: verified.ownerPermissionId } };
   });
-  const openGoogleCapture = overrides.openGoogleCapture ?? (async ({ organizationId, org, capture, storage, thumbnail }) => {
+  const authorizeArchive = async ({ scope, storage }) => {
+    const { orgID: organizationId, ownerID } = scope;
     const fetcher = overrides.fetchImpl ?? fetch;
     const vault = await createCredentialVault(env.BUSINESS_CREDENTIAL_KEY);
-    const saved = await vault.open(organizationId, org.ownerId, storage, 'google-drive');
+    const saved = await vault.open(organizationId, ownerID, storage, 'google-drive');
     if (saved.providerAccountId !== storage.providerAccountId) throw new Error('provider-identity-mismatch');
     const verified = await googleBusinessDriveCredential({ clientId: env.BUSINESS_GOOGLE_CLIENT_ID, fetchImpl: fetcher })(saved.refreshToken);
     if (verified.providerAccountId !== storage.providerAccountId || verified.ownerPermissionId !== storage.ownerPermissionId)
       throw new Error('provider-identity-mismatch');
+    return verified;
+  };
+  const openGoogleCapture = overrides.openGoogleCapture ?? (async ({ organizationId, org, capture, storage, thumbnail }) => {
+    const fetcher = overrides.fetchImpl ?? fetch;
+    const verified = await authorizeArchive({ scope:{ orgID:organizationId, ownerID:org.ownerId }, storage });
     return openGoogleDrivePhoto({ accessToken: verified.accessToken, fileId: capture.remoteItemId, folderId: capture.folderId,
       parentId: capture.parentId, ownerPermissionId: storage.ownerPermissionId, memberPermissionId: capture.memberPermissionId || undefined,
       expectedBytes: capture.byteCount, expectedSha256: capture.sha256, marker: capture.googleMarker, thumbnail, fetchImpl: fetcher });
@@ -473,7 +479,7 @@ export function createBusinessWorker(env, overrides = {}) {
     const nextOffset = await businessUploadOffset({ uploadUrl: session.uploadUrl, total: capture.byteCount, fetchImpl: boundedFetch });
     return { state: 'uploading', nextOffset, ownerCredential };
   });
-  const api = createBusinessApp({ projectId, authenticate, serverAccessToken, preAuthLimit, rateLimit,
+  const api = createBusinessApp({ projectId, authenticate, serverAccessToken, preAuthLimit, rateLimit, authorizeArchive,
     prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareGoogleMemberStorage, grantGoogleMemberStorage, revokeGoogleMemberStorage, prepareGoogleUpload, processGoogleUploadChunk, verifyGoogleUpload, reconcileGoogleUpload, openGoogleCapture,
     prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture,
     verifyMicrosoftMember: overrides.verifyMicrosoftMember ?? (token => verifiedMicrosoftMember(token, { fetchImpl: overrides.fetchImpl ?? fetch })),

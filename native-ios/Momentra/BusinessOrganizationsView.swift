@@ -66,6 +66,12 @@ struct BusinessOrganizationsView: View {
                         BusinessStorageSelectionView(api: client, organizationID: org.id, didChange: { Task { await load() } })
                     }
                 }
+                if org.role == "owner", org.storageProvider == .googleDrive, org.captureReady == true,
+                   let ownerID = identity.userID {
+                    NavigationLink("Meu acervo anterior") {
+                        BusinessOwnerArchiveView(api: client, organizationID: org.id, ownerID: ownerID)
+                    }
+                }
                 NavigationLink("Fotos da organização") {
                     BusinessTeamPhotosView(api: client, organizationID: org.id)
                 }

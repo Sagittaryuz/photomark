@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The Firebase ID token is supplied by the sign-in session, never by a cloud archive account.
@@ -192,6 +193,42 @@ struct BusinessAPIClient {
 
     private static func capturePath(_ provider: CloudDeliveryPlan.Provider) -> String {
         provider == .googleDrive ? "google-captures" : "captures"
+    }
+
+    struct ArchivePhoto: Identifiable, Decodable {
+        let id: String
+        let fileID: String
+        let bytes: Int
+        let sha256: String
+        let createdAt: Int64
+        var date: Date { Date(timeIntervalSince1970: Double(createdAt) / 1000) }
+    }
+
+    private struct ArchivePage: Decodable { let photos: [ArchivePhoto] }
+
+    func ownerPhotos(organizationID: String, token: String) async throws -> [ArchivePhoto] {
+        let page: ArchivePage = try await post(path: ["v1", "organizations", try Self.id(organizationID), "owner-archive", "list"],
+                                               values: [:], token: token)
+        guard Set(page.photos.map(\.id)).count == page.photos.count,
+              Set(page.photos.map(\.fileID)).count == page.photos.count,
+              page.photos.allSatisfy({ UUID(uuidString: $0.id) != nil && (1...80_000_000).contains($0.bytes) &&
+                  $0.sha256.utf8.count == 64 }) else { throw Failure.invalidResponse }
+        return page.photos
+    }
+
+    func ownerImage(organizationID: String, photo: ArchivePhoto, thumbnail: Bool, token: String) async throws -> Data {
+        let body = try JSONEncoder().encode(["id": photo.id, "fileID": photo.fileID, "sha256": photo.sha256])
+        let (data, response) = try await send(path: ["v1", "organizations", try Self.id(organizationID),
+            "owner-archive", thumbnail ? "thumbnail" : "image"], body: body, token: token)
+        guard response.mimeType == "image/jpeg", !data.isEmpty else { throw Failure.invalidResponse }
+        if thumbnail {
+            guard data.count <= 2_000_000 else { throw Failure.invalidResponse }
+        } else {
+            guard data.count == photo.bytes,
+                  SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == photo.sha256
+            else { throw Failure.invalidResponse }
+        }
+        return data
     }
 
     func listTeamPhotos(organizationID: String, cursor: String = "", token: String) async throws -> TeamPhotoPage {
