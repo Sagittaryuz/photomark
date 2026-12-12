@@ -193,3 +193,9 @@ A exclusão de um carimbo remove a definição do perfil local, não chama exclu
 
 
 A 0.1.108 (131), commit de aplicativo `f8c29db`, foi compilada e inspecionada no CI 48915028142 sem simulador. Para gerar IPA sem simulador nesse workflow, usar `signing_candidate=true`, `device_only=false`, `skip_simulator=true`; `device_only=true` pula a preparação do IPA. O pacote assinado foi comparado ao código compilado e à assinatura anterior. O instalador executado localmente com a release privada retornou versão, build e hash esperados; o serviço de produção recusou acesso anônimo. O teste autenticado, gestos e aparência no iPhone não foram realizados. O vínculo de fotos históricas à organização segue pendente de comprovação no aparelho e não foi migrado.
+
+## Photomark 0.1.109 (132) · 12/12/2026
+
+Em Foto, o espelhamento frontal também mantém amarelo o aro de Opções. A bandeja aberta por si só não ativa o aro. Em Vídeo, a opção de espelhar foto não está presente. Na validação de controles agregados, conferir cada ajuste isolado, combinações e o retorno ao estado neutro após fechar a bandeja.
+
+Código 9266ec4, CI 48929411172 para aparelho sem simulador. Verificadas 384 combinações de estados e transições da expressão Swift extraída. Signulous, assinatura CMS e código dos três executáveis conferidos com o candidato, perfis e direitos comparados ao build 131. Release privada native-ios-v0.1.109-build132, SHA-256 8f2f6cd00eeafc22d41f7b6f039f031c9bc175321679666920154d83ee21c3bc. O instalador local consultou a release remota e validou manifesto, retomada e hash. Produção recusou consulta anônima. Interface, consulta autenticada e instalação no iPhone não testadas. Esta entrega não inclui a recuperação empresarial.
