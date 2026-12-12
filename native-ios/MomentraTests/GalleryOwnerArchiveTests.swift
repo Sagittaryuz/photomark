@@ -1,0 +1,95 @@
+import XCTest
+@testable import Momentra
+
+final class GalleryOwnerArchiveTests: XCTestCase {
+    private let org = UUID(), other = UUID()
+    private func request(_ selected: UUID? = nil, corporate: Bool = true, user: String? = "owner",
+                         verified: Bool = true, eligible: Bool = true) -> GalleryArchiveRequest? {
+        GalleryArchiveRequest(user: user, verified: verified, profileUser: "owner", profiles: [org],
+                              selected: selected, corporate: corporate, eligible: eligible, refresh: 0, activation: 0)
+    }
+    private func row(_ index: Int, owner: String = "owner", organization: UUID? = nil,
+                     id: UUID = UUID()) -> GalleryOwnerPhoto {
+        GalleryOwnerPhoto(organization: (organization ?? org).uuidString, owner: owner,
+            photo: .init(id: id.uuidString, fileID: "file-\(index)", bytes: 100,
+                         sha256: String(repeating: "a", count: 64), createdAt: Int64(index * 1000)))
+    }
+
+    func testAllAndCorporateCountsPaginationAndReentry() throws {
+        let archived = (0..<783).map { row($0) }
+        let list = try GalleryOwnerPhoto.unique(archived + [archived[0]])
+        let ordinary = (0..<55).map { i in
+            let date = Date(timeIntervalSince1970: TimeInterval(1000 + i))
+            let file = OriginalFile(url: URL(fileURLWithPath: "/Processed/\(UUID().uuidString).jpg"),
+                                    isVideo: false, isProcessed: true, date: date)
+            return GalleryItem(source: .capture(file), date: date,
+                profile: CaptureProfileTag(id: org, name: "Same label", scope: i == 0 ? nil : "local"))
+        }
+        let all = GalleryCaptureRow.merge(ordinary, archive: list.filter { $0.allowed(by: request()) })
+        XCTAssertEqual(all.count, 838)
+        XCTAssertEqual(all.compactMap(\.ordinaryItem).count, 55)
+        let scoped = GalleryItem.grouped(ordinary, origin: nil, profile: org, profileScope: "organization")
+        XCTAssertTrue(scoped.isEmpty)
+        let business = GalleryCaptureRow.merge(scoped, archive: list.filter { $0.allowed(by: request(org)) })
+        XCTAssertEqual(business.count, 783)
+        XCTAssertEqual(Set(business.map(\.id)).count, 783)
+        for limit in stride(from: 90, through: 900, by: 90) {
+            XCTAssertEqual(GalleryCaptureRow.visible(all, limit: limit).count, min(limit, 838))
+            XCTAssertEqual(GalleryCaptureRow.visible(business, limit: limit).map(\.id), Array(business.suffix(limit)).map(\.id))
+        }
+        XCTAssertEqual(GalleryCaptureRow.merge([], archive: list.reversed()).map(\.id), business.map(\.id))
+    }
+
+    func testOwnerAndScopeGates() {
+        let current = row(1)
+        XCTAssertTrue(current.allowed(by: request()))
+        XCTAssertFalse(current.allowed(by: request(org, corporate: false)))
+        XCTAssertFalse(current.allowed(by: request(other)))
+        XCTAssertFalse(current.allowed(by: request(user: nil)))
+        XCTAssertFalse(current.allowed(by: request(user: "other")))
+        XCTAssertFalse(current.allowed(by: request(verified: false)))
+        XCTAssertFalse(current.allowed(by: request(eligible: false)))
+        XCTAssertFalse(row(2, owner: "other").allowed(by: request()))
+        XCTAssertFalse(row(3, organization: other).allowed(by: request()))
+        func permits(_ role: String, _ enabled: Bool) -> Bool {
+            let organization = BusinessAPIClient.OrganizationSummary(id: org.uuidString, name: "Same label",
+                role: role, photoAssetId: "", captureReady: true, ownerArchiveReady: enabled, profileReady: true,
+                storageIdentity: nil, storageProvider: .googleDrive)
+            return request()?.permits(organization) == true
+        }
+        XCTAssertTrue(permits("owner", true))
+        XCTAssertFalse(permits("admin", true))
+        XCTAssertFalse(permits("member", true))
+        XCTAssertFalse(permits("owner", false))
+        XCTAssertFalse(GalleryProfileVisibility.showsRemovedFilter(scope: nil))
+        XCTAssertTrue(GalleryProfileVisibility.showsRemovedFilter(scope: "local"))
+        XCTAssertFalse(GalleryProfileVisibility.showsRemovedFilter(scope: "local", label: "old", organizations: ["Old"]))
+        XCTAssertEqual(GalleryProfileVisibility.organizationIcon, "building.2.fill")
+    }
+
+    func testConflictingAndScopedIdentities() throws {
+        let id = UUID()
+        let a = row(1, id: id)
+        XCTAssertThrowsError(try GalleryOwnerPhoto.unique([a, row(2, id: id)]))
+        XCTAssertThrowsError(try GalleryOwnerPhoto.unique([a, row(1)]))
+        XCTAssertEqual(try GalleryOwnerPhoto.unique([a, row(2, organization: other, id: id),
+                                                     row(3, owner: "other", id: id)]).count, 3)
+        func copy(_ scope: String?, _ directory: String) -> GalleryItem {
+            let date = Date(timeIntervalSince1970: 100)
+            let file = OriginalFile(url: URL(fileURLWithPath: "/\(directory)/\(id.uuidString).jpg"),
+                                    isVideo: false, isProcessed: true, date: date)
+            return GalleryItem(source: .capture(file), date: date,
+                profile: CaptureProfileTag(id: org, name: "Same label",
+                                           organizationID: scope == "organization" ? org : nil, scope: scope))
+        }
+        let known = copy("organization", "org"), unknown = copy(nil, "unknown")
+        let personal = copy("local", "personal")
+        let business = GalleryItem.grouped([unknown, personal, known], origin: nil, profile: org, profileScope: "organization")
+        XCTAssertEqual(business.map(\.storageID), [known.storageID])
+        XCTAssertTrue(business.first?.copies.isEmpty == true)
+        let local = GalleryItem.grouped([known, personal], origin: nil, profile: org, profileScope: "local")
+        XCTAssertEqual(local.map(\.storageID), [personal.storageID])
+        XCTAssertTrue(local.first?.copies.isEmpty == true)
+        XCTAssertEqual(GalleryCaptureRow.merge([personal], archive: [a]).count, 2)
+    }
+}

@@ -108,7 +108,12 @@ struct GalleryCloudItem: Identifiable {
     }
 
     func profileTag(lookup: PhotoProfileLookup) -> CaptureProfileTag? {
-        lookup.captures[captureID] ?? photo.profile
+        // Personal archive filenames do not prove a business account binding.
+        // The business reader checks the actual Google file independently.
+        if let tag = lookup.captures[captureID], tag.organizationID == nil, tag.scope != "organization" {
+            return tag
+        }
+        return photo.profile
     }
 
     func captureDate(lookup: PhotoProfileLookup) -> Date? {

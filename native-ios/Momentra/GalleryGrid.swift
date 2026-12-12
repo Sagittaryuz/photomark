@@ -54,6 +54,7 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
     var bottomInset: CGFloat = 0
     let tile: (Item) -> Tile
     let open: (Item) -> Void
+    var canSelect: (Item) -> Bool = { _ in true }
     var longPress: ((Item) -> Void)? = nil
     var dragItems: (([Item]) -> [UIDragItem])? = nil
     var reachedStart: (() -> Void)? = nil
@@ -260,7 +261,7 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
         func numberOfSections(in collectionView: UICollectionView) -> Int { parent.groups.count }
         func collectionView(_ collectionView: UICollectionView, itemsForBeginning session: UIDragSession, at indexPath: IndexPath) -> [UIDragItem] {
             let item = parent.groups[indexPath.section].items[indexPath.item]
-            guard let makeItems = parent.dragItems else { return [] }
+            guard parent.canSelect(item), let makeItems = parent.dragItems else { return [] }
             // UIKit invokes this delegate once for every selected index path.
             let selectedItems = GalleryDragSelection.item(item, selected: parent.selected, selecting: parent.selecting)
             guard !selectedItems.isEmpty else { return [] }
@@ -281,9 +282,9 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
             let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "tile", for: indexPath) as! GallerySelectionCell
             let item = parent.groups[indexPath.section].items[indexPath.item]
             cell.contentConfiguration = UIHostingConfiguration { parent.tile(item) }.margins(.all, 0)
-            cell.selectionMode = parent.selecting
+            cell.selectionMode = parent.selecting && parent.canSelect(item)
             cell.showSelected(parent.selected.contains(item.id))
-            if parent.longPress != nil {
+            if parent.longPress != nil && parent.canSelect(item) {
                 cell.accessibilityCustomActions = [
                     UIAccessibilityCustomAction(name: "Selecionar foto") { [weak self] _ in
                         self?.parent.selecting = true; self?.parent.selected.insert(item.id)
@@ -323,6 +324,7 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
             FotomarcoHaptics.play(.gallery)
             let item = parent.groups[indexPath.section].items[indexPath.item]
             if parent.selecting {
+                guard parent.canSelect(item) else { collectionView.deselectItem(at: indexPath, animated: false); return }
                 parent.selected.insert(item.id)
                 (collectionView.cellForItem(at: indexPath) as? GallerySelectionCell)?.showSelected(true)
             } else {
@@ -346,11 +348,11 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
             }
             for path in paths.subtracting(current) { collection.selectItem(at: path, animated: false, scrollPosition: []) }
             for case let cell as GallerySelectionCell in collection.visibleCells {
-                cell.selectionMode = parent.selecting
                 if let path = collection.indexPath(for: cell) {
                     let item = parent.groups[path.section].items[path.item]
+                    cell.selectionMode = parent.selecting && parent.canSelect(item)
                     cell.showSelected(parent.selected.contains(item.id))
-                    if parent.longPress != nil {
+                    if parent.longPress != nil && parent.canSelect(item) {
                         cell.accessibilityCustomActions = [
                             UIAccessibilityCustomAction(name: "Selecionar foto") { [weak self] _ in
                                 self?.parent.selecting = true; self?.parent.selected.insert(item.id)
@@ -400,6 +402,7 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
             case .began:
                 guard let path = collection.indexPathForItem(at: point) else { return }
                 let item = parent.groups[path.section].items[path.item]
+                guard parent.canSelect(item) else { return }
                 let wasSelecting = parent.selecting
                 dragInitial = parent.selected
                 dragAdds = !dragInitial.contains(item.id)
@@ -441,7 +444,11 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
         private func applyRange(to end: IndexPath) {
             guard let start = dragOrigin else { return }
             guard let a = pathOffsets[start], let b = pathOffsets[end] else { return }
-            parent.selected = GallerySelectionRange.applying(orderedIDs, from: a, through: b, initial: dragInitial, selecting: dragAdds)
+            let range = GallerySelectionRange.applying(orderedIDs, from: a, through: b, initial: dragInitial, selecting: dragAdds)
+            parent.selected = range.filter { id in
+                guard let path = positions[id] else { return false }
+                return parent.canSelect(parent.groups[path.section].items[path.item])
+            }
             synchronizeSelection()
         }
         @objc private func autoScroll() {

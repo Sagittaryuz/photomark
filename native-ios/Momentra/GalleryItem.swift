@@ -137,12 +137,20 @@ struct GalleryItem: Identifiable {
     static func grouped(_ items: [GalleryItem], origin: GalleryOrigin?, profile: UUID?,
                         destination: CloudDeliveryPlan.Destination? = nil, profileScope: String? = nil,
                         requiresKnownScope: Bool = false) -> [GalleryItem] {
-        Dictionary(grouping: items, by: \.id).values.compactMap { copies in
-            guard profile == nil || copies.contains(where: { item in
-                guard let tag = item.profile else { return profile == nil }
-                return GalleryProfileVisibility.matches(id: tag.id, scope: tag.scope, organizationID: tag.organizationID, selectedID: profile,
-                    selectedScope: profileScope, requiresKnownScope: requiresKnownScope)
-            }),
+        func matches(_ item: GalleryItem) -> Bool {
+            guard let tag = item.profile else { return profile == nil }
+            return GalleryProfileVisibility.matches(id: tag.id, scope: tag.scope, organizationID: tag.organizationID,
+                selectedID: profile, selectedScope: profileScope, requiresKnownScope: requiresKnownScope)
+        }
+        // A matching copy cannot promote a different file with the same UUID.
+        let scoped: [GalleryItem]
+        if profile != nil && profileScope == "organization" {
+            scoped = items.filter(matches)
+        } else if profile != nil && profileScope == "local" {
+            scoped = items.filter { $0.profile?.organizationID == nil && $0.profile?.scope != "organization" }
+        } else { scoped = items }
+        return Dictionary(grouping: scoped, by: \.id).values.compactMap { copies in
+            guard profile == nil || copies.contains(where: matches),
                   let primary = copies.first(where: { item in
                       guard origin == nil || item.origin == origin else { return false }
                       guard let destination else { return true }

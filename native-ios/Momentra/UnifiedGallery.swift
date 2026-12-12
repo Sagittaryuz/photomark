@@ -21,6 +21,12 @@ struct OriginalsView: View {
     @State private var remote: [GalleryItem] = []
     @State private var remoteTrash: [GalleryItem] = []
     @State private var cloudPages: [CloudDeliveryPlan.Destination: GalleryCloudItem.Page] = [:]
+    @ObservedObject private var business = BusinessIdentity.shared
+    @State private var ownerPhotos: [GalleryOwnerPhoto] = []
+    @State private var ownerDetail: GalleryOwnerPhoto?
+    @State private var loadedArchive: GalleryArchiveRequest?
+    @State private var ownerLoading = false
+    @State private var ownerError = false
     @State private var projection = GalleryProjection()
     @State private var projectionVersion = 0
     @State private var catalogLoaded = false
@@ -90,8 +96,98 @@ struct OriginalsView: View {
 
     private struct GalleryProjection {
         var items: [GalleryItem] = []
-        var sections: [GalleryGroup<GalleryItem>] = []
+        var sections: [GalleryGroup<GalleryCaptureRow>] = []
+        var total = 0
+        var latest: Date?
         var hasOlderItems = false
+    }
+
+    private var archiveRequest: GalleryArchiveRequest? {
+        GalleryArchiveRequest(user: business.userID, verified: business.emailVerified,
+            profileUser: stampProfiles.organizationIdentityUserID,
+            profiles: Set(stampProfiles.organizationProfiles.map(\.id)),
+            selected: profile, corporate: profileScope == .organization && historicalScope == nil,
+            eligible: scenePhase == .active && tab == .captures && destination == nil &&
+                (origin == nil || origin == .google) && uploadFilter != .pending,
+            refresh: manualRefreshGeneration, activation: cloudActivation)
+    }
+
+    @MainActor private func loadOwnerArchive(_ request: GalleryArchiveRequest?) async {
+        guard archiveRequest == request, !Task.isCancelled else { return }
+        if request != nil, loadedArchive == request, !ownerError { return }
+        if request == nil, loadedArchive == nil, !ownerLoading, !ownerError { return }
+        ownerDetail = nil
+        ownerPhotos = []
+        loadedArchive = nil
+        ownerError = false
+        ownerLoading = false
+        updateProjection()
+        guard let request, let api = BusinessAPIClient.configured() else { return }
+        ownerLoading = true
+        defer { if !Task.isCancelled && archiveRequest == request { ownerLoading = false } }
+        do {
+            let token = try await business.verifiedToken(expectedUserID: request.owner)
+            let organizations = try await api.myOrganizations(token: token).organizations
+            var photos: [GalleryOwnerPhoto] = []
+            for organization in organizations where request.permits(organization) {
+                guard !Task.isCancelled, archiveRequest == request else { return }
+                let page = try await api.ownerPhotos(organizationID: organization.id, token: token)
+                photos += page.map { GalleryOwnerPhoto(organization: organization.id, owner: request.owner, photo: $0) }
+            }
+            guard !Task.isCancelled, archiveRequest == request else { return }
+            ownerPhotos = try GalleryOwnerPhoto.unique(photos)
+            loadedArchive = request
+            updateProjection()
+            if !selecting && openedAtNewest { scrollRequest += 1 }
+        } catch {
+            guard !Task.isCancelled, archiveRequest == request else { return }
+            ownerError = true
+        }
+    }
+
+    @ViewBuilder private func ownerImage(_ row: GalleryOwnerPhoto, thumbnail: Bool) -> some View {
+        if row.allowed(by: archiveRequest), loadedArchive == archiveRequest,
+           let api = BusinessAPIClient.configured() {
+            OwnerArchiveImage(api: api, organizationID: row.organization, ownerID: row.owner,
+                              photo: row.photo, thumbnail: thumbnail)
+                .id(row.id)
+        }
+    }
+
+    @ViewBuilder private func captureTile(_ row: GalleryCaptureRow) -> some View {
+        switch row {
+        case .ordinary(let item): tile(item)
+        case .privatePhoto(let entry):
+            Color.black.overlay { ownerImage(entry, thumbnail: true) }.clipped()
+                .overlay(alignment: .topTrailing) {
+                    GalleryStorageBadges(badges: [.init(id: "private", origin: .google, label: "Google Drive")],
+                                         captureID: nil)
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.white)
+                        .padding(5).background(.black.opacity(0.55), in: Circle()).padding(4)
+                        .accessibilityLabel("Só você")
+                }
+        }
+    }
+
+    private func openRow(_ row: GalleryCaptureRow) {
+        switch row {
+        case .ordinary(let item): open(item)
+        case .privatePhoto(let entry):
+            if entry.allowed(by: archiveRequest), loadedArchive == archiveRequest { ownerDetail = entry }
+        }
+    }
+
+    private func ownerViewer(_ row: GalleryOwnerPhoto) -> some View {
+        ZStack(alignment: .topLeading) {
+            Color.black.ignoresSafeArea()
+            ownerImage(row, thumbnail: false).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Button { ownerDetail = nil } label: {
+                Image(systemName: "xmark").font(.headline).padding(16)
+                    .background(.ultraThinMaterial, in: Circle())
+            }.accessibilityLabel("Fechar").padding()
+        }.preferredColorScheme(.dark)
     }
 
     private func updateProjection() {
@@ -99,20 +195,24 @@ struct OriginalsView: View {
         let captures = tab == .favorites ? Self.decode(captureFavorites) : []
         let cloud = tab == .favorites ? Self.decode(cloudFavorites) : []
         let ambiguous = profile.map { id in stampProfiles.profiles.contains { $0.id == id } && stampProfiles.organizationProfiles.contains { $0.id == id } } ?? false
-        let items = GalleryItem.grouped(source, origin: origin, profile: profile, destination: destination,
+        let request = archiveRequest
+        let privateRows = loadedArchive == request ? ownerPhotos.filter {
+            $0.allowed(by: request) && (dateFilter?.includes($0.photo.date) ?? true)
+        } : []
+        let ordinary = GalleryCaptureRow.excludingVerifiedFiles(source, archive: privateRows)
+        let items = GalleryItem.grouped(ordinary, origin: origin, profile: profile, destination: destination,
                                         profileScope: historicalScope ?? profileScope?.rawValue ?? (ambiguous ? "unknown" : nil),
                                         requiresKnownScope: ambiguous || historicalScope != nil).filter {
             (tab != .favorites || $0.isFavorite(in: captures, cloud: cloud, device: deviceFavorites)) &&
             (dateFilter?.includes($0.date) ?? true) && uploadFilter.includes($0, pendingIDs: pendingUploadIDs)
-        }.sorted {
-            if $0.date == $1.date { return $0.id < $1.id }
-            return ($0.date ?? .distantPast) < ($1.date ?? .distantPast)
         }
-        let shown = tab == .captures ? Array(items.suffix(visibleHistoryCount)) : items
+        let rows = GalleryCaptureRow.merge(items, archive: privateRows)
+        let shown = tab == .captures ? GalleryCaptureRow.visible(rows, limit: visibleHistoryCount) : rows
         let sections = GalleryGrouping.groups(shown, date: \.date, profile: { _ in nil }).reversed().map {
             GalleryGroup(date: $0.date, profile: nil, items: $0.items, showsProfile: false)
         }
-        projection = GalleryProjection(items: items, sections: sections, hasOlderItems: shown.count < items.count)
+        projection = GalleryProjection(items: rows.compactMap(\.ordinaryItem), sections: sections,
+            total: rows.count, latest: rows.last?.date, hasOlderItems: shown.count < rows.count)
         projectionVersion += 1
     }
 
@@ -158,6 +258,7 @@ struct OriginalsView: View {
                                   },
                                   onSavedCopy: { reloadVersion += 1 })
         }
+        .fullScreenCover(item: $ownerDetail) { row in ownerViewer(row) }
         .sheet(item: $trashItem) { item in trashDetail(item) }
         .sheet(item: $shared) { $0.sheet(onSuccess: resetSelection) }
         .sheet(item: $migrationPlan) { plan in
@@ -208,6 +309,7 @@ struct OriginalsView: View {
         galleryMain(items: items)
         .background(.black)
         .preferredColorScheme(.dark)
+        .task(id: archiveRequest) { [request = archiveRequest] in await loadOwnerArchive(request) }
         .task(id: reloadVersion) {
             guard loadedLocalVersion != reloadVersion else { return }
             await reloadLocal(version: reloadVersion)
@@ -262,7 +364,7 @@ struct OriginalsView: View {
         .task(id: manualRefreshGeneration) {
             guard showsManualRefresh else { return }
             do {
-                while loading || cloudSyncing || (!archive.accounts.isEmpty && cloudRefresh != lastCatalogRefresh) {
+                while loading || ownerLoading || cloudSyncing || (!archive.accounts.isEmpty && cloudRefresh != lastCatalogRefresh) {
                     try await Task.sleep(for: .milliseconds(200))
                 }
                 try await Task.sleep(for: .seconds(4))
@@ -277,7 +379,7 @@ struct OriginalsView: View {
 
     private func galleryMain(items: [GalleryItem]) -> some View {
         VStack(spacing: 0) {
-            header(total: items.count, latest: items.last?.date)
+            header(total: projection.total, latest: projection.latest)
                 .contentShape(Rectangle())
                 .simultaneousGesture(gallerySwipe(toward: .down))
             GalleryCapacitySummary(section: 0, accounts: archive.accounts, compact: true,
@@ -285,6 +387,12 @@ struct OriginalsView: View {
                                    refresh: cloudActivation + cloudRefresh)
                 .frame(height: storageBandHeight)
                 .clipped()
+            if ownerError, archiveRequest != nil {
+                Button { manualRefreshGeneration += 1 } label: {
+                    Label("Acervo privado indisponível. Tentar novamente", systemImage: "arrow.clockwise")
+                        .font(.caption).lineLimit(2)
+                }.padding(.vertical, 5)
+            }
             if cloudError, origin != .local {
                 Button { FotomarcoHaptics.play(.gallery); cloudRefresh += 1 } label: {
                     Label("Algumas contas estão indisponíveis. Tentar novamente", systemImage: "arrow.clockwise")
@@ -300,7 +408,7 @@ struct OriginalsView: View {
                     GalleryCaptureMap(items: items,
                                       allItems: GalleryItem.grouped(local + trackedPhotos + remote, origin: nil, profile: nil),
                                       open: open, store: mapStore, bottomInset: galleryFooterHeight)
-                } else if items.isEmpty {
+                } else if projection.total == 0 {
                     emptyState
                         .contentShape(Rectangle())
                         .simultaneousGesture(gallerySwipe(toward: .right))
@@ -315,8 +423,9 @@ struct OriginalsView: View {
                     GalleryGrid(groups: projection.sections, selecting: $selecting, selected: $selected, columns: $columns,
                                 contentVersion: projectionVersion, newestScrollRequest: scrollRequest,
                                 bottomInset: galleryFooterHeight,
-                                tile: tile, open: open, longPress: { _ in pane = .shareSelection },
-                                dragItems: makeDragItems,
+                                tile: captureTile, open: openRow, canSelect: { $0.ordinaryItem != nil },
+                                longPress: { _ in pane = .shareSelection },
+                                dragItems: { makeDragItems($0.compactMap(\.ordinaryItem)) },
                                 reachedStart: tab == .captures && projection.hasOlderItems ? showOlderCaptures : nil,
                                 reachedEnd: tab == .captures ? refreshFromEnd : nil,
                                 dragToCamera: { distance, ended in trackSwipe(distance, toward: .right, ended: ended) },
@@ -370,7 +479,7 @@ struct OriginalsView: View {
                         .accessibilityHidden(latest == nil)
                 }
                 Spacer()
-                if tab != .trash, tab != .map, total > 0 {
+                if tab != .trash, tab != .map, !projection.items.isEmpty {
                     Button {
                         FotomarcoHaptics.play(.gallery)
                         if selecting { resetSelection() } else { selecting = true }
@@ -464,16 +573,19 @@ struct OriginalsView: View {
             }
             ForEach(stampProfiles.organizationProfiles) { item in
                 Button { FotomarcoHaptics.play(.gallery); profile = item.id; profileScope = .organization; historicalScope = nil } label: {
-                    menuLabel(item.name.isEmpty ? "Sem nome" : item.name, active: profile == item.id && profileScope == .organization && historicalScope == nil)
+                    let active = profile == item.id && profileScope == .organization && historicalScope == nil
+                    Label((item.name.isEmpty ? "Sem nome" : item.name) + (active ? " ✓" : ""),
+                          systemImage: GalleryProfileVisibility.organizationIcon)
                 }
             }
             let historical = GalleryItem.historicalProfiles(local + trackedPhotos + remote + localTrash + remoteTrash,
                 localIDs: Set(stampProfiles.profiles.map(\.id)), personalID: stampProfiles.personalID)
-            ForEach(historical, id: \.historicalKey) { item in
-                let scope = item.scope ?? "unscoped"
+            let organizationLabels = stampProfiles.organizationProfiles.map(\.name)
+            ForEach(historical.filter { GalleryProfileVisibility.showsRemovedFilter(scope: $0.scope,
+                label: $0.name, organizations: organizationLabels) }, id: \.historicalKey) { item in
+                let scope = "local"
                 Button { FotomarcoHaptics.play(.gallery); profile = item.id; profileScope = nil; historicalScope = scope } label: {
-                    menuLabel((item.name.isEmpty ? "Sem nome" : item.name) +
-                              (scope == "unscoped" ? " · origem não confirmada" : " · carimbo removido"),
+                    menuLabel((item.name.isEmpty ? "Sem nome" : item.name) + " · carimbo removido",
                               active: profile == item.id && historicalScope == scope)
                 }
             }
@@ -545,7 +657,7 @@ struct OriginalsView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        if loading {
+        if loading || ownerLoading {
             ProgressView("Carregando galeria…").frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ContentUnavailableView(tab == .trash ? "Lixeira vazia" : tab == .favorites ?
@@ -674,13 +786,13 @@ struct OriginalsView: View {
     }
 
     private var refreshPill: some View {
-        let updating = loading || cloudSyncing || (!archive.accounts.isEmpty && cloudRefresh != lastCatalogRefresh)
+        let updating = loading || ownerLoading || cloudSyncing || (!archive.accounts.isEmpty && cloudRefresh != lastCatalogRefresh)
         return HStack(spacing: 8) {
             if updating { ProgressView().controlSize(.small) }
-            else { Image(systemName: cloudError ? "exclamationmark.icloud" : "checkmark.circle") }
+            else { Image(systemName: (cloudError || ownerError) ? "exclamationmark.icloud" : "checkmark.circle") }
             if updating {
                 Text("Atualizando galeria…")
-            } else if cloudError {
+            } else if cloudError || ownerError {
                 Text("Algumas contas não responderam")
             } else if !pendingUploadIDs.isEmpty {
                 Text(pendingUploadIDs.count == 1 ? "1 foto com envio pendente" :

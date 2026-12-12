@@ -230,7 +230,7 @@ private struct TeamPhotoImage: View {
 }
 
 /// Private images never enter the team cache, warmup, or delivery paths.
-private struct OwnerArchiveImage: View {
+struct OwnerArchiveImage: View {
     let api: BusinessAPIClient
     let organizationID: String
     let ownerID: String
