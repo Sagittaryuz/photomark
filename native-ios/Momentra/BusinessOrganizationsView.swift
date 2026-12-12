@@ -67,7 +67,7 @@ struct BusinessOrganizationsView: View {
                     }
                 }
                 if org.role == "owner", org.storageProvider == .googleDrive, org.captureReady == true,
-                   let ownerID = identity.userID {
+                   org.ownerArchiveReady == true, let ownerID = identity.userID {
                     NavigationLink("Meu acervo anterior") {
                         BusinessOwnerArchiveView(api: client, organizationID: org.id, ownerID: ownerID)
                     }

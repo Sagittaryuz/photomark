@@ -1,6 +1,7 @@
 import { mayAcceptInvitation, mayInvite, mayManage, mayReadPublishedProfile, mayAccessPhoto } from './business-policy.mjs';
 import { validBusinessPhotoName } from './business-onedrive-upload.mjs';
 import { storageFingerprint } from './business-storage-identity.mjs';
+import { reviewedOwnerScope } from './business-owner-archive.mjs';
 import { googleCaptureDestination } from './business-google-capture-context.mjs';
 import { googleCaptureMarker } from './business-google-capture-marker.mjs';
 
@@ -115,11 +116,12 @@ export class BusinessService {
         if (org?.id === id && mayReadPublishedProfile(identity, org, member)) {
           const latest = await tx.latestProfile(id);
           const storageProvider = org.storageProvider ?? 'oneDrive';
-          let captureReady = false, storageIdentity = null;
+          let captureReady = false, storageIdentity = null, ownerArchiveReady = false;
           if (storageProvider === 'googleDrive' && identity.emailVerified === true) {
             try {
               const destination = await googleCaptureDestination(tx, identity, id);
               captureReady = true;
+              ownerArchiveReady = !!await reviewedOwnerScope(destination, latest, identity, id);
               storageIdentity = await storageFingerprint('googleDrive', destination.storage.providerAccountId, identity.uid);
             } catch (error) {
               if (!['forbidden', 'storage-unavailable'].includes(error?.message)) throw error;
@@ -132,6 +134,7 @@ export class BusinessService {
             storageIdentity = storage?.driveId ? await storageFingerprint('oneDrive', storage.driveId, identity.uid) : null;
           }
           organizations.push({ id, name: org.name, role: member.role, photoAssetId: org.photoAssetId ?? '', captureReady, profileReady: !!latest, storageProvider,
+            ...(ownerArchiveReady ? { ownerArchiveReady } : {}),
             ...(storageIdentity ? { storageIdentity } : {}) });
         }
       }

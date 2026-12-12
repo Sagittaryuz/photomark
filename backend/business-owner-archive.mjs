@@ -15,17 +15,25 @@ export async function scopeDigest(scope) {
 
 export async function ownerArchiveContext(tx, identity, orgID, expected = approvedBinding) {
   if (!expected) throw new Error('forbidden');
-  const { org, member, storage, folderId, parentId } = await googleCaptureDestination(tx, identity, orgID);
+  const destination = await googleCaptureDestination(tx, identity, orgID);
+  const scope = await reviewedOwnerScope(destination, await tx.latestProfile(orgID), identity, orgID, expected);
+  if (!scope) throw new Error('forbidden');
+  return { scope, storage:destination.storage };
+}
+
+// Reuse the destination already verified by googleCaptureDestination in the organization list.
+// Corrupt or missing legacy data must never make the regular organization menu unavailable.
+export async function reviewedOwnerScope(destination, profile, identity, orgID, expected = approvedBinding) {
+  if (!expected || !identity?.uid || identity.emailVerified !== true) return null;
+  const { org, member, storage, folderId, parentId } = destination;
   if (org.id !== orgID || org.storageProvider !== 'googleDrive' || member.role !== 'owner' ||
-      org.ownerId !== identity.uid || member.revocationState === 'pending') throw new Error('forbidden');
-  const profile = await tx.latestProfile(orgID);
-  if (profile?.organizationId !== orgID) throw new Error('forbidden');
-  const layout = JSON.parse(profile.layoutJSON);
-  if (typeof layout.id !== 'string' || !new RegExp('^' + uuid + '$', 'i').test(layout.id)) throw new Error('forbidden');
+      org.ownerId !== identity.uid || member.revocationState === 'pending' || profile?.organizationId !== orgID) return null;
+  let layout;
+  try { layout = JSON.parse(profile.layoutJSON); } catch { return null; }
+  if (typeof layout?.id !== 'string' || !new RegExp('^' + uuid + '$', 'i').test(layout.id)) return null;
   const scope = { orgID, ownerID: identity.uid, accountID: storage.providerAccountId,
     permissionID: storage.ownerPermissionId, parentID: parentId, folderID: folderId, profileID: layout.id.toLowerCase() };
-  if (await scopeDigest(scope) !== expected) throw new Error('forbidden');
-  return { scope, storage };
+  return await scopeDigest(scope) === expected ? scope : null;
 }
 
 // Collect across ALL pages before resolving conflicts. Only a repeated observation

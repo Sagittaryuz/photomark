@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ownerArchiveContext, scopeDigest, selectLegacy } from './business-owner-archive.mjs';
+import { ownerArchiveContext, reviewedOwnerScope, scopeDigest, selectLegacy } from './business-owner-archive.mjs';
 
 const profileID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const captureID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -58,7 +58,7 @@ import { privateArchiveReader, fingerprint } from './business-owner-reader.mjs';
 import { createBusinessHandler } from './business-http.mjs';
 
 async function fixture() {
-  const state = { tx:records(), files:[file], grants:[], opened:0, requests:[], snapshot:new Set([await fingerprint(file)]) };
+  const state = { pageSize:1, tx:records(), files:[file], grants:[], opened:0, requests:[], snapshot:new Set([await fingerprint(file)]) };
   const account = { providerAccountId:'account', ownerPermissionId:'permission', accessToken:'synthetic' };
   const read = privateArchiveReader({
     transaction: action => action(state.tx), binding:expected, snapshot:state.snapshot, authorize:async () => account,
@@ -73,8 +73,8 @@ async function fixture() {
         {id:'permission',role:'owner',type:'user'}, ...state.grants] });
       if (u.pathname.endsWith('/files')) {
         const index=Number(u.searchParams.get('pageToken') || 0);
-        return Response.json({files:state.files.slice(index,index+1), incompleteSearch:!!state.incomplete,
-          nextPageToken:index+1<state.files.length ? String(index+1) : undefined});
+        return Response.json({files:state.files.slice(index,index+state.pageSize), incompleteSearch:!!state.incomplete,
+          nextPageToken:index+state.pageSize<state.files.length ? String(index+state.pageSize) : undefined});
       }
       if (u.searchParams.get('alt')==='media' || u.hostname==='lh3.googleusercontent.com') {
         state.opened++;
@@ -139,4 +139,40 @@ test('deny forged or replaced files, wrong account, changed ACL and revoked memb
   assert.equal((await request('list')).status,403);
   assert.equal((await request('image',open)).status,403);
   assert.equal(state.requests.length,0);
+});
+
+test('only show the owner menu for the same reviewed scope as the reader', async () => {
+  const tx=records(), profile=await tx.latestProfile();
+  const destination={ org:await tx.organization(), member:await tx.membership(), storage:await tx.googleDriveCredential(),
+    folderId:scope.folderID, parentId:scope.parentID };
+  assert.deepEqual(await reviewedOwnerScope(destination,profile,owner,'org',expected),scope);
+  for(const [dest,latest,who] of [
+    [{...destination,folderId:'other'},profile,owner],
+    [{...destination,member:{...destination.member,role:'administrator'}},profile,owner],
+    [destination,{...profile,layoutJSON:'not JSON'},owner],
+    [destination,{...profile,layoutJSON:'null'},owner],
+    [destination,{...profile,layoutJSON:JSON.stringify({id:captureID})},owner],
+    [destination,profile,{...owner,uid:'someone-else'}]
+  ]) assert.equal(await reviewedOwnerScope(dest,latest,who,'org',expected),null);
+});
+
+test('783 synthetic files remain distinct across pages, fit the app response limit and repeat without writes', async()=>{
+  const {state,request}=await fixture();
+  state.files=Array.from({length:783},(_,index)=>({
+    ...file,id:'synthetic_'+String(index).padStart(24,'0'),
+    name:name.replace(captureID,'bbbbbbbb-bbbb-4bbb-8bbb-'+String(index).padStart(12,'0'))
+  }));
+  for (const entry of state.files) state.snapshot.add(await fingerprint(entry));
+  state.pageSize=100;
+  state.files.push(state.files[0],{...file,id:'unreviewed'});
+  const response=await request('list');
+  assert.equal(response.status,200);
+  const bytes=await response.arrayBuffer();
+  assert.ok(bytes.byteLength<400000);
+  const {photos}=JSON.parse(new TextDecoder().decode(bytes));
+  assert.equal(photos.length,783);
+  assert.equal(new Set(photos.map(x=>x.id)).size,783);
+  assert.equal(new Set(photos.map(x=>x.fileID)).size,783);
+  assert.deepEqual((await (await request('list')).json()).photos,photos);
+  assert.equal(state.opened,0);
 });
