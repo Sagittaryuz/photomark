@@ -65,7 +65,6 @@ final class ProfileLocationRules: ObservableObject {
         previousScope = defaults.string(forKey: previousScopeKey).flatMap(StampProfilesStore.Scope.init(rawValue:))
     }
     var hasEnabledAreas: Bool { areas.contains { $0.enabled && $0.isValid } }
-    func isAutomaticallySelected(_ profileID: UUID) -> Bool { !manualOverride && activeID == profileID }
     func isAutomaticallySelected(_ reference: StampProfilesStore.Reference) -> Bool {
         !manualOverride && activeID == reference.id && (activeScope == nil || activeScope == reference.scope)
     }
@@ -230,36 +229,6 @@ final class ProfileLocationRules: ObservableObject {
         activeID = nil; previousID = nil; activeScope = nil; previousScope = nil
         defaults.removeObject(forKey: autoKey); defaults.removeObject(forKey: previousKey)
         defaults.removeObject(forKey: activeScopeKey); defaults.removeObject(forKey: previousScopeKey)
-    }
-
-    func selection(for fix: CLLocation?, available: Set<UUID>, current: UUID) -> UUID? {
-        resolve(for: fix, available: available, current: current).selection
-    }
-
-    func resolve(for fix: CLLocation?, available: Set<UUID>, current: UUID) -> (ready: Bool, selection: UUID?) {
-        switch resolution(for: fix, available: available) {
-        case .notReady: return (false, nil)
-        case .unchanged: return (true, nil)
-        case .inside(let area):
-            let chosen = area.profileID
-            outsideApplied = false
-            if activeID == nil {
-                previousID = current
-                defaults.set(current.uuidString, forKey: previousKey)
-            }
-            if activeID != chosen {
-                activeID = chosen
-                defaults.set(chosen.uuidString, forKey: autoKey)
-            }
-            return (true, chosen == current ? nil : chosen)
-        case .outside:
-            guard activeID != nil || !outsideApplied else { return (true, nil) }
-            outsideApplied = true
-            let target = fallbackID.flatMap { available.contains($0) ? $0 : nil }
-                ?? previousID.flatMap { available.contains($0) ? $0 : nil }
-            clearActive()
-            return (true, target == current ? nil : target)
-        }
     }
 
     /// Resolve the origin only from an explicit stored scope or an unambiguous

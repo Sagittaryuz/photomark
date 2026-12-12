@@ -44,20 +44,6 @@ enum PhotoStyleOrder {
         if next != prior { defaults.set(next, forKey: usageKey) }
     }
 
-    static func next(after current: String, in order: [MomentraPhotoStyle]) -> MomentraPhotoStyle? {
-        guard let first = order.first else { return nil }
-        guard let index = order.firstIndex(where: { $0.rawValue == current }) else { return first }
-        return order[(index + 1) % order.count]
-    }
-
-    static func scrub(from current: String, distance: CGFloat, in order: [MomentraPhotoStyle]) -> MomentraPhotoStyle? {
-        guard !order.isEmpty, distance.isFinite else { return nil }
-        let start = order.firstIndex(where: { $0.rawValue == current }) ?? 0
-        let maxSteps = CGFloat(order.count - 1)
-        let steps = Int(min(maxSteps, max(-maxSteps, (-distance / 58).rounded(.towardZero))))
-        return order[min(order.count - 1, max(0, start + steps))]
-    }
-
     static func store(_ order: [MomentraPhotoStyle]) -> String {
         order.map(\.rawValue).joined(separator: "|")
     }

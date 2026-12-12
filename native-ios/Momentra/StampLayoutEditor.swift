@@ -603,6 +603,24 @@ struct StampLayoutEditor: View {
     }
 }
 
+enum StampEditorPreviewRenderer {
+    static let size = CGSize(width: 600, height: 800)
+    static let address = "Central Park · Nova York"
+
+    static func snapshot(layout: StampLayout, logo: UIImage?, extraLogos: [UIImage?], date: Date) -> StampSnapshot {
+        let location = CLLocation(coordinate: CLLocationCoordinate2D(latitude: 40.7812, longitude: -73.9665),
+                                  altitude: 0, horizontalAccuracy: 10, verticalAccuracy: -1, timestamp: date)
+        return StampSnapshot(capturedAt: date, gpsEnabled: true, mapEnabled: layout.showsMap, addressEnabled: layout.showsAddress,
+            logo: logo, extraLogos: extraLogos, compact: layout.compact, position: layout.position,
+            horizontal: layout.horizontal, longDate: layout.dateFormat == "long", fontStyle: layout.fontStyle,
+            mapScale: layout.mapScale, location: location, heading: nil, layout: layout)
+    }
+
+    static func overlay(snapshot: StampSnapshot, map: UIImage?) -> UIImage? {
+        StampRenderer.overlay(size: size, snapshot: snapshot, map: map, address: address)
+    }
+}
+
 private struct StampLayoutPreview: View {
     @Binding var layout: StampLayout
     let selectedElement: StampLayoutEditor.Element
@@ -626,44 +644,40 @@ private struct StampLayoutPreview: View {
             ZStack {
                 Image("StampPreview").resizable().scaledToFill()
                     .frame(width: size.width, height: size.height).clipped()
-                if layout.template.hasFixedRenderer {
-                    let date = Date()
-                    let location = CLLocation(coordinate: CLLocationCoordinate2D(latitude: 40.7812, longitude: -73.9665), altitude: 0, horizontalAccuracy: 10, verticalAccuracy: -1, timestamp: date)
-                    let sample = StampSnapshot(capturedAt: date, gpsEnabled: true, mapEnabled: layout.showsMap, addressEnabled: true,
-                                               logo: logo, extraLogos: extraLogos, location: location, heading: nil, layout: layout)
-                    let map = layout.showsMap ? UIImage(named: layout.mapStyle == .map ? "StampSampleMap" : "StampSampleAerial") : nil
-                    if let overlay = StampRenderer.overlay(size: size, snapshot: sample, map: map, address: "Central Park · Nova York") {
-                        Image(uiImage: overlay).resizable().frame(width: size.width, height: size.height)
-                    }
-                } else if layout.mode == .combined {
+                let sample = StampEditorPreviewRenderer.snapshot(layout: layout, logo: logo, extraLogos: extraLogos, date: Date())
+                let map = layout.showsMap ? UIImage(named: layout.mapStyle == .map ? "StampSampleMap" : "StampSampleAerial") : nil
+                if let overlay = StampEditorPreviewRenderer.overlay(snapshot: sample, map: map) {
+                    Image(uiImage: overlay).resizable().frame(width: size.width, height: size.height)
+                }
+                // Selection outlines remain separate from the rendered image and do not affect exported pixels.
+                if !layout.template.hasFixedRenderer && layout.mode == .combined {
                     HStack(alignment: .top, spacing: 8) {
                         if layout.showsMap {
-                            previewMap.frame(width: min(size.width * 0.4, size.width * previewMapFraction * layout.mapSize * layout.combinedSize),
+                            previewMap.opacity(0).frame(width: min(size.width * 0.4, size.width * previewMapFraction * layout.mapSize * layout.combinedSize),
                                              height: min(size.width * 0.4, size.width * previewMapFraction * layout.mapSize * layout.combinedSize))
                                 .overlay { highlight(.map) }
                         }
-                        if layout.showsInformation { previewText.overlay { highlight(.information) } }
+                        if layout.showsInformation { previewText.opacity(0).overlay { highlight(.information) } }
                         Spacer(minLength: 0)
                         if layout.showsLogo {
-                            previewLogo
+                            previewLogo.opacity(0)
                                 .frame(width: min(size.width * 0.35, size.width * 0.15 * layout.logoSize * layout.combinedSize))
                                 .overlay { highlight(.logo) }
                         }
                     }
                     .padding(10)
                     .frame(maxWidth: layout.horizontal == "auto" ? .infinity : size.width * 0.75, alignment: .leading)
-                    .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 10))
+                    .background(.clear, in: RoundedRectangle(cornerRadius: 10))
                     .overlay { highlight(.combined) }
                     .padding(10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: combinedAlignment)
-                } else {
+                } else if !layout.template.hasFixedRenderer {
                     if layout.showsMap {
                         let margin = min(size.width, size.height) * 0.025
                         let space = StampRenderer.availableSize(size: size, anchor: layout.map, margin: margin)
                         let side = min(space.width, space.height, size.width * 0.5, size.width * previewMapFraction * layout.mapSize)
                         let box = rect(\.map, in: size, element: CGSize(width: side, height: side))
-                        previewMap.frame(width: box.width, height: box.height)
-                            .overlay { Rectangle().strokeBorder(.white, lineWidth: max(1, min(box.width, box.height) * 0.012)) }
+                        previewMap.opacity(0).frame(width: box.width, height: box.height)
                             .overlay { highlight(.map) }
                             .position(x: box.midX, y: box.midY)
                     }
@@ -675,7 +689,7 @@ private struct StampLayoutPreview: View {
                         let measured = StampRenderer.fitText(previewString as NSString, width: width, maxHeight: space.height,
                             initialSize: 10 * layout.informationSize, style: layout.fontStyle, paragraph: paragraph)
                         let box = rect(\.information, in: size, element: CGSize(width: width, height: measured?.height ?? 0))
-                        previewText(size: measured?.font.pointSize).frame(width: box.width, height: box.height, alignment: layout.information.x >= 0.5 ? .topTrailing : .topLeading)
+                        previewText(size: measured?.font.pointSize).opacity(0).frame(width: box.width, height: box.height, alignment: layout.information.x >= 0.5 ? .topTrailing : .topLeading)
                             .overlay { highlight(.information) }
                             .position(x: box.midX, y: box.midY)
                     }
@@ -683,7 +697,7 @@ private struct StampLayoutPreview: View {
                         let space = StampRenderer.availableSize(size: size, anchor: layout.logo, margin: min(size.width, size.height) * 0.025)
                         let side = min(space.width, space.height, size.width * 0.35, size.width * 0.15 * layout.logoSize)
                         let box = rect(\.logo, in: size, element: CGSize(width: side, height: side))
-                        previewLogo.frame(width: box.width, height: box.height)
+                        previewLogo.opacity(0).frame(width: box.width, height: box.height)
                             .overlay { highlight(.logo) }
                             .position(x: box.midX, y: box.midY)
                     }
@@ -691,7 +705,7 @@ private struct StampLayoutPreview: View {
                 if !layout.template.hasFixedRenderer && layout.showsLocationQR,
                    let image = StampLocationQR.image(for: CLLocationCoordinate2D(latitude: 40.7812, longitude: -73.9665)) {
                     let box = StampLocationQR.rect(in: size, layout: layout)
-                    Image(uiImage: image).interpolation(.none).resizable()
+                    Image(uiImage: image).interpolation(.none).resizable().opacity(0)
                         .frame(width: box.width, height: box.height)
                         .overlay { highlight(.locationQR) }
                         .position(x: box.midX, y: box.midY)

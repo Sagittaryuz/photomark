@@ -3,6 +3,48 @@ import UIKit
 @testable import Momentra
 
 final class StampPositionRenderTests: XCTestCase {
+    func testEditorPreviewMatchesExportForOriginalAndFixedLayouts() throws {
+        let size = StampEditorPreviewRenderer.size
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
+        let white = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.white.setFill(); context.fill(CGRect(origin: .zero, size: size))
+        }
+        let input = try XCTUnwrap(white.jpegData(compressionQuality: 1))
+        let logo = UIGraphicsImageRenderer(size: CGSize(width: 80, height: 40), format: format).image { context in
+            UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 80, height: 40))
+        }
+        let map = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100), format: format).image { context in
+            UIColor.green.setFill(); context.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+        }
+        func pixels(_ image: UIImage) throws -> [UInt8] {
+            let cg = try XCTUnwrap(image.cgImage)
+            var bytes = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+            let context = try XCTUnwrap(CGContext(data: &bytes, width: cg.width, height: cg.height, bitsPerComponent: 8,
+                bytesPerRow: cg.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+            return bytes
+        }
+        for mode in 0..<3 {
+            var layout = StampLayout()
+            layout.showsMap = true; layout.showsLogo = true; layout.showsInformation = true
+            if mode == 1 { layout.mode = .separate }
+            if mode == 2 { layout.selectTemplate(.workReport) }
+            let snapshot = StampEditorPreviewRenderer.snapshot(layout: layout, logo: logo, extraLogos: [], date: Date(timeIntervalSince1970: 1_700_000_000))
+            let overlay = try XCTUnwrap(StampEditorPreviewRenderer.overlay(snapshot: snapshot, map: map))
+            let preview = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                white.draw(in: CGRect(origin: .zero, size: size))
+                overlay.draw(in: CGRect(origin: .zero, size: size))
+            }
+            let exported = try XCTUnwrap(StampRenderer.render(input, aspect: nil, snapshot: snapshot, map: map, address: StampEditorPreviewRenderer.address))
+            let actual = try XCTUnwrap(UIImage(data: exported))
+            let expectedBytes = try pixels(preview), actualBytes = try pixels(actual)
+            XCTAssertEqual(expectedBytes.count, actualBytes.count)
+            let total = zip(expectedBytes, actualBytes).reduce(0.0) { $0 + Double(abs(Int($1.0) - Int($1.1))) }
+            XCTAssertLessThan(total / Double(expectedBytes.count), 5, "JPEG compression may differ slightly, but layout must match")
+        }
+    }
+
     func testStampCanAlignLeftOrRightWithoutLeavingImage() throws {
         let size = CGSize(width: 400, height: 600)
         let left = try XCTUnwrap(StampRenderer.stampBox(imageSize: size, height: 100, margin: 10, horizontal: "left", position: "top"))
