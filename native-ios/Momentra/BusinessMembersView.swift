@@ -3,7 +3,8 @@ import SwiftUI
 /// The server rechecks the caller's membership before returning this list.
 struct BusinessMembersView: View {
     let api: BusinessAPIClient
-    let organizationID: String
+    let scope: BusinessGalleryScope
+    private var organizationID: String { scope.organizationID }
     let accessToken: () async throws -> String
     @State private var members: [BusinessAPIClient.Member] = []
     @State private var busy = false
@@ -23,7 +24,7 @@ struct BusinessMembersView: View {
             if busy && members.isEmpty { ProgressView("Carregando membros…") }
             ForEach(members) { member in
                 NavigationLink {
-                    BusinessTeamPhotosView(api: api, organizationID: organizationID, authorID: member.userId,
+                    BusinessTeamPhotosView(api: api, scope: scope, authorID: member.userId,
                                            title: member.displayName ?? member.email ?? "Fotos do membro")
                 } label: {
                 HStack(spacing: 12) {

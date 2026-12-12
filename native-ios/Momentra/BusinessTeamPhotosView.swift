@@ -70,86 +70,127 @@ import UIKit
 
 struct BusinessTeamPhotosView: View {
     let api: BusinessAPIClient
-    let organizationID: String
+    let scope: BusinessGalleryScope
     var authorID: String? = nil
     var title: String = "Fotos da organização"
-    @State private var photos: [BusinessAPIClient.TeamPhoto] = []
-    @State private var loading = false
+    @State private var photos: [BusinessGalleryScope.Item] = []
+    @State private var loading = true
     @State private var error: String?
-    @State private var selected: BusinessAPIClient.TeamPhoto?
-    @State private var loadID: UUID?
-    @State private var loadedForUser: String?
+    @State private var selected: BusinessGalleryScope.Item?
+    @State private var loadID = UUID()
     @ObservedObject private var identity = BusinessIdentity.shared
+    @Environment(\.scenePhase) private var phase
+
+    private var authorized: Bool {
+        identity.userID == scope.viewerID && identity.emailVerified && phase == .active
+    }
 
     var body: some View {
         ScrollView {
-            if photos.isEmpty && loading { ProgressView("Carregando fotos…").padding() }
-            if photos.isEmpty && !loading && error == nil {
-                ContentUnavailableView("Nenhuma foto", systemImage: "photo.on.rectangle", description: Text("As capturas da organização aparecerão aqui."))
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
-                ForEach(photos) { photo in
-                    Button { selected = photo } label: {
-                        TeamPhotoImage(api: api, organizationID: organizationID, photo: photo, thumbnail: true)
-                            .aspectRatio(1, contentMode: .fill).frame(maxWidth: .infinity).clipped()
-                    }.buttonStyle(.plain)
+            if authorized {
+                if !photos.isEmpty {
+                    Text("\(photos.count) fotos").font(.subheadline).foregroundStyle(.white).padding(.vertical, 6)
+                } else if loading {
+                    ProgressView("Carregando fotos…").padding()
+                } else if error == nil {
+                    ContentUnavailableView("Nenhuma foto", systemImage: "photo.on.rectangle",
+                        description: Text("As capturas da organização aparecerão aqui."))
                 }
+                if let error {
+                    VStack(spacing: 8) {
+                        Text(error).font(.footnote).foregroundStyle(.white)
+                        Button("Tentar novamente") { Task { await load() } }
+                    }.padding()
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
+                    ForEach(photos) { photo in
+                        Button { selected = photo } label: {
+                            Color.black.aspectRatio(1, contentMode: .fit)
+                                .overlay { picture(photo, thumbnail: true) }.clipped()
+                        }.buttonStyle(.plain)
+                    }
+                }.id(loadID)
+                if loading && !photos.isEmpty { ProgressView().padding() }
             }
-            if let error {
-                VStack(spacing: 8) {
-                    Text(error).font(.footnote).foregroundStyle(.secondary)
-                    Button("Tentar novamente") { Task { await load() } }
-                }.padding()
-            } else if loading && !photos.isEmpty { ProgressView().padding() }
         }
         .background(.black)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(organizationID):\(identity.userID ?? "")") { await load() }
+        .task(id: authorized) { await load() }
         .refreshable { await load() }
         .fullScreenCover(item: $selected) { photo in
             ZStack(alignment: .topLeading) {
                 Color.black.ignoresSafeArea()
-                TeamPhotoImage(api: api, organizationID: organizationID, photo: photo, thumbnail: false)
-                    .scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+                if authorized {
+                    picture(photo, thumbnail: false)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
                 Button { selected = nil } label: {
                     Image(systemName: "xmark").font(.headline).padding(16).background(.ultraThinMaterial, in: Circle())
-                }.padding()
+                }.accessibilityLabel("Fechar").padding()
+            }
+        }
+    }
+
+    @ViewBuilder private func picture(_ item: BusinessGalleryScope.Item, thumbnail: Bool) -> some View {
+        switch item.source {
+        case .team(let photo):
+            TeamPhotoImage(api: api, organizationID: scope.organizationID, photo: photo, thumbnail: thumbnail)
+        case .owner(let photo):
+            if scope.allowsPrivate(currentUser: identity.userID, author: authorID),
+               item.id.organization == scope.organizationID, item.id.author == scope.viewerID {
+                OwnerArchiveImage(api: api, organizationID: scope.organizationID, ownerID: scope.viewerID,
+                                  photo: photo, thumbnail: thumbnail)
+                    .overlay(alignment: .bottomTrailing) {
+                        if thumbnail {
+                            Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.white)
+                                .padding(5).background(.black.opacity(0.55), in: Circle()).padding(4)
+                                .accessibilityLabel("Só você")
+                        }
+                    }
             }
         }
     }
 
     @MainActor private func load() async {
-        guard let userID = identity.userID else { photos = []; selected = nil; loadedForUser = nil; loadID = nil; loading = false; return }
-        if loadedForUser != userID { photos = []; selected = nil; loadedForUser = userID }
         let requestID = UUID()
         loadID = requestID
-        loading = true; error = nil
+        photos = []
+        selected = nil
+        error = nil
+        loading = true
+        guard authorized else { return }
         defer { if loadID == requestID { loading = false } }
         do {
-            let token = try await identity.verifiedToken()
-            var cursor = "", seen = Set<String>(), collected: [String: BusinessAPIClient.TeamPhoto] = [:]
+            let token = try await identity.verifiedToken(expectedUserID: scope.viewerID)
+            var cursor = "", seen = Set<String>()
+            var team: [BusinessAPIClient.TeamPhoto] = []
             repeat {
-                guard !Task.isCancelled, identity.userID == userID, loadID == requestID else { return }
-                let page = try await api.listTeamPhotos(organizationID: organizationID, cursor: cursor, token: token)
+                guard !Task.isCancelled, authorized, loadID == requestID else { return }
+                let page = try await api.listTeamPhotos(organizationID: scope.organizationID, cursor: cursor, token: token)
                 guard page.photos.count <= 200 else { throw BusinessAPIClient.Failure.invalidResponse }
-                for photo in page.photos where authorID == nil || photo.authorId == authorID { collected[photo.id] = photo }
-                guard identity.userID == userID, loadID == requestID else { return }
-                photos = collected.values.sorted { $0.createdAt < $1.createdAt }
+                team.append(contentsOf: page.photos)
                 cursor = page.nextCursor
                 guard cursor.isEmpty || seen.insert(cursor).inserted else { throw BusinessAPIClient.Failure.invalidResponse }
             } while !cursor.isEmpty
-        } catch {
-            if !Task.isCancelled && identity.userID == userID && loadID == requestID {
-                if case .unauthorized? = error as? BusinessAPIClient.Failure {
-                    // Never keep presenting cached organization photos after the
-                    // server has explicitly rejected the current membership.
-                    photos = []
-                    selected = nil
-                    TeamPhotoCache.shared.images.removeAllObjects()
+            guard !Task.isCancelled, authorized, loadID == requestID else { return }
+            var archive: [BusinessAPIClient.ArchivePhoto] = []
+            if scope.allowsPrivate(currentUser: identity.userID, author: authorID) {
+                do {
+                    archive = try await api.ownerPhotos(organizationID: scope.organizationID, token: token)
+                } catch {
+                    guard !Task.isCancelled, authorized, loadID == requestID else { return }
+                    self.error = "Não foi possível carregar as fotos privadas desta organização."
                 }
-                self.error = "Não foi possível carregar as fotos. Confira sua conexão e seu acesso."
             }
+            guard !Task.isCancelled, authorized, loadID == requestID else { return }
+            photos = scope.items(currentUser: identity.userID, author: authorID, team: team, personalArchive: archive)
+        } catch {
+            guard !Task.isCancelled, authorized, loadID == requestID else { return }
+            if case .unauthorized? = error as? BusinessAPIClient.Failure {
+                TeamPhotoCache.shared.images.removeAllObjects()
+            }
+            self.error = "Não foi possível carregar as fotos. Confira sua conexão e seu acesso."
         }
     }
 }
@@ -185,5 +226,45 @@ private struct TeamPhotoImage: View {
             TeamPhotoCache.shared.images.setObject(decoded, forKey: key, cost: decoded.cgImage.map { $0.bytesPerRow * $0.height } ?? data.count)
             image = decoded
         } catch { if !Task.isCancelled && identity.userID == userID { failed = true } }
+    }
+}
+
+/// Private images never enter the team cache, warmup, or delivery paths.
+private struct OwnerArchiveImage: View {
+    let api: BusinessAPIClient
+    let organizationID: String
+    let ownerID: String
+    let photo: BusinessAPIClient.ArchivePhoto
+    let thumbnail: Bool
+    @ObservedObject private var identity = BusinessIdentity.shared
+    @Environment(\.scenePhase) private var phase
+    @State private var image: UIImage?
+    @State private var failed = false
+    @State private var retry = 0
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if phase == .active && identity.userID == ownerID && identity.emailVerified {
+                if let image {
+                    Image(uiImage: image).resizable().aspectRatio(contentMode: thumbnail ? .fill : .fit)
+                } else if failed {
+                    if thumbnail { Image(systemName: "photo") }
+                    else { Button("Tentar abrir novamente") { retry += 1 } }
+                } else { ProgressView() }
+            }
+        }
+        .task(id: retry) {
+            failed = false
+            guard identity.userID == ownerID, identity.emailVerified, phase == .active else { return }
+            do {
+                let token = try await BusinessTokenBinding.acquire(expectedUserID: ownerID,
+                    currentUserID: { identity.userID }, operation: { try await identity.cachedVerifiedToken() })
+                let data = try await api.ownerImage(organizationID: organizationID, photo: photo, thumbnail: thumbnail, token: token)
+                guard !Task.isCancelled, identity.userID == ownerID, identity.emailVerified, phase == .active else { return }
+                guard let decoded = UIImage(data: data) else { throw BusinessAPIClient.Failure.invalidResponse }
+                image = decoded
+            } catch { if !Task.isCancelled { failed = true } }
+        }
     }
 }

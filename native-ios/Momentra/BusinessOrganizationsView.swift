@@ -59,21 +59,16 @@ struct BusinessOrganizationsView: View {
     }
 
     @ViewBuilder private func organizationMenu(_ org: BusinessAPIClient.OrganizationSummary) -> some View {
-        if let client {
+        if let client, let viewerID = identity.userID {
+            let scope = BusinessGalleryScope(organization: org, viewerID: viewerID)
             List {
                 if org.role == "owner" {
                     NavigationLink("Armazenamento em nuvem") {
                         BusinessStorageSelectionView(api: client, organizationID: org.id, didChange: { Task { await load() } })
                     }
                 }
-                if org.role == "owner", org.storageProvider == .googleDrive, org.captureReady == true,
-                   org.ownerArchiveReady == true, let ownerID = identity.userID {
-                    NavigationLink("Meu acervo anterior") {
-                        BusinessOwnerArchiveView(api: client, organizationID: org.id, ownerID: ownerID)
-                    }
-                }
                 NavigationLink("Fotos da organização") {
-                    BusinessTeamPhotosView(api: client, organizationID: org.id)
+                    BusinessTeamPhotosView(api: client, scope: scope).id(scope)
                 }
                 if org.role == "owner" || org.role == "administrator" {
                     NavigationLink("Carimbo da equipe") {
@@ -84,8 +79,8 @@ struct BusinessOrganizationsView: View {
                             accessToken: { try await identity.verifiedToken() }, didSave: { Task { await load() } })
                     }
                     NavigationLink("Membros e acesso") {
-                        BusinessMembersView(api: client, organizationID: org.id,
-                            accessToken: { try await identity.verifiedToken() })
+                        BusinessMembersView(api: client, scope: scope,
+                            accessToken: { try await identity.verifiedToken(expectedUserID: viewerID) }).id(scope)
                     }
                     if org.role == "owner" {
                         NavigationLink("E-mail de convites") {
