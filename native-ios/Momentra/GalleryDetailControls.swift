@@ -122,19 +122,6 @@ struct GalleryDetailGrid<Item: Identifiable, Tile: View>: View {
     }
 }
 
-enum GalleryTimelineOrder {
-    static func indices(for dates: [Date?]) -> [Int] {
-        dates.indices.sorted { left, right in
-            let a = dates[left] ?? .distantPast, b = dates[right] ?? .distantPast
-            return a == b ? left < right : a < b
-        }
-    }
-    static func sameDay(_ first: Date?, _ second: Date?) -> Bool {
-        guard let first, let second else { return first == nil && second == nil }
-        return Calendar.current.isDate(first, inSameDayAs: second)
-    }
-}
-
 struct GalleryFilmstrip<Item: Identifiable, Tile: View>: View {
     let items: [Item]
     @Binding var selection: Item.ID

@@ -190,14 +190,15 @@ final class GoogleDriveArchive {
         return url
     }
 
-    func checkGalleryVersion(id: String, revision: String, trashed: Bool, accessToken: String) async throws {
+    func galleryVersion(id: String, name: String, trashed: Bool, accessToken: String) async throws -> String {
         guard Self.validID(id) else { throw ArchiveError.invalidRequest }
         let lookup = try request(path: "/drive/v3/files/\(id)",
             query: ["fields": "id,name,mimeType,version,trashed,appProperties,capabilities(canDownload)"], accessToken: accessToken)
         let metadata: Item = try await decode(lookup)
-        guard metadata.id == id, metadata.version == revision, metadata.trashed == trashed,
+        guard metadata.id == id, metadata.name == name, let version = metadata.version, !version.isEmpty, metadata.trashed == trashed,
               metadata.mimeType.hasPrefix("image/"), metadata.capabilities?.canDownload == true,
               metadata.appProperties?["momentraArchivePhoto"] == "1" else { throw ArchiveError.invalidResponse }
+        return version
     }
 
     func thumbnailLink(id: String, accessToken: String) async throws -> String? {

@@ -8,6 +8,12 @@ struct MomentraGalleryDetail: View {
         var id: Self { self }
     }
 
+    let archive: [GalleryOwnerPhoto]
+    @StateObject private var reader = GalleryPhotoReader()
+    @ObservedObject private var identity = BusinessIdentity.shared
+    @ObservedObject private var accounts = CloudArchiveAccounts.shared
+    @Environment(\.scenePhase) private var phase
+    @State private var afterInfo: Panel?
     let profiles: [StampProfile]
     let activeProfileID: UUID
     let isFavorite: (GalleryItem) -> Bool
@@ -25,9 +31,10 @@ struct MomentraGalleryDetail: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(items: [GalleryItem], initial: GalleryItem, profiles: [StampProfile], activeProfileID: UUID,
+    init(items: [GalleryItem], initialID: String, archive: [GalleryOwnerPhoto], profiles: [StampProfile], activeProfileID: UUID,
          isFavorite: @escaping (GalleryItem) -> Bool, favorite: @escaping (GalleryItem) async throws -> Void,
          onTrash: @escaping (GalleryItem) -> Void, onSavedCopy: @escaping () -> Void) {
+        self.archive = archive
         self.profiles = profiles
         self.activeProfileID = activeProfileID
         self.isFavorite = isFavorite
@@ -35,35 +42,44 @@ struct MomentraGalleryDetail: View {
         self.onTrash = onTrash
         self.onSavedCopy = onSavedCopy
         _items = State(initialValue: GalleryTimelineOrder.indices(for: items.map(\.date)).map { items[$0] })
-        _selection = State(initialValue: initial.id)
+        _selection = State(initialValue: initialID)
     }
 
     var body: some View {
-        let index = items.firstIndex { $0.id == selection }
-        let current = index.map { items[$0] }
-        let isPhoto = current.map { !$0.isVideo } ?? false
+        let rows = GalleryCaptureRow.merge(items, archive: permittedArchive)
+        let index = rows.firstIndex { $0.id == selection }
+        let row = index.map { rows[$0] }
+        let current = row?.ordinaryItem
+        let isPhoto = row != nil && current?.isVideo != true
+        let request = row.flatMap { requestFor($0) }
+        let loaded = request != nil && request == reader.request ? reader.loaded : nil
+        let failed = request == nil || (reader.request == request && reader.failed)
         VStack(spacing: 0) {
             if !fullscreen && !isPhoto {
-                GalleryDetailHeader(date: current?.date, position: (index ?? 0) + 1, count: items.count,
+                GalleryDetailHeader(date: row?.date, position: (index ?? 0) + 1, count: rows.count,
                                     close: { dismiss() }, overview: { panel = .grid }) {
                     if let current { menu(current) }
                 }
             }
             TabView(selection: $selection) {
-                ForEach(items) { item in
-                    let active = item.id == selection
-                    if item.isVideo {
-                        item.preview(active: active).tag(item.id)
-                    } else {
-                        GalleryPhotoViewport(active: active, controlsHidden: $fullscreen, zoomed: $zoomed) {
+                ForEach(rows) { entry in
+                    let active = entry.id == selection
+                    Group {
+                        if let item = entry.ordinaryItem, item.isVideo {
                             item.preview(active: active)
-                        }.tag(item.id)
-                    }
+                        } else {
+                            GalleryPhotoViewport(active: active, controlsHidden: $fullscreen, zoomed: $zoomed,
+                                image: active ? loaded?.image : nil, failed: failed, retry: { reader.retry += 1 }) {
+                                if request != nil { thumbnail(entry) }
+                            }
+                        }
+                    }.tag(entry.id)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
+            .environment(\.layoutDirection, .leftToRight)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .ignoresSafeArea(isPhoto ? .container : [], edges: .vertical)
+            .ignoresSafeArea(isPhoto ? .container : [], edges: .all)
             .clipped()
             .overlay(alignment: .topTrailing) {
                 if current?.isVideo == true {
@@ -74,40 +90,114 @@ struct MomentraGalleryDetail: View {
                 }
             }
             if !fullscreen && !isPhoto {
-                GalleryFilmstrip(items: items, selection: $selection, overlayBackground: true, date: { $0.date }) { $0.thumbnail() }
+                strip(rows)
                 if let current { footer(current) }
             }
         }
         .background(.black)
         .overlay(alignment: .top) {
             if isPhoto && !fullscreen {
-                GalleryDetailHeader(date: current?.date, position: (index ?? 0) + 1, count: items.count,
+                GalleryDetailHeader(date: row?.date, position: (index ?? 0) + 1, count: rows.count,
                                     close: { dismiss() }, overview: { panel = .grid }) {
                     if let current { menu(current) }
                 }
             }
         }
         .overlay(alignment: .bottom) {
-            if isPhoto && !fullscreen, let current {
+            if isPhoto && !fullscreen {
                 VStack(spacing: 0) {
-                    button("text.viewfinder", label: "Ler texto da foto") { panel = .text }
+                    if current != nil {
+                        button("text.viewfinder", label: "Ler texto da foto") { panel = .text }
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .padding(.trailing, 12).padding(.bottom, 8)
-                    GalleryFilmstrip(items: items, selection: $selection, overlayBackground: true, date: { $0.date }) { $0.thumbnail() }
-                    footer(current)
+                    }
+                    strip(rows)
+                    controls(current)
                 }
             }
         }
         .preferredColorScheme(.dark)
         .modifier(GalleryCameraSwipe(action: { if !busy && !zoomed { dismiss() } }))
         .onChange(of: selection) { _, _ in zoomed = false }
-        .sheet(item: $panel) { route in
-            if let current { sheet(route, item: current) }
+        .task(id: request) {
+            await reader.load(request) {
+                guard let row else { throw CancellationError() }
+                return try await GalleryOpenedPhoto.read(row)
+            }
+        }
+        .onChange(of: identity.userID) { _, _ in dismiss() }
+        .onChange(of: rows.map(\.id)) { _, ids in
+            if !ids.contains(selection), phase == .active { dismiss() }
+        }
+        .sheet(item: $panel, onDismiss: { panel = afterInfo; afterInfo = nil }) { route in
+            if route == .grid {
+                GalleryDetailGrid(items: rows, choose: { selection = $0.id }) { thumbnail($0) }
+            } else if route == .information, isPhoto, let row {
+                GalleryPhotoInformation(photo: loaded, date: row.date, origin: current?.displaySource ?? "Google Drive • Acervo privado",
+                    profile: current?.profile, failed: failed, retry: { reader.retry += 1 }) { controls(current) }
+            } else if let current { sheet(route, item: current) }
         }
         .alert("Photomark", isPresented: Binding(get: { message != nil && panel == nil },
                                                 set: { if !$0, panel == nil { message = nil } })) {
             Button("OK") { FotomarcoHaptics.play(.gallery); message = nil }
         } message: { Text(message ?? "") }
+    }
+
+    private var permittedArchive: [GalleryOwnerPhoto] {
+        guard phase == .active, identity.emailVerified else { return [] }
+        return archive.filter { $0.owner == identity.userID }
+    }
+
+    private func requestFor(_ row: GalleryCaptureRow) -> GalleryPhotoReader.Request? {
+        guard phase == .active, row.ordinaryItem?.isVideo != true else { return nil }
+        let destinations = accounts.accounts.map(\.id)
+        var version: String?
+        switch row {
+        case .privatePhoto(let entry):
+            guard identity.emailVerified, identity.userID == entry.owner else { return nil }
+            version = entry.photo.fileID + "/" + entry.photo.sha256
+        case .ordinary(let item):
+            if case .cloud(let cloud) = item.source {
+                guard destinations.contains(cloud.destination) else { return nil }
+                version = cloud.catalogEntry.revision
+            }
+        }
+        return .init(storage: row.ordinaryItem?.storageID ?? row.id, version: version,
+                     destinations: destinations, owner: identity.userID, retry: reader.retry)
+    }
+
+    @ViewBuilder private func thumbnail(_ row: GalleryCaptureRow) -> some View {
+        switch row {
+        case .ordinary(let item): item.thumbnail()
+        case .privatePhoto(let entry):
+            if phase == .active, identity.emailVerified, identity.userID == entry.owner,
+               let api = BusinessAPIClient.configured() {
+                OwnerArchiveImage(api: api, organizationID: entry.organization, ownerID: entry.owner,
+                                  photo: entry.photo, thumbnail: true).id(entry.id)
+            }
+        }
+    }
+
+    private func strip(_ rows: [GalleryCaptureRow]) -> some View {
+        GalleryFilmstrip(items: rows, selection: $selection, overlayBackground: true, date: { $0.date }) { thumbnail($0) }
+            .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func present(_ next: Panel) {
+        if panel == .information { afterInfo = next; panel = nil }
+        else { panel = next }
+    }
+
+    @ViewBuilder private func controls(_ item: GalleryItem?) -> some View {
+        if let item { footer(item) }
+        else { informationButton.padding(6).modifier(GalleryControlSurface(rounded: true)).padding(8) }
+    }
+
+    private var informationButton: some View {
+        grouped(panel == .information ? "info.circle.fill" : "info.circle", label: "Informações",
+                tint: panel == .information ? .yellow : .primary) {
+            panel = panel == .information ? nil : .information
+        }.accessibilityAddTraits(panel == .information ? .isSelected : [])
     }
 
     private func menu(_ item: GalleryItem) -> some View {
@@ -116,7 +206,7 @@ struct MomentraGalleryDetail: View {
                 Button { saveToPhotos(item) } label: { Label("Salvar no Fotos", systemImage: "square.and.arrow.down") }
             }
             Button { panel = .information } label: { Label("Informações", systemImage: "info.circle") }
-            Button { panel = .edit } label: {
+            Button { present(.edit) } label: {
                 Label(item.isVideo ? "Editar vídeo" : "Editar foto", systemImage: "slider.horizontal.3")
             }
             if !item.isVideo {
@@ -131,14 +221,14 @@ struct MomentraGalleryDetail: View {
     private func footer(_ item: GalleryItem) -> some View {
         let starred = favoriteStates[item.id] ?? isFavorite(item)
         return HStack(spacing: 8) {
-            button("square.and.arrow.up", label: "Compartilhar") { panel = .share }
+            button("square.and.arrow.up", label: "Compartilhar") { present(.share) }
             Spacer(minLength: 1)
             HStack(spacing: 4) {
                 grouped(starred ? "heart.fill" : "heart", label: starred ? "Remover dos favoritos" : "Favoritar",
                         tint: starred ? .yellow : .primary) { markFavorite(item, starred: starred) }
                     .disabled(!item.canFavorite)
-                grouped("info.circle", label: "Informações") { panel = .information }
-                grouped("slider.horizontal.3", label: item.isVideo ? "Editar vídeo" : "Editar foto") { panel = .edit }
+                informationButton
+                grouped("slider.horizontal.3", label: item.isVideo ? "Editar vídeo" : "Editar foto") { present(.edit) }
             }
             .padding(.horizontal, 4).modifier(GalleryControlSurface(rounded: true, interactive: false))
             Spacer(minLength: 1)

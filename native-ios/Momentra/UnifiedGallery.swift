@@ -225,15 +225,24 @@ struct OriginalsView: View {
         }
     }
 
-    private func ownerViewer(_ row: GalleryOwnerPhoto) -> some View {
-        ZStack(alignment: .topLeading) {
-            Color.black.ignoresSafeArea()
-            ownerImage(row, thumbnail: false).frame(maxWidth: .infinity, maxHeight: .infinity)
-            Button { ownerDetail = nil } label: {
-                Image(systemName: "xmark").font(.headline).padding(16)
-                    .background(.ultraThinMaterial, in: Circle())
-            }.accessibilityLabel("Fechar").padding()
-        }.preferredColorScheme(.dark)
+    private func viewer(_ items: [GalleryItem], initialID: String) -> some View {
+        let request = archiveRequest
+        let archive = projection.rows.compactMap { row -> GalleryOwnerPhoto? in
+            guard case .privatePhoto(let entry) = row, entry.allowed(by: request),
+                  request?.canRetain(loadedArchive) == true else { return nil }
+            return entry
+        }
+        return MomentraGalleryDetail(items: items, initialID: initialID, archive: archive,
+                                  profiles: stampProfiles.availableProfiles, activeProfileID: stampProfiles.selected.id,
+                                  isFavorite: isFavorite, favorite: toggleFavorite,
+                                  onTrash: { item in
+                                      local.removeAll { $0.storageID == item.storageID }
+                                      trackedPhotos.removeAll { $0.storageID == item.storageID }
+                                      remote.removeAll { $0.storageID == item.storageID }
+                                      updateProjection()
+                                      if item.origin != .local { cloudRefresh += 1 }
+                                  },
+                                  onSavedCopy: { reloadVersion += 1 })
     }
 
     private func updateProjection() {
@@ -270,7 +279,7 @@ struct OriginalsView: View {
                 .blur(radius: reduceMotion ? 0 : !galleryVisible || galleryExit != nil ? 16 : min(9, distance / 20))
                 .opacity(reduceMotion ? 1 : !galleryVisible || galleryExit != nil ? 0 : dragOpacity)
                 .offset(x: galleryExit == .right ? geometry.size.width + 30 :
-                            (!galleryVisible && !reduceMotion ? (geometry.size.width + 30) * (1 - min(1, max(0, entryProgress))) : galleryDrag.width),
+                            (!galleryVisible && !reduceMotion ? CameraHorizontalSwipe.entryOffset(width: geometry.size.width, progress: entryProgress) : galleryDrag.width),
                         y: galleryExit == .down ? geometry.size.height + 30 : galleryDrag.height)
                 .allowsHitTesting(galleryExit == nil)
         }
@@ -292,19 +301,9 @@ struct OriginalsView: View {
         .onChange(of: captureFavorites) { _, _ in if tab == .favorites { updateProjection() } }
         .onChange(of: cloudFavorites) { _, _ in if tab == .favorites { updateProjection() } }
         .fullScreenCover(item: $detail) { item in
-            MomentraGalleryDetail(items: detailItems(fallback: item), initial: item,
-                                  profiles: stampProfiles.availableProfiles, activeProfileID: stampProfiles.selected.id,
-                                  isFavorite: isFavorite, favorite: toggleFavorite,
-                                  onTrash: { item in
-                                      local.removeAll { $0.storageID == item.storageID }
-                                      trackedPhotos.removeAll { $0.storageID == item.storageID }
-                                      remote.removeAll { $0.storageID == item.storageID }
-                                      updateProjection()
-                                      if item.origin != .local { cloudRefresh += 1 }
-                                  },
-                                  onSavedCopy: { reloadVersion += 1 })
+            viewer(detailItems(fallback: item), initialID: item.id)
         }
-        .fullScreenCover(item: $ownerDetail) { row in ownerViewer(row) }
+        .fullScreenCover(item: $ownerDetail) { row in viewer(projection.items, initialID: row.id) }
         .sheet(item: $trashItem) { item in trashDetail(item) }
         .sheet(item: $shared) { $0.sheet(onSuccess: resetSelection) }
         .sheet(item: $migrationPlan) { plan in
@@ -623,7 +622,7 @@ struct OriginalsView: View {
     }
 
     private var dateFilterLabel: String {
-        guard let filter = dateFilter else { return "Todas as datas" }
+        guard let filter = dateFilter else { return "Data" }
         let calendar = Calendar.current
         if calendar.isDateInToday(filter.start) && calendar.isDateInToday(filter.end) { return "Hoje" }
         let format = Date.FormatStyle(date: .abbreviated, time: .omitted).locale(GalleryDateSelection.brazilianLocale)

@@ -601,17 +601,6 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         }
     }
 
-    private static func logPixels(_ source: CGImageSource, original: Bool) {
-        guard let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] else { return }
-        let exif = info[kCGImagePropertyExifDictionary as String] as? [String: Any]
-        let w = info[kCGImagePropertyPixelWidth as String] as? Int ?? 0
-        let h = info[kCGImagePropertyPixelHeight as String] as? Int ?? 0
-        let x = exif?[kCGImagePropertyExifPixelXDimension as String] as? Int ?? 0
-        let y = exif?[kCGImagePropertyExifPixelYDimension as String] as? Int ?? 0
-        let orientation = info[kCGImagePropertyOrientation as String] as? Int ?? 1
-        PhotoResolution.log.debug("original \(original) pixels \(w)x\(h) EXIF \(x)x\(y) orientation \(orientation)")
-    }
-
     private func stagePhoto(_ data: Data, request: PhotoRequest) {
         let base: URL
         let original: URL
@@ -622,7 +611,6 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             try FileManager.default.createDirectory(at: originals, withIntermediateDirectories: true,
                 attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
             let source = CGImageSourceCreateWithData(data as CFData, nil)
-            if let source { Self.logPixels(source, original: true) }
             let type = source.flatMap { CGImageSourceGetType($0) }.map { $0 as String }.flatMap { UTType($0) }
             suffix = (type?.preferredFilenameExtension ?? "image").lowercased()
             original = originals.appendingPathComponent(request.id.uuidString + "." + suffix)
@@ -710,9 +698,6 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             report("Não foi possível compor a foto. O original está disponível em Capturas.")
             finishPhotoWork()
             return
-        }
-        if let source = CGImageSourceCreateWithData(rendered as CFData, nil) {
-            Self.logPixels(source, original: false)
         }
         let processed: URL
         do { processed = try ProcessedFileStore.save(rendered, captureID: request.id, root: staged.root) }

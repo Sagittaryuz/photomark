@@ -7,25 +7,6 @@ import PhotosUI
 import ImageIO
 import CoreMotion
 
-enum CameraHorizontalSwipe: Equatable {
-    case openGallery
-
-    static func progress(_ translation: CGSize, startX: CGFloat, width: CGFloat) -> CGFloat {
-        guard width.isFinite, width > 0, startX.isFinite, translation.width.isFinite,
-              translation.height.isFinite, startX >= width - min(120, max(64, width * 0.25)),
-              startX <= width else { return 0 }
-        let distance = -translation.width
-        guard distance > 0, distance > abs(translation.height) * 1.35 else { return 0 }
-        return min(1, distance / width)
-    }
-
-    static func route(_ translation: CGSize, startX: CGFloat, width: CGFloat) -> Self? {
-        let distance = -translation.width
-        guard progress(translation, startX: startX, width: width) > 0, distance >= 82 else { return nil }
-        return .openGallery
-    }
-}
-
 /// Keeps the stamp upright relative to the phone, even when interface rotation is locked.
 enum StampOrientation {
     static func deviceOrientation(gravityX: Double, gravityY: Double) -> UIDeviceOrientation? {
@@ -700,7 +681,7 @@ struct CameraScreen: View {
                             .opacity(modeTransitionBlur ? 1 : Double(gallerySwipeProgress) * 0.45)
                             .allowsHitTesting(false)
                     }
-                    .overlay(alignment: .trailing) {
+                    .overlay(alignment: .leading) {
                         Color.black.opacity(0.8)
                             .frame(width: previewFrame.width * gallerySwipeProgress)
                             .allowsHitTesting(false)

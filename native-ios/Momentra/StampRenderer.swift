@@ -1542,7 +1542,7 @@ enum PhotoMetadata {
             if !selected.isEmpty { result[dictionary as String] = selected }
         }
         copyFields(kCGImagePropertyTIFFDictionary, [kCGImagePropertyTIFFMake, kCGImagePropertyTIFFModel, kCGImagePropertyTIFFSoftware])
-        copyFields(kCGImagePropertyExifDictionary, [kCGImagePropertyExifDateTimeOriginal, kCGImagePropertyExifExposureTime, kCGImagePropertyExifFNumber, kCGImagePropertyExifISOSpeedRatings, kCGImagePropertyExifFocalLength, kCGImagePropertyExifLensModel])
+        copyFields(kCGImagePropertyExifDictionary, [kCGImagePropertyExifDateTimeOriginal, kCGImagePropertyExifExposureTime, kCGImagePropertyExifFNumber, kCGImagePropertyExifISOSpeedRatings, kCGImagePropertyExifFocalLength, kCGImagePropertyExifFocalLenIn35mmFilm, kCGImagePropertyExifExposureBiasValue, kCGImagePropertyExifLensModel])
         var exif = result[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
         exif[kCGImagePropertyExifPixelXDimension as String] = Int(size.width)
         exif[kCGImagePropertyExifPixelYDimension as String] = Int(size.height)

@@ -161,6 +161,20 @@ struct GalleryCloudItem: Identifiable {
     }
 
     @MainActor
+    func fullBytes() async throws -> Data {
+        try await images.fullBytes(photo)
+    }
+
+    @MainActor static func delivered(_ transfer: GalleryCaptureRead.Transfer, root: URL) async throws -> Data {
+        guard let photo = ArchiveGalleryPhoto(id: transfer.fileID, name: transfer.name, date: nil),
+              photo.captureID == transfer.capture, photo.isOriginal != transfer.stamped else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return try await ArchiveGalleryImages(destination: transfer.destination)
+            .fullBytes(photo, transfer: transfer, root: root)
+    }
+
+    @MainActor
     func load() async throws -> PhotoEditorInput {
         try await images.editorInput(photo)
     }
@@ -722,8 +736,11 @@ fileprivate final class ArchiveGalleryImages: ObservableObject {
         await acquireDownload(priority: true)
         defer { releaseDownload() }
         try Task.checkCancellation()
-        let token = try await CloudArchiveAccounts.shared.accessToken(for: destination)
-        return try await originalPreview(photo, pixels: pixels, token: token)
+        let bytes = try await fullBytes(photo)
+        guard let bitmap = await Task.detached(priority: .userInitiated, operation: {
+            Self.downsample(CGImageSourceCreateWithData(bytes as CFData, nil), pixels: pixels)
+        }).value else { throw CocoaError(.fileReadCorruptFile) }
+        return bitmap
     }
 
     private func persistentThumbnailKey(_ photo: ArchiveGalleryPhoto) -> String? {
@@ -759,34 +776,54 @@ fileprivate final class ArchiveGalleryImages: ObservableObject {
         return try await drive.thumbnail(link: link, accessToken: token)
     }
 
-    private func originalPreview(_ photo: ArchiveGalleryPhoto, pixels: Int, token: String) async throws -> CGImage {
-        let fields = persistentThumbnailKey(photo).map { ["cloud", $0] }
-        if let fields, let revision = photo.revision {
-            if destination.provider == .googleDrive {
-                try await drive.checkGalleryVersion(id: photo.id, revision: revision,
+    func fullBytes(_ photo: ArchiveGalleryPhoto, transfer: GalleryCaptureRead.Transfer? = nil,
+                   root: URL? = nil) async throws -> Data {
+        let accounts = CloudArchiveAccounts.shared
+        func current() -> Bool { accounts.accounts.contains { $0.id == destination } }
+        guard current() else { throw CancellationError() }
+        let data = try await GalleryCaptureRead.retryTransient {
+            let token = try await accounts.accessToken(for: self.destination)
+            let version: String
+            if self.destination.provider == .googleDrive {
+                version = try await self.drive.galleryVersion(id: photo.id, name: photo.name,
                     trashed: photo.inTrash, accessToken: token)
             } else {
-                try await OneDriveArchive().checkGalleryVersion(id: photo.id, revision: revision, accessToken: token)
+                version = try await OneDriveArchive().galleryVersion(id: photo.id, name: photo.name, accessToken: token)
             }
             try Task.checkCancellation()
-            if let data = await GalleryOriginalStore.shared.read(fields),
-               let bitmap = await Task.detached(priority: .utility, operation: {
-                   Self.downsample(CGImageSourceCreateWithData(data as CFData, nil), pixels: pixels)
-               }).value { return bitmap }
+            guard current() else { throw CancellationError() }
+            // Never use bytes from an older revision. A fresh catalog can lag
+            // the provider while metadata and the thumbnail are being finalized.
+            let fields = ["cloud", "cloud/\(photo.favoriteKey(in: self.destination))/\(photo.profile?.historicalKey ?? "none")/\(photo.profile?.organizationID?.uuidString ?? "-")/\(version)"]
+            let disk = GalleryOriginalStore.shared
+            if let cached = await disk.read(fields, expectedSHA: transfer?.fingerprint.sha256) { return cached }
+            if let transfer, let root,
+               let data = await Task.detached(priority: .userInitiated, operation: {
+                   GalleryCaptureRead.latestProcessed(transfer, root: root)
+               }).value {
+                await disk.save(data, fields: fields + [transfer.fingerprint.sha256])
+                return data
+            }
+            if let transfer, let cached = await disk.read(fields + [transfer.fingerprint.sha256],
+                                                          expectedSHA: transfer.fingerprint.sha256) { return cached }
+            try Task.checkCancellation()
+            let file = try await self.download(photo, accessToken: token)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let bytes = try await Task.detached(priority: .userInitiated) {
+                let bytes = try Data(contentsOf: file, options: .mappedIfSafe)
+                guard transfer?.accepts(bytes) != false,
+                      let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+                      CGImageSourceGetStatus(source) == .statusComplete else { throw CocoaError(.fileReadCorruptFile) }
+                return bytes
+            }.value
+            try Task.checkCancellation()
+            guard current() else { throw CancellationError() }
+            await disk.save(bytes, fields: fields)
+            return bytes
         }
         try Task.checkCancellation()
-        let file = try await download(photo, accessToken: token)
-        defer { try? FileManager.default.removeItem(at: file) }
-        try Task.checkCancellation()
-        let bitmap = await Task.detached(priority: .utility) {
-            Self.downsample(CGImageSourceCreateWithURL(file as CFURL, nil), pixels: pixels)
-        }.value
-        try Task.checkCancellation()
-        guard let bitmap else { throw CocoaError(.fileReadCorruptFile) }
-        if let fields, let data = try? Data(contentsOf: file, options: .mappedIfSafe) {
-            await GalleryOriginalStore.shared.save(data, fields: fields)
-        }
-        return bitmap
+        guard current() else { throw CancellationError() }
+        return data
     }
 
     nonisolated private static func downsample(_ source: CGImageSource?, pixels: Int) -> CGImage? {
