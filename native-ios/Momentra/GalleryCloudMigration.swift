@@ -103,7 +103,7 @@ final class GalleryCloudMigration {
     func storeOriginal(_ data: Data, name source: String, destination: CloudDeliveryPlan.Destination,
                        check: @escaping () throws -> Void) async throws {
         guard !copying else { throw Failure.busy }
-        let name = Self.targetName(source, provider: destination.provider)
+        let name = Self.targetName(source, provider: destination.provider, knownCaptureDate: nil)
         guard let metadata = CloudArchiveFilename(name),
               let type = UTType(filenameExtension: (name as NSString).pathExtension)?.preferredMIMEType,
               ["image/jpeg","image/heic","image/heif","image/png"].contains(type) else { throw Failure.invalidSource }
