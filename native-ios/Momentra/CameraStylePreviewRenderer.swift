@@ -61,6 +61,13 @@ final class CameraStylePreviewRenderer {
         lock.lock(); settings.targetRotation = rotation; settings.targetMirrored = mirrored; lock.unlock()
     }
 
+    @MainActor var recognitionGeometry: (size: CGSize, rotation: CGFloat, mirrored: Bool)? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let size = layer?.bounds.size else { return nil }
+        return (size, settings.targetRotation, settings.targetMirrored)
+    }
+
     func submit(_ pixelBuffer: CVPixelBuffer, rotation: CGFloat, mirrored: Bool) {
         lock.lock(); let state = settings; let target = layer; lock.unlock()
         guard state.active, let target, inFlight.wait(timeout: .now()) == .success else { return }

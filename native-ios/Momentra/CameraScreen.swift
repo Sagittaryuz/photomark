@@ -741,6 +741,10 @@ struct CameraScreen: View {
                         .position(x: previewFrame.midX, y: previewFrame.midY)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
+                if recognitionDemand.qr && !showingZoomDial && countdown == 0 {
+                    LiveQROverlay(engine: camera.recognition, preview: previewFrame,
+                                  shutterTop: shutterTop, hasZoom: !camera.zoomOptions.isEmpty)
+                }
                 VStack(spacing: 0) {
                     cameraHeader
                     if camera.processingPhotos > 0 && !camera.isRecording {
@@ -1128,6 +1132,7 @@ struct CameraScreen: View {
                 location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas)
                 resolveLocationProfile()
             }
+            camera.recognition.preview = camera.styledPreview
             camera.setRecognition(qr: recognitionDemand.qr, text: recognitionDemand.text)
             camera.start()
             if scenePhase == .active { cloudNetwork.start() }
@@ -2306,7 +2311,7 @@ struct CameraScreen: View {
     }
 
     private var recognitionDemand: RecognitionDemand {
-        let scanning = cameraSurfaceVisible && !camera.isRecording && !camera.isFinishingRecording
+        let scanning = cameraSurfaceVisible && !camera.isSwitching && !camera.isRecording && !camera.isFinishingRecording
         return RecognitionDemand(qr: scanning && scanQR, text: scanning && scanText)
     }
 
