@@ -83,6 +83,50 @@ struct PhotomarkCameraWordmark: View {
 struct PhotomarkLaunchMark: View {
     let showsProgress: Bool
     @AppStorage(PhotomarkLaunchAppearance.storageKey) private var appearance = PhotomarkLaunchAppearance.dark
+
+    var body: some View {
+        Group {
+            switch appearance {
+            case .light: PhotomarkLightLaunch(showsProgress: showsProgress)
+            case .dark: PhotomarkTitaniumLaunch(showsProgress: showsProgress)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(showsProgress ? "Carregando" : "Photomark")
+        .accessibilityIdentifier("camera.launch")
+    }
+}
+
+private struct PhotomarkTitaniumLaunch: View {
+    let showsProgress: Bool
+
+    private static let artwork = Bundle.main.url(forResource: "Titanium", withExtension: "png", subdirectory: "LaunchArt")
+        .flatMap { UIImage(contentsOfFile: $0.path) }
+
+    var body: some View {
+        GeometryReader { geo in
+            // Only the outer background extends beyond portrait iPhone screens.
+            if let artwork = Self.artwork {
+                Image(uiImage: artwork)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+            }
+            if showsProgress {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .tint(.yellow)
+                    .position(x: geo.size.width / 2, y: geo.size.height * 0.84)
+            }
+        }
+        .background(Color.black)
+        .ignoresSafeArea()
+    }
+}
+
+private struct PhotomarkLightLaunch: View {
+    let showsProgress: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var aperture: CGFloat = 1
     @State private var flash = 0.0
@@ -98,7 +142,7 @@ struct PhotomarkLaunchMark: View {
                     .frame(width: w, height: h)
                 if aperture < 1 || flash > 0 {
                     PhotomarkShutter(aperture: aperture)
-                        .fill(Color(white: appearance == .dark ? 0.09 : 0.27), style: FillStyle(eoFill: true))
+                        .fill(Color(white: 0.27), style: FillStyle(eoFill: true))
                         .overlay { Circle().fill(.white.opacity(flash)) }
                         .clipShape(Circle())
                         .frame(width: 312 * scale, height: 312 * scale)
@@ -129,9 +173,6 @@ struct PhotomarkLaunchMark: View {
         }
         .background(Color.white)
         .ignoresSafeArea()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(showsProgress ? "Carregando" : "Photomark")
-        .accessibilityIdentifier("camera.launch")
         .task(id: showsProgress) {
             guard showsProgress, !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) { moving = true }

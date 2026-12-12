@@ -38,7 +38,7 @@ struct AppIconPicker: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                Text("Altera o tom do obturador na abertura. O fundo continua branco e o ícone da Tela de Início não muda.")
+                Text("A abertura escura usa a arte Titânio. A escolha não altera o ícone da Tela de Início.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             .padding(.horizontal)
