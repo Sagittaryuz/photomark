@@ -7,6 +7,7 @@ struct CaptureProfileTag: Codable, Equatable {
     let name: String
     var organizationID: UUID? = nil
     var scope: String? = nil
+    var historicalKey: String { id.uuidString + "|" + (scope ?? "unscoped") }
 }
 
 struct CaptureProfileRecord: Codable {

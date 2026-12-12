@@ -139,8 +139,9 @@ struct GalleryItem: Identifiable {
                         requiresKnownScope: Bool = false) -> [GalleryItem] {
         Dictionary(grouping: items, by: \.id).values.compactMap { copies in
             guard profile == nil || copies.contains(where: { item in
-                item.profile?.id == profile && (profileScope == nil || item.profile?.scope == profileScope ||
-                    (item.profile?.scope == nil && !requiresKnownScope))
+                guard let tag = item.profile else { return profile == nil }
+                return GalleryProfileVisibility.matches(id: tag.id, scope: tag.scope, organizationID: tag.organizationID, selectedID: profile,
+                    selectedScope: profileScope, requiresKnownScope: requiresKnownScope)
             }),
                   let primary = copies.first(where: { item in
                       guard origin == nil || item.origin == origin else { return false }
@@ -154,6 +155,17 @@ struct GalleryItem: Identifiable {
                                profile: copies.compactMap(\.profile).first, deviceCaptureID: primary.deviceCaptureID,
                                copies: copies.compactMap { unique.insert($0.storageID).inserted ? $0.source : nil })
         }
+    }
+
+    /// Removed local profiles remain discoverable only through existing capture
+    /// tags. Unknown origins are kept separate and are never assigned to a team.
+    static func historicalProfiles(_ items: [GalleryItem], localIDs: Set<UUID>, personalID: UUID) -> [CaptureProfileTag] {
+        var seen = Set<String>()
+        return items.compactMap(\.profile).filter { tag in
+            guard GalleryProfileVisibility.isHistorical(id: tag.id, scope: tag.scope, organizationID: tag.organizationID,
+                  localIDs: localIDs, personalID: personalID) else { return false }
+            return seen.insert(tag.id.uuidString + "|" + (tag.scope ?? "unscoped")).inserted
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     var displaySource: String {

@@ -33,6 +33,37 @@ final class GalleryDuplicateTests: XCTestCase {
         XCTAssertTrue(GalleryItem.grouped([item], origin: nil, profile: profileID, profileScope: "organization", requiresKnownScope: true).isEmpty)
     }
 
+    func testRemovedLocalStampLeavesIndexedCaptureVisibleWithoutAssigningOrganization() throws {
+        let defaultsName = "GalleryRemovedProfile." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
+        defer { defaults.removePersistentDomain(forName: defaultsName) }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = StampProfilesStore(defaults: defaults)
+        XCTAssertTrue(store.create(named: "JMD Hamoa"))
+        let oldID = store.selectedID, captureID = UUID(), date = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let source = root.appendingPathComponent(captureID.uuidString + ".jpg")
+        let bytes = Data("synthetic photograph".utf8)
+        try bytes.write(to: source)
+        try PhotoProfileIndex.register(captureID: captureID,
+            profile: CaptureProfileTag(id: oldID, name: "JMD Hamoa"), captureDate: date, root: root)
+        store.removeSelected()
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+        let organizationID = UUID()
+        store.replaceOrganizationProfiles([(organizationID: organizationID.uuidString, profile: StampProfile(name: "JMD Hamoa"))])
+        let tag = try XCTUnwrap(PhotoProfileIndex.load(root: root).captures[captureID])
+        XCTAssertNil(tag.scope)
+        XCTAssertNil(tag.organizationID)
+        let file = OriginalFile(url: source, isVideo: false, isProcessed: true, date: date)
+        let item = GalleryItem(source: .capture(file), date: date, profile: tag)
+        XCTAssertEqual(GalleryItem.grouped([item], origin: nil, profile: nil).count, 1)
+        XCTAssertEqual(GalleryItem.historicalProfiles([item], localIDs: Set(store.profiles.map(\.id)), personalID: store.personalID).map(\.id), [oldID])
+        XCTAssertEqual(GalleryItem.grouped([item], origin: nil, profile: oldID, profileScope: "unscoped", requiresKnownScope: true).count, 1)
+        XCTAssertTrue(GalleryItem.grouped([item], origin: nil, profile: organizationID, profileScope: "organization", requiresKnownScope: true).isEmpty)
+        XCTAssertNil(PhotoProfileIndex.load(root: root).captures[captureID]?.organizationID)
+    }
+
     func testUploadFilterUsesCaptureIdentityAndActualCloudCopies() throws {
         let id = UUID(), date = Date(timeIntervalSince1970: 1_700_000_000)
         let local = GalleryItem(source: .capture(.init(url: URL(fileURLWithPath: "/Processed/" + id.uuidString + ".jpg"),

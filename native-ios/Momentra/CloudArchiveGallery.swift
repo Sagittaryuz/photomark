@@ -843,7 +843,7 @@ private struct ArchiveGalleryImage: View {
         let key = photo.favoriteKey(in: images.destination)
         GeometryReader { proxy in
             ZStack {
-                Color.secondary.opacity(0.15)
+                fullView ? Color.black : Color.secondary.opacity(0.15)
                 if let loaded, loaded.key == key {
                     Image(uiImage: loaded.image).resizable()
                         .aspectRatio(contentMode: fullView ? .fit : .fill)

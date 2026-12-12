@@ -35,6 +35,7 @@ struct OriginalsView: View {
     @State private var pendingUploadIDs = Set<UUID>()
     @State private var profile: UUID?
     @State private var profileScope: StampProfilesStore.Scope?
+    @State private var historicalScope: String?
     @State private var dateFilter: GalleryDateFilter?
     @State private var visibleHistoryCount = 90
     @State private var manualRefreshGeneration = 0
@@ -99,8 +100,8 @@ struct OriginalsView: View {
         let cloud = tab == .favorites ? Self.decode(cloudFavorites) : []
         let ambiguous = profile.map { id in stampProfiles.profiles.contains { $0.id == id } && stampProfiles.organizationProfiles.contains { $0.id == id } } ?? false
         let items = GalleryItem.grouped(source, origin: origin, profile: profile, destination: destination,
-                                        profileScope: profileScope?.rawValue ?? (ambiguous ? "unknown" : nil),
-                                        requiresKnownScope: ambiguous).filter {
+                                        profileScope: historicalScope ?? profileScope?.rawValue ?? (ambiguous ? "unknown" : nil),
+                                        requiresKnownScope: ambiguous || historicalScope != nil).filter {
             (tab != .favorites || $0.isFavorite(in: captures, cloud: cloud, device: deviceFavorites)) &&
             (dateFilter?.includes($0.date) ?? true) && uploadFilter.includes($0, pendingIDs: pendingUploadIDs)
         }.sorted {
@@ -256,6 +257,7 @@ struct OriginalsView: View {
         .onChange(of: uploadFilter) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .onChange(of: profile) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .onChange(of: profileScope) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
+        .onChange(of: historicalScope) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .onChange(of: dateFilter) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .task(id: manualRefreshGeneration) {
             guard showsManualRefresh else { return }
@@ -454,15 +456,25 @@ struct OriginalsView: View {
 
     private var profileMenu: some View {
         Menu {
-            Button { FotomarcoHaptics.play(.gallery); profile = nil; profileScope = nil } label: { menuLabel("Todos os perfis", active: profile == nil) }
+            Button { FotomarcoHaptics.play(.gallery); profile = nil; profileScope = nil; historicalScope = nil } label: { menuLabel("Todos os perfis", active: profile == nil) }
             ForEach(stampProfiles.profiles) { item in
-                Button { FotomarcoHaptics.play(.gallery); profile = item.id; profileScope = .local } label: {
-                    menuLabel(item.name.isEmpty ? "Sem nome" : item.name, active: profile == item.id && profileScope == .local)
+                Button { FotomarcoHaptics.play(.gallery); profile = item.id; profileScope = .local; historicalScope = nil } label: {
+                    menuLabel(item.name.isEmpty ? "Sem nome" : item.name, active: profile == item.id && profileScope == .local && historicalScope == nil)
                 }
             }
             ForEach(stampProfiles.organizationProfiles) { item in
-                Button { FotomarcoHaptics.play(.gallery); profile = item.id; profileScope = .organization } label: {
-                    menuLabel(item.name.isEmpty ? "Sem nome" : item.name, active: profile == item.id && profileScope == .organization)
+                Button { FotomarcoHaptics.play(.gallery); profile = item.id; profileScope = .organization; historicalScope = nil } label: {
+                    menuLabel(item.name.isEmpty ? "Sem nome" : item.name, active: profile == item.id && profileScope == .organization && historicalScope == nil)
+                }
+            }
+            let historical = GalleryItem.historicalProfiles(local + trackedPhotos + remote + localTrash + remoteTrash,
+                localIDs: Set(stampProfiles.profiles.map(\.id)), personalID: stampProfiles.personalID)
+            ForEach(historical, id: \.historicalKey) { item in
+                let scope = item.scope ?? "unscoped"
+                Button { FotomarcoHaptics.play(.gallery); profile = item.id; profileScope = nil; historicalScope = scope } label: {
+                    menuLabel((item.name.isEmpty ? "Sem nome" : item.name) +
+                              (scope == "unscoped" ? " · origem não confirmada" : " · carimbo removido"),
+                              active: profile == item.id && historicalScope == scope)
                 }
             }
         } label: {

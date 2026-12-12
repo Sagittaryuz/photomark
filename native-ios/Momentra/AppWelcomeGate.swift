@@ -3,10 +3,10 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.107"
+    static let version = "0.1.108"
     static let items = [
-        "Vídeos pessoais e fotos da câmera bloqueada preservam a origem do perfil na galeria.",
-        "A prévia do editor usa o mesmo desenho de carimbo aplicado à imagem."
+        "A foto aberta aproveita a largura da tela, preservando suas proporções.",
+        "Carimbos removidos continuam disponíveis no filtro quando suas capturas estão na galeria."
     ]
 
     static func items(for version: String) -> [String] {

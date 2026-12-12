@@ -41,8 +41,9 @@ struct MomentraGalleryDetail: View {
     var body: some View {
         let index = items.firstIndex { $0.id == selection }
         let current = index.map { items[$0] }
+        let isPhoto = current.map { !$0.isVideo } ?? false
         VStack(spacing: 0) {
-            if !fullscreen {
+            if !fullscreen && !isPhoto {
                 GalleryDetailHeader(date: current?.date, position: (index ?? 0) + 1, count: items.count,
                                     close: { dismiss() }, overview: { panel = .grid }) {
                     if let current { menu(current) }
@@ -62,6 +63,7 @@ struct MomentraGalleryDetail: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea(isPhoto ? .container : [], edges: .vertical)
             .clipped()
             .overlay(alignment: .topTrailing) {
                 if current?.isVideo == true {
@@ -71,18 +73,31 @@ struct MomentraGalleryDetail: View {
                     }.padding(12)
                 }
             }
-            .overlay(alignment: .bottomTrailing) {
-                if let current, !current.isVideo, !fullscreen {
-                    button("text.viewfinder", label: "Ler texto da foto") { panel = .text }
-                        .padding(.trailing, 12).padding(.bottom, 8)
-                }
-            }
-            if !fullscreen {
+            if !fullscreen && !isPhoto {
                 GalleryFilmstrip(items: items, selection: $selection, overlayBackground: true, date: { $0.date }) { $0.thumbnail() }
                 if let current { footer(current) }
             }
         }
         .background(.black)
+        .overlay(alignment: .top) {
+            if isPhoto && !fullscreen {
+                GalleryDetailHeader(date: current?.date, position: (index ?? 0) + 1, count: items.count,
+                                    close: { dismiss() }, overview: { panel = .grid }) {
+                    if let current { menu(current) }
+                }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if isPhoto && !fullscreen, let current {
+                VStack(spacing: 0) {
+                    button("text.viewfinder", label: "Ler texto da foto") { panel = .text }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.trailing, 12).padding(.bottom, 8)
+                    GalleryFilmstrip(items: items, selection: $selection, overlayBackground: true, date: { $0.date }) { $0.thumbnail() }
+                    footer(current)
+                }
+            }
+        }
         .preferredColorScheme(.dark)
         .modifier(GalleryCameraSwipe(action: { if !busy && !zoomed { dismiss() } }))
         .onChange(of: selection) { _, _ in zoomed = false }
