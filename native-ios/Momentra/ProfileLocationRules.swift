@@ -137,12 +137,21 @@ final class ProfileLocationRules: ObservableObject {
         defaults.set(scope.rawValue, forKey: previousScopeKey)
     }
     func areas(for profileID: UUID) -> [ProfileArea] { areas.filter { $0.profileID == profileID } }
-    func conflicts(for area: ProfileArea) -> [ProfileArea] {
-        guard area.isValid else { return [] }
+    typealias Reference = StampProfilesStore.Reference
+
+    // The device retains rules even when their profile leaves the current set.
+    // A local and an organization profile can share a UUID, but not a reference.
+    private func matches(_ area: ProfileArea, in available: Set<Reference>) -> Set<Reference> {
+        available.filter { $0.id == area.profileID && (area.profileScope == nil || $0.scope == area.profileScope) }
+    }
+
+    func conflicts(for area: ProfileArea, editing: Reference, available: Set<Reference>) -> [ProfileArea] {
+        guard area.enabled, area.isValid else { return [] }
         let center = CLLocation(latitude: area.latitude, longitude: area.longitude)
         return areas.filter { other in
-            guard other.isValid, other.id != area.id else { return false }
-            if other.profileID == area.profileID && other.profileScope == area.profileScope { return false }
+            guard other.enabled, other.isValid else { return false }
+            let candidates = matches(other, in: available)
+            guard !candidates.isEmpty, candidates != [editing] else { return false }
             let otherCenter = CLLocation(latitude: other.latitude, longitude: other.longitude)
             return center.distance(from: otherCenter) <= area.radius + other.radius
         }
@@ -154,17 +163,15 @@ final class ProfileLocationRules: ObservableObject {
 
     @discardableResult
     func saveScoped(_ reference: StampProfilesStore.Reference, areas edited: [ProfileArea],
-                    fallback: StampProfilesStore.Reference?, ambiguous: Bool) -> Bool {
-        guard edited.allSatisfy({ $0.profileID == reference.id && $0.isValid && ($0.profileScope == nil || $0.profileScope == reference.scope) }) else { return false }
+                    fallback: Reference?, available: Set<Reference>) -> Bool {
+        guard available.contains(reference), fallback.map(available.contains) ?? true else { return false }
+        let ambiguous = available.contains { $0.id == reference.id && $0 != reference }
+        guard !areas.contains(where: { $0.profileScope == nil && matches($0, in: available).count > 1 }),
+              edited.allSatisfy({ $0.profileID == reference.id && $0.isValid &&
+                  ($0.profileScope == reference.scope || ($0.profileScope == nil && !ambiguous)) &&
+                  conflicts(for: $0, editing: reference, available: available).isEmpty }) else { return false }
         let normalized = edited.map { area in var copy = area; copy.profileScope = reference.scope; return copy }
-        let untouched = areas.filter { !($0.profileID == reference.id && ($0.profileScope == reference.scope || ($0.profileScope == nil && !ambiguous))) }
-        for area in normalized {
-            let center = CLLocation(latitude: area.latitude, longitude: area.longitude)
-            if untouched.contains(where: { other in
-                guard other.isValid else { return false }
-                return center.distance(from: CLLocation(latitude: other.latitude, longitude: other.longitude)) <= area.radius + other.radius
-            }) { return false }
-        }
+        let untouched = areas.filter { matches($0, in: available) != [reference] }
         areas = untouched + normalized
         if let data = try? JSONEncoder().encode(areas) { defaults.set(data, forKey: key) }
         fallbackID = fallback?.id; fallbackScope = fallback?.scope
@@ -175,7 +182,9 @@ final class ProfileLocationRules: ObservableObject {
     @discardableResult
     func save(_ profileID: UUID, areas edited: [ProfileArea], fallback: UUID?) -> Bool {
         let valid = edited.filter { $0.profileID == profileID && $0.isValid }
-        guard valid.count == edited.count, valid.allSatisfy({ conflicts(for: $0).isEmpty }) else { return false }
+        let editing = Reference(id: profileID, scope: .local)
+        let available = Set(areas.map { Reference(id: $0.profileID, scope: $0.profileScope ?? .local) }).union([editing])
+        guard valid.count == edited.count, valid.allSatisfy({ conflicts(for: $0, editing: editing, available: available).isEmpty }) else { return false }
         areas.removeAll { $0.profileID == profileID }
         areas.append(contentsOf: valid)
         if let data = try? JSONEncoder().encode(areas) { defaults.set(data, forKey: key) }
@@ -194,28 +203,40 @@ final class ProfileLocationRules: ObservableObject {
         case notReady, unchanged, inside(ProfileArea), outside
     }
 
-    private func resolution(for fix: CLLocation?, available: Set<UUID>) -> Resolution {
+    private func resolution(for fix: CLLocation?, available: Set<UUID>, scoped: Set<Reference>? = nil) -> Resolution {
         let enabled = areas.filter { $0.enabled && $0.isValid }
         guard !manualOverride, !enabled.isEmpty else { return .unchanged }
         guard let fix, fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 100,
               abs(fix.timestamp.timeIntervalSinceNow) <= 10 else { return .notReady }
 
         var nearest: (area: ProfileArea, distance: CLLocationDistance)?
+        var unavailableNearby = false
+        var applicable: Reference?
         for area in enabled {
             let distance = fix.distance(from: CLLocation(latitude: area.latitude, longitude: area.longitude))
+            guard distance - fix.horizontalAccuracy <= area.radius else { continue }
+            if let scoped {
+                let candidates = matches(area, in: scoped)
+                if candidates.isEmpty { unavailableNearby = true; continue }
+                // If a previously missing profile returns, never break a real tie by UUID.
+                guard candidates.count == 1, let target = candidates.first,
+                      applicable == nil || applicable == target else { return .notReady }
+                applicable = target
+            }
             if distance + fix.horizontalAccuracy <= area.radius {
                 if let prior = nearest {
                     if distance < prior.distance || (distance == prior.distance && area.id.uuidString < prior.area.id.uuidString) {
                         nearest = (area, distance)
                     }
                 } else { nearest = (area, distance) }
-            } else if distance - fix.horizontalAccuracy <= area.radius {
+            } else {
                 return .notReady
             }
         }
         if let chosen = nearest?.area {
             return available.contains(chosen.profileID) ? .inside(chosen) : .notReady
         }
+        if unavailableNearby { return .notReady }
         if let target = fallbackID ?? previousID, !available.contains(target) { return .notReady }
         return enabled.contains { available.contains($0.profileID) } ? .outside : .unchanged
     }
@@ -239,7 +260,7 @@ final class ProfileLocationRules: ObservableObject {
             let matches = available.filter { $0.id == id && (scope == nil || $0.scope == scope) }
             return matches.count == 1 ? matches.first : nil
         }
-        switch resolution(for: fix, available: Set(available.map(\.id))) {
+        switch resolution(for: fix, available: Set(available.map(\.id)), scoped: available) {
         case .notReady: return (false, nil)
         case .unchanged: return (true, nil)
         case .inside(let area):
@@ -304,7 +325,6 @@ struct ProfileLocationSettingsView: View {
     let profile: StampProfile
     let choices: [StampProfilesStore.ScopedProfile]
     let reference: StampProfilesStore.Reference
-    let ambiguous: Bool
     let missingFallback: Bool
     let canSave: () -> Bool
     let currentLocation: CLLocation?
@@ -323,7 +343,6 @@ struct ProfileLocationSettingsView: View {
         let ref = StampProfilesStore.Reference(id: profile.id, scope: scope)
         reference = ref
         let collision = choices.filter { $0.reference.id == profile.id }.count > 1
-        ambiguous = collision
         _areas = State(initialValue: rules.areas(for: ref, ambiguous: collision))
         let matches = choices.filter { $0.reference.id == rules.fallbackID && (rules.fallbackScope == nil || $0.reference.scope == rules.fallbackScope) }
         missingFallback = rules.fallbackID != nil && matches.count != 1
@@ -378,7 +397,7 @@ struct ProfileLocationSettingsView: View {
             ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) { Button("Salvar") {
                 guard canSave() else { return }
-                if rules.saveScoped(reference, areas: areas, fallback: fallback, ambiguous: ambiguous) { dismiss() } else { hasConflict = true }
+                if rules.saveScoped(reference, areas: areas, fallback: fallback, available: Set(choices.map(\.reference))) { dismiss() } else { hasConflict = true }
             }.disabled(!unresolved.isEmpty || (missingFallback && !fallbackResetConfirmed)) }
         }
         .alert("Áreas sobrepostas", isPresented: $hasConflict) {
@@ -386,7 +405,7 @@ struct ProfileLocationSettingsView: View {
         } message: { Text("Um local se sobrepõe à área de outro perfil. Ajuste a posição ou o raio para salvar.") }
         .sheet(item: $editing) { area in
             NavigationStack {
-                ProfileAreaEditor(area: area, choices: choices, rules: rules, currentLocation: currentLocation, isExisting: areas.contains(where: { $0.id == area.id })) { result in
+                ProfileAreaEditor(area: area, reference: reference, choices: choices, rules: rules, currentLocation: currentLocation, isExisting: areas.contains(where: { $0.id == area.id })) { result in
                     if let index = areas.firstIndex(where: { $0.id == result.id }) { areas[index] = result }
                     else { areas.append(result) }
                 }
@@ -412,7 +431,9 @@ private struct ProfileAreaEditor: View {
     let choices: [StampProfilesStore.ScopedProfile]
     @ObservedObject var rules: ProfileLocationRules
     let save: (ProfileArea) -> Void
-    init(area: ProfileArea, choices: [StampProfilesStore.ScopedProfile], rules: ProfileLocationRules, currentLocation: CLLocation?, isExisting: Bool, save: @escaping (ProfileArea) -> Void) {
+    let reference: StampProfilesStore.Reference
+    init(area: ProfileArea, reference: StampProfilesStore.Reference, choices: [StampProfilesStore.ScopedProfile], rules: ProfileLocationRules, currentLocation: CLLocation?, isExisting: Bool, save: @escaping (ProfileArea) -> Void) {
+        self.reference = reference
         _area = State(initialValue: area)
         _mapCenter = State(initialValue: area.coordinate)
         let locationKnown = isExisting || currentLocation != nil
@@ -424,10 +445,7 @@ private struct ProfileAreaEditor: View {
         self.save = save
     }
     private var conflicts: [ProfileArea] {
-        let unique = choices.filter { $0.reference.id == area.profileID }.count == 1
-        return rules.conflicts(for: area).filter { other in
-            !(unique && other.profileID == area.profileID && other.profileScope == nil)
-        }
+        rules.conflicts(for: area, editing: reference, available: Set(choices.map(\.reference)))
     }
     var body: some View {
         VStack(spacing: 12) {

@@ -572,7 +572,7 @@ struct CameraScreen: View {
         GeometryReader { geometry in
             let controlsInset = max(28, geometry.size.width * 0.08)
             let profileControlWidth: CGFloat = 70
-            let profileBadgeWidth = min(150, 2 * (controlsInset + profileControlWidth / 2 - 8))
+            let profileBadgeWidth = min(150, 2 * (controlsInset + CameraProfileBadge.circleDiameter / 2 - 8))
             let cameraProfileName = stampProfiles.selected.name.isEmpty ? "Sem nome" : stampProfiles.selected.name
             let previewFrame = (PhotoAspect(rawValue: photoAspect) ?? .standard)
                 .previewFrame(in: geometry.size, top: wordmarkBottom, bottom: shutterTop)
@@ -773,40 +773,21 @@ struct CameraScreen: View {
                     }
                     HStack {
                         Button {
-                            if let next = stampProfiles.nextProfileReference {
-                                selectCameraProfile(next)
-                            }
+                            FotomarcoHaptics.play(.buttons)
+                            showCameraOptions = true
                         } label: {
-                            ProfileLayoutIcon()
-                                .frame(width: 29, height: 29)
-                                .frame(width: CameraProfileBadge.circleDiameter, height: CameraProfileBadge.circleDiameter)
-                                .modifier(GalleryControlSurface(rounded: true, tint: .white))
-                                .overlay(Circle().stroke(Color.yellow, lineWidth: 2))
-                                .frame(width: profileControlWidth, height: profileControlWidth)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(CameraProfilePressStyle(openMenu: openCameraProfileMenu))
-                        .popover(isPresented: $showingCameraProfiles, arrowEdge: .bottom) {
-                            cameraProfilesMenu
-                                .presentationCompactAdaptation(.popover)
+                            Image(systemName: "circle.grid.3x3.fill").font(.title2)
+                                .frame(width: 54, height: 54)
+                                .modifier(GalleryControlSurface(rounded: true, tint: cameraOptionsActive ? .yellow : .white))
+                                .overlay(Circle().stroke(cameraOptionsActive ? Color.yellow : Color.white, lineWidth: 2))
                         }
                         .disabled(camera.isRecording || camera.isFinishingRecording || camera.isCapturing || countdown > 0)
-                        .accessibilityLabel("Trocar perfil")
-                        .accessibilityHint("Alterna para o próximo perfil")
-                        .accessibilityAction(named: Text("Abrir menu de perfis")) { openCameraProfileMenu() }
-                        .accessibilityValue(cameraProfileName)
-                        .accessibilityIdentifier("camera.profile.select")
-                        .overlay(alignment: .top) {
-                            CameraProfileBadge(
-                                name: cameraProfileName,
-                                organization: stampProfiles.isOrganizationSelected,
-                                automatic: profileLocationReady && profileLocations.isAutomaticallySelected(stampProfiles.selectedReference)
-                            )
-                            .frame(width: profileBadgeWidth)
-                            .alignmentGuide(.top) { $0[.bottom] - CameraProfileBadge.anchor(in: profileControlWidth) }
-                            .allowsHitTesting(false)
-                        }
+                        .accessibilityLabel("Opções da câmera")
+                        .accessibilityIdentifier("camera.options.open")
+                        .accessibilityValue(cameraOptionsActive ? "Ajustes ativos" : "Sem ajustes ativos")
                         .opacity(camera.isRecording ? 0 : 1)
+                        // Keep both slot centers and the shutter fixed. Only the buttons trade places.
+                        .frame(width: profileControlWidth)
                         Spacer(minLength: 0)
                         Button {
                             guard !suppressQuickPhoto else { return }
@@ -866,19 +847,41 @@ struct CameraScreen: View {
                         )
                         Spacer(minLength: 0)
                         Button {
-                            FotomarcoHaptics.play(.buttons)
-                            showCameraOptions = true
+                            if let next = stampProfiles.nextProfileReference {
+                                selectCameraProfile(next)
+                            }
                         } label: {
-                            Image(systemName: "circle.grid.3x3.fill").font(.title2)
-                                .frame(width: 54, height: 54)
-                                .modifier(GalleryControlSurface(rounded: true, tint: cameraOptionsActive ? .yellow : .white))
-                                .overlay(Circle().stroke(cameraOptionsActive ? Color.yellow : Color.white, lineWidth: 2))
+                            ProfileLayoutIcon()
+                                .frame(width: 29, height: 29)
+                                .frame(width: CameraProfileBadge.circleDiameter, height: CameraProfileBadge.circleDiameter)
+                                .modifier(GalleryControlSurface(rounded: true, tint: .white))
+                                .overlay(Circle().stroke(Color.yellow, lineWidth: 2))
+                                .frame(width: profileControlWidth, height: profileControlWidth)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(CameraProfilePressStyle(openMenu: openCameraProfileMenu))
+                        .popover(isPresented: $showingCameraProfiles, arrowEdge: .bottom) {
+                            cameraProfilesMenu
+                                .presentationCompactAdaptation(.popover)
                         }
                         .disabled(camera.isRecording || camera.isFinishingRecording || camera.isCapturing || countdown > 0)
-                        .accessibilityLabel("Opções da câmera")
-                        .accessibilityIdentifier("camera.options.open")
-                        .accessibilityValue(cameraOptionsActive ? "Ajustes ativos" : "Sem ajustes ativos")
+                        .accessibilityLabel("Trocar perfil")
+                        .accessibilityHint("Alterna para o próximo perfil")
+                        .accessibilityAction(named: Text("Abrir menu de perfis")) { openCameraProfileMenu() }
+                        .accessibilityValue(cameraProfileName)
+                        .accessibilityIdentifier("camera.profile.select")
+                        .overlay(alignment: .top) {
+                            CameraProfileBadge(
+                                name: cameraProfileName,
+                                organization: stampProfiles.isOrganizationSelected,
+                                automatic: profileLocationReady && profileLocations.isAutomaticallySelected(stampProfiles.selectedReference)
+                            )
+                            .frame(width: profileBadgeWidth)
+                            .alignmentGuide(.top) { $0[.bottom] - CameraProfileBadge.anchor(in: profileControlWidth) }
+                            .allowsHitTesting(false)
+                        }
                         .opacity(camera.isRecording ? 0 : 1)
+                        .frame(width: CameraProfileBadge.circleDiameter)
                         .overlay {
                             if camera.isRecording && quickRecording {
                                 Image(systemName: quickRecordingLocked ? "lock.fill" : "lock.open.fill")

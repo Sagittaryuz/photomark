@@ -196,6 +196,12 @@ final class SettingsNavigationTests: XCTestCase {
 
         let profile = app.buttons["camera.profile.select"]
         XCTAssertTrue(profile.waitForExistence(timeout: 20))
+        let options = app.buttons["camera.options.open"]
+        XCTAssertTrue(options.waitForExistence(timeout: 8))
+        XCTAssertTrue(options.isHittable)
+        XCTAssertLessThan(options.frame.maxX, app.frame.midX)
+        XCTAssertGreaterThan(profile.frame.minX, app.frame.midX)
+        XCTAssertEqual(profile.frame.midY, options.frame.midY, accuracy: 1)
         let badge = app.descendants(matching: .any).matching(identifier: "camera.profile.name").firstMatch
         XCTAssertTrue(badge.waitForExistence(timeout: 8))
         guard let name = profile.value as? String, !name.isEmpty else {

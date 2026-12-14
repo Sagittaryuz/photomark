@@ -43,6 +43,8 @@ jobs:
         run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
       - name: Validate Swift source encoding
         run: python3 native-ios/scripts/check-swift-utf8.py
+      - name: Check profile location rules with CoreLocation
+        run: bash native-ios/scripts/test-profile-rules.sh
       - name: Install XcodeGen
         run: command -v xcodegen || brew install xcodegen
       - name: Generate Xcode project

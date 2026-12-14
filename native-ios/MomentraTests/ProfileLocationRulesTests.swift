@@ -4,6 +4,69 @@ import CoreLocation
 
 @MainActor
 final class ProfileLocationRulesTests: XCTestCase {
+    func testOrganizationAloneThenEditAndDisable() throws {
+        let suite = "ProfileLocationRulesTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let rules = ProfileLocationRules(defaults: defaults)
+        let org = StampProfilesStore.Reference(id: UUID(), scope: .organization)
+        let local = StampProfilesStore.Reference(id: UUID(), scope: .local)
+        var area = ProfileArea(profileID: org.id, name: "A", latitude: 1, longitude: 1, radius: 200, profileScope: org.scope)
+        XCTAssertTrue(rules.saveScoped(org, areas: [area], fallback: nil, available: [org, local]))
+        area.radius = 300
+        XCTAssertTrue(rules.conflicts(for: area, editing: org, available: [org, local]).isEmpty)
+        XCTAssertTrue(rules.saveScoped(org, areas: [area], fallback: nil, available: [org, local]))
+        XCTAssertEqual(rules.areas, [area])
+        var second = ProfileArea(profileID: local.id, name: "B", latitude: 1, longitude: 1, radius: 100, profileScope: local.scope)
+        XCTAssertFalse(rules.saveScoped(local, areas: [second], fallback: nil, available: [org, local]))
+        second.enabled = false
+        XCTAssertTrue(rules.saveScoped(local, areas: [second], fallback: nil, available: [org, local]))
+        XCTAssertTrue(rules.conflicts(for: area, editing: org, available: [org, local]).isEmpty)
+        XCTAssertTrue(rules.saveScoped(org, areas: [area], fallback: nil, available: [org, local]))
+        second.enabled = true
+        XCTAssertFalse(rules.saveScoped(local, areas: [second], fallback: nil, available: [org, local]))
+    }
+
+    func testUnavailableAreasAreRetainedButCannotShadowActiveOrganization() throws {
+        typealias Ref = StampProfilesStore.Reference
+        let personal = Ref(id: UUID(), scope: .local)
+        let org = Ref(id: UUID(), scope: .organization)
+        for old in [Ref(id: UUID(), scope: .local), Ref(id: UUID(), scope: .organization),
+                    Ref(id: org.id, scope: .local)] {
+            let suite = "ProfileLocationRulesTests." + UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let rules = ProfileLocationRules(defaults: defaults)
+            let prior = ProfileArea(profileID: old.id, name: "A", latitude: 1, longitude: 1, radius: 200, profileScope: old.scope)
+            let area = ProfileArea(profileID: org.id, name: "A", latitude: 1, longitude: 1.0001, radius: 200, profileScope: org.scope)
+            XCTAssertTrue(rules.saveScoped(old, areas: [prior], fallback: nil, available: [old, personal]))
+            XCTAssertFalse(rules.saveScoped(org, areas: [area], fallback: nil, available: [personal]))
+            XCTAssertEqual(rules.conflicts(for: area, editing: org, available: [org, old, personal]), [prior])
+            XCTAssertFalse(rules.saveScoped(org, areas: [area], fallback: nil, available: [org, old, personal]))
+            XCTAssertTrue(rules.conflicts(for: area, editing: org, available: [org, personal]).isEmpty)
+            XCTAssertTrue(rules.saveScoped(org, areas: [area], fallback: nil, available: [org, personal]))
+            let reopened = ProfileLocationRules(defaults: defaults)
+            XCTAssertEqual(reopened.areas, [prior, area])
+            let fix = location(1, 1)
+            XCTAssertEqual(reopened.resolveScoped(for: fix, available: [personal, org], current: personal).selection, org)
+            XCTAssertFalse(reopened.resolveScoped(for: fix, available: [personal, org, old], current: org).ready)
+        }
+    }
+
+    func testUnknownOriginCannotBeClaimedAcrossCollision() throws {
+        let suite = "ProfileLocationRulesTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let rules = ProfileLocationRules(defaults: defaults)
+        let org = StampProfilesStore.Reference(id: UUID(), scope: .organization)
+        let local = StampProfilesStore.Reference(id: org.id, scope: .local)
+        let prior = ProfileArea(profileID: org.id, name: "A", latitude: 0, longitude: 0, radius: 100)
+        XCTAssertTrue(rules.save(org.id, areas: [prior], fallback: nil))
+        XCTAssertTrue(rules.conflicts(for: prior, editing: org, available: [org]).isEmpty)
+        XCTAssertFalse(rules.saveScoped(org, areas: [prior], fallback: nil, available: [org, local]))
+        XCTAssertEqual(rules.areas, [prior])
+    }
+
     func testExplicitScopeRepairsLegacyRuleAndKeepsBothOriginsDistinct() throws {
         let suite = "ProfileLocationRulesTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -33,8 +96,8 @@ final class ProfileLocationRulesTests: XCTestCase {
         let organization = StampProfilesStore.Reference(id: id, scope: .organization)
         let localArea = ProfileArea(profileID: id, name: "Casa", latitude: -17, longitude: -51, radius: 100, profileScope: .local)
         let orgArea = ProfileArea(profileID: id, name: "Obra", latitude: -18, longitude: -52, radius: 100, profileScope: .organization)
-        XCTAssertTrue(rules.saveScoped(local, areas: [localArea], fallback: local, ambiguous: true))
-        XCTAssertTrue(rules.saveScoped(organization, areas: [orgArea], fallback: local, ambiguous: true))
+        XCTAssertTrue(rules.saveScoped(local, areas: [localArea], fallback: local, available: [local, organization]))
+        XCTAssertTrue(rules.saveScoped(organization, areas: [orgArea], fallback: local, available: [local, organization]))
         let restored = ProfileLocationRules(defaults: defaults)
         XCTAssertEqual(restored.areas(for: local, ambiguous: true).map(\.id), [localArea.id])
         XCTAssertEqual(restored.areas(for: organization, ambiguous: true).map(\.id), [orgArea.id])
@@ -64,7 +127,7 @@ final class ProfileLocationRulesTests: XCTestCase {
         let overlapping = ProfileArea(profileID: second, name: "Dois", latitude: -17.88, longitude: -51.72, radius: 50)
         let sameProfile = ProfileArea(profileID: first, name: "Outro", latitude: -17.88, longitude: -51.72, radius: 50)
         XCTAssertTrue(rules.save(first, areas: [existing], fallback: nil))
-        XCTAssertEqual(rules.conflicts(for: overlapping).count, 1)
+        XCTAssertEqual(rules.conflicts(for: overlapping, editing: .init(id: second, scope: .local), available: [.init(id: first, scope: .local), .init(id: second, scope: .local)]).count, 1)
         XCTAssertFalse(rules.save(second, areas: [overlapping], fallback: nil))
         XCTAssertTrue(rules.areas(for: second).isEmpty)
         XCTAssertTrue(rules.save(first, areas: [existing, sameProfile], fallback: nil))
