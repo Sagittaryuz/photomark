@@ -447,11 +447,22 @@ private struct ProfileAreaEditor: View {
     private var conflicts: [ProfileArea] {
         rules.conflicts(for: area, editing: reference, available: Set(choices.map(\.reference)))
     }
+    private func conflictLabel(_ conflict: ProfileArea) -> String {
+        let matching = choices.filter { $0.reference.id == conflict.profileID && (conflict.profileScope == nil || $0.reference.scope == conflict.profileScope) }
+        let profile = matching.count == 1 ? matching[0].profile.name : "Perfil não identificado"
+        let location = conflict.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return location.isEmpty ? profile : "\(profile) · \(location)"
+    }
     var body: some View {
         VStack(spacing: 12) {
             Text("Arraste o mapa para posicionar o centro da área.").font(.footnote).foregroundStyle(.secondary)
             ZStack(alignment: .topTrailing) {
                 Map(position: $position) {
+                    ForEach(conflicts) { conflict in
+                        MapCircle(center: conflict.coordinate, radius: conflict.radius)
+                            .foregroundStyle(.red.opacity(0.3))
+                        Marker(conflictLabel(conflict), coordinate: conflict.coordinate).tint(.red)
+                    }
                     MapCircle(center: area.coordinate, radius: area.radius).foregroundStyle(.yellow.opacity(0.20))
                     Marker("Centro", coordinate: area.coordinate).tint(.yellow)
                     UserAnnotation()
@@ -492,10 +503,7 @@ private struct ProfileAreaEditor: View {
             HStack { Text("Raio"); Slider(value: $area.radius, in: 50...5000, step: 50).tint(.yellow); Text("\(Int(area.radius)) m").monospacedDigit().frame(width: 70, alignment: .trailing) }
             Toggle("Ativar neste local", isOn: $area.enabled)
             if !conflicts.isEmpty {
-                let names = Set(conflicts.map { conflict in
-                    let matching = choices.filter { $0.reference.id == conflict.profileID && (conflict.profileScope == nil || $0.reference.scope == conflict.profileScope) }
-                    return matching.count == 1 ? matching[0].profile.name : "Outro perfil"
-                }).sorted()
+                let names = Set(conflicts.map(conflictLabel)).sorted()
                 Label("Esta área se sobrepõe a: \(names.joined(separator: ", ")). Ajuste a posição ou o raio.", systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote).foregroundStyle(.yellow)
             }
