@@ -10,7 +10,7 @@ struct GalleryPhotoViewport<Placeholder: View>: View {
     @ViewBuilder let placeholder: () -> Placeholder
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scale: CGFloat = 1
-    @State private var entire = false
+    @State private var entire = true
     @State private var pinchStart: CGFloat?
     @State private var offset: CGSize = .zero
     @GestureState private var drag = CGSize.zero
@@ -51,7 +51,7 @@ struct GalleryPhotoViewport<Placeholder: View>: View {
             .onChange(of: size) { _, _ in reset(entire: entire) }
         }
         .onChange(of: active) { _, visible in
-            if !visible { scale = 1; entire = false; offset = .zero; pinchStart = nil }
+            if !visible { scale = 1; entire = true; offset = .zero; pinchStart = nil }
         }
     }
 
@@ -90,7 +90,7 @@ struct GalleryPhotoViewport<Placeholder: View>: View {
     private func toggleControls() {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
             controlsHidden.toggle()
-            if !controlsHidden { reset(entire: false) }
+            if !controlsHidden { reset(entire: true) }
         }
     }
 
