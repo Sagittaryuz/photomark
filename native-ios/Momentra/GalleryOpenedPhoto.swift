@@ -11,15 +11,40 @@ struct GalleryOpenedPhoto {
     let details: GalleryPhotoMetadata
     let filename: String?
     let variant: String?
+    let availability: Availability
 
-    static func decode(_ data: Data, name: String?, variant: String?) async throws -> Self {
+    enum Availability: Sendable {
+        case device, pendingSync, offline, cloud, photoLibrary
+
+        var label: String {
+            switch self {
+            case .device: return "No aparelho"
+            case .pendingSync: return "No aparelho · aguardando sincronização"
+            case .offline: return "Disponível offline"
+            case .cloud: return "Disponível pela nuvem"
+            case .photoLibrary: return "Biblioteca do Fotos"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .device: return "iphone"
+            case .pendingSync: return "arrow.clockwise"
+            case .offline: return "arrow.down.circle"
+            case .cloud: return "cloud"
+            case .photoLibrary: return "photo.on.rectangle"
+            }
+        }
+    }
+
+    static func decode(_ data: Data, name: String?, variant: String?, availability: Availability) async throws -> Self {
         try Task.checkCancellation()
         return try await Task.detached(priority: .userInitiated) {
             guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0,
                   let source = CGImageSourceCreateWithData(data as CFData, nil),
                   CGImageSourceGetStatus(source) == .statusComplete else { throw CocoaError(.fileReadCorruptFile) }
             return Self(image: image, details: GalleryPhotoMetadata(source: source, bytes: data.count),
-                        filename: name, variant: variant)
+                        filename: name, variant: variant, availability: availability)
         }.value
     }
 
@@ -28,11 +53,11 @@ struct GalleryOpenedPhoto {
         case .privatePhoto(let owner):
             guard let api = BusinessAPIClient.configured() else { throw BusinessAPIClient.Failure.notConfigured }
             let data = try await owner.bytes(api: api, priority: .original)
-            return try await decode(data, name: nil, variant: "Privada")
+            return try await decode(data, name: nil, variant: "Privada", availability: .cloud)
         case .ordinary(let item):
             if let key = item.personalPinKey, let data = try? await GalleryOfflineStore.shared.read(key),
                item.personalPinKey == key {
-                return try await decode(data, name: item.pinFilename, variant: "Disponível offline")
+                return try await decode(data, name: item.pinFilename, variant: nil, availability: .offline)
             }
             switch item.source {
             case .capture(let file):
@@ -42,17 +67,21 @@ struct GalleryOpenedPhoto {
                         inTrash: file.trashedAt != nil, destinations: accounts)
                 }.value
                 let data: Data
+                let availability: Availability
                 switch result {
-                case .local(let local): data = local
+                case .local(let local, let pendingSync):
+                    data = local
+                    availability = pendingSync ? .pendingSync : .device
                 case .transferred(let transfer):
+                    availability = .cloud
                     data = try await GalleryCloudItem.delivered(transfer,
                         root: file.url.deletingLastPathComponent().deletingLastPathComponent())
                 }
                 return try await decode(data, name: file.url.lastPathComponent,
-                                        variant: file.isProcessed ? "Processada" : "Original")
+                                        variant: file.isProcessed ? "Processada" : "Original", availability: availability)
             case .cloud(let cloud):
                 let data = try await cloud.fullBytes()
-                return try await decode(data, name: cloud.name, variant: cloud.isOriginal ? "Original" : "Processada")
+                return try await decode(data, name: cloud.name, variant: cloud.isOriginal ? "Original" : "Processada", availability: .cloud)
             case .device(let asset):
                 let input = try await DevicePhotoFile.editorInput(asset)
                 defer { input.close() }
@@ -62,7 +91,7 @@ struct GalleryOpenedPhoto {
                 }.value
                 let resources = PHAssetResource.assetResources(for: asset)
                 let name = (resources.first { $0.type == .fullSizePhoto } ?? resources.first { $0.type == .photo })?.originalFilename
-                return try await decode(data, name: name, variant: nil)
+                return try await decode(data, name: name, variant: nil, availability: .photoLibrary)
             }
         }
     }

@@ -13,10 +13,11 @@ struct CameraProfileBadge: View {
     let name: String
     let organization: Bool
     let automatic: Bool
+    var waiting = false
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: organization ? "building.2.fill" : "person.fill")
+            Image(systemName: waiting ? "location.slash" : organization ? "building.2.fill" : "person.fill")
                 .frame(width: 12)
                 .accessibilityHidden(true)
             Text(verbatim: name)
@@ -26,6 +27,7 @@ struct CameraProfileBadge: View {
                 .layoutPriority(1)
             Image(systemName: "location.fill")
                 .frame(width: 10)
+                .foregroundStyle(.yellow)
                 .opacity(automatic ? 1 : 0)
                 .accessibilityHidden(true)
         }
@@ -39,7 +41,7 @@ struct CameraProfileBadge: View {
         .modifier(GalleryControlSurface(rounded: true, tint: .white, interactive: false))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: name))
-        .accessibilityValue(automatic ? "Selecionado por localização" : "")
+        .accessibilityValue(waiting ? "Aguardando confirmação da localização" : automatic ? "Selecionado por localização" : "")
         .accessibilityIdentifier("camera.profile.name")
     }
 }

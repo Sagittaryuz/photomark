@@ -19,7 +19,7 @@ struct GalleryCaptureRead {
     }
 
     enum Result {
-        case local(Data)
+        case local(Data, pendingSync: Bool)
         case transferred(Transfer)
     }
 
@@ -29,12 +29,21 @@ struct GalleryCaptureRead {
         return try journal.serializeCleanup {
             // Open the file while cleanup is excluded. The bytes remain usable
             // if sync removes the directory entry during subsequent decoding.
+            let receipt: CloudArchiveJournal.Capture? = {
+                guard !inTrash, let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
+                      let capture = try? journal.read(id),
+                      journal.file(capture, stamped: stamped).standardizedFileURL == url.standardizedFileURL else { return nil }
+                return capture
+            }()
             if FileManager.default.fileExists(atPath: url.path) {
-                return .local(try Data(contentsOf: url, options: .mappedIfSafe))
+                let pending = receipt.map { capture in
+                    !capture.finished && capture.plan.deliveries.contains {
+                        $0.phase == .pending && destinations.contains($0.destination)
+                    }
+                } ?? false
+                return .local(try Data(contentsOf: url, options: .mappedIfSafe), pendingSync: pending)
             }
-            guard !inTrash, let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
-                  let receipt = try? journal.read(id), receipt.cleanupStarted,
-                  journal.file(receipt, stamped: stamped).standardizedFileURL == url.standardizedFileURL,
+            guard let receipt, receipt.cleanupStarted,
                   let fingerprint = stamped ? receipt.stamped : receipt.original,
                   let delivery = receipt.plan.deliveries.first(where: {
                       $0.phase == .verified && destinations.contains($0.destination)

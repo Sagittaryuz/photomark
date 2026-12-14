@@ -20,7 +20,11 @@ final class GalleryReadTests: XCTestCase {
         func open(_ destination: CloudDeliveryPlan.Destination) throws -> GalleryCaptureRead.Result {
             try GalleryCaptureRead.resolve(url: url, stamped: true, inTrash: false, destinations: [destination])
         }
-        guard case .local(let data) = try open(account) else { return XCTFail() }
+        guard case .local(let data, let pending) = try open(account),
+              case .local(_, let otherPending) = try open(other)
+        else { return XCTFail("A captura deve permanecer legível no aparelho") }
+        XCTAssertTrue(pending)
+        XCTAssertFalse(otherPending)
         let cache = root.appendingPathComponent("QuickShareCache").appendingPathComponent(url.lastPathComponent)
         try FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.moveItem(at: url, to: cache)

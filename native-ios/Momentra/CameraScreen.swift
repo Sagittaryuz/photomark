@@ -232,6 +232,10 @@ struct CameraScreen: View {
         profileLocations.hasEnabledAreas && !profileLocationReady
     }
 
+    private var automaticCameraProfile: Bool {
+        profileLocationReady && profileLocations.isAutomaticallySelected(stampProfiles.selectedReference)
+    }
+
     private var displaysLaunchMark: Bool {
         showLaunchMark && scenePhase == .active && !showOriginals
     }
@@ -264,6 +268,13 @@ struct CameraScreen: View {
     private var cameraProfilesMenu: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 4) {
+                if waitingForLaunchProfile || automaticCameraProfile {
+                    Label(waitingForLaunchProfile ? "Aguardando confirmação da localização" : "Selecionado pela localização",
+                          systemImage: waitingForLaunchProfile ? "location.slash" : "location.fill")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.yellow)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                }
                 Text("Espaço pessoal").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                     .padding(.horizontal, 12).padding(.top, 6)
                 ForEach(stampProfiles.profiles) { profile in
@@ -868,13 +879,14 @@ struct CameraScreen: View {
                         .accessibilityLabel("Trocar perfil")
                         .accessibilityHint("Alterna para o próximo perfil")
                         .accessibilityAction(named: Text("Abrir menu de perfis")) { openCameraProfileMenu() }
-                        .accessibilityValue(cameraProfileName)
+                        .accessibilityValue(waitingForLaunchProfile ? "Aguardando confirmação da localização" : cameraProfileName)
                         .accessibilityIdentifier("camera.profile.select")
                         .overlay(alignment: .top) {
                             CameraProfileBadge(
-                                name: cameraProfileName,
-                                organization: stampProfiles.isOrganizationSelected,
-                                automatic: profileLocationReady && profileLocations.isAutomaticallySelected(stampProfiles.selectedReference)
+                                name: waitingForLaunchProfile ? "Aguardando GPS" : cameraProfileName,
+                                organization: stampProfiles.isOrganizationSelected && !waitingForLaunchProfile,
+                                automatic: automaticCameraProfile,
+                                waiting: waitingForLaunchProfile
                             )
                             .frame(width: profileBadgeWidth)
                             .alignmentGuide(.top) { $0[.bottom] - CameraProfileBadge.anchor(in: profileControlWidth) }

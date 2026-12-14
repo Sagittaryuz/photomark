@@ -23,6 +23,10 @@ struct GalleryPhotoInformation<Controls: View>: View {
                                     .locale(GalleryDateSelection.brazilianLocale)).font(.headline)
                             } else { Text(photo?.details.date ?? "Informações").font(.headline) }
                             if let filename = photo?.filename { Text(filename).font(.subheadline).foregroundStyle(.secondary) }
+                            if let availability = photo?.availability {
+                                Label(availability.label, systemImage: availability.symbol)
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
                             if let variant = photo?.variant { Text(variant).font(.caption.bold()).foregroundStyle(.secondary) }
                         }
                         Spacer()
