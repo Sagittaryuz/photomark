@@ -55,7 +55,7 @@ struct MomentraGalleryDetail: View {
         let loaded = request != nil && request == reader.request ? reader.loaded : nil
         let failed = request == nil || (reader.request == request && reader.failed)
         VStack(spacing: 0) {
-            if !fullscreen && !isPhoto {
+            if !fullscreen {
                 GalleryDetailHeader(date: row?.date, position: (index ?? 0) + 1, count: rows.count,
                                     close: { dismiss() }, overview: { panel = .grid }) {
                     if let current { menu(current) }
@@ -79,7 +79,7 @@ struct MomentraGalleryDetail: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             .environment(\.layoutDirection, .leftToRight)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .ignoresSafeArea(isPhoto ? .container : [], edges: .all)
+            .ignoresSafeArea(isPhoto && fullscreen ? .container : [], edges: .all)
             .clipped()
             .overlay(alignment: .topTrailing) {
                 if current?.isVideo == true {
@@ -89,34 +89,22 @@ struct MomentraGalleryDetail: View {
                     }.padding(12)
                 }
             }
-            if !fullscreen && !isPhoto {
+            if !fullscreen {
                 strip(rows)
-                if let current { footer(current) }
+                if isPhoto { controls(current) }
+                else if let current { footer(current) }
             }
         }
         .background(.black)
-        .overlay(alignment: .top) {
-            if isPhoto && !fullscreen {
-                GalleryDetailHeader(date: row?.date, position: (index ?? 0) + 1, count: rows.count,
-                                    close: { dismiss() }, overview: { panel = .grid }) {
-                    if let current { menu(current) }
-                }
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if isPhoto && !fullscreen {
-                VStack(spacing: 0) {
-                    if current != nil {
-                        button("text.viewfinder", label: "Ler texto da foto") { panel = .text }
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .padding(.trailing, 12).padding(.bottom, 8)
-                    }
-                    strip(rows)
-                    controls(current)
-                }
-            }
-        }
         .preferredColorScheme(.dark)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 35).onEnded { gesture in
+                guard isPhoto, !zoomed, panel == nil, !busy,
+                      gesture.translation.height < -70,
+                      abs(gesture.translation.height) > abs(gesture.translation.width) * 1.5 else { return }
+                panel = .information
+            }
+        )
         .modifier(GalleryCameraSwipe(action: { if !busy && !zoomed { dismiss() } }))
         .onChange(of: selection) { _, _ in zoomed = false }
         .task(id: request) {
@@ -206,6 +194,9 @@ struct MomentraGalleryDetail: View {
                 Button { saveToPhotos(item) } label: { Label("Salvar no Fotos", systemImage: "square.and.arrow.down") }
             }
             Button { panel = .information } label: { Label("Informações", systemImage: "info.circle") }
+            if !item.isVideo {
+                Button { panel = .text } label: { Label("Ler texto da foto", systemImage: "text.viewfinder") }
+            }
             Button { present(.edit) } label: {
                 Label(item.isVideo ? "Editar vídeo" : "Editar foto", systemImage: "slider.horizontal.3")
             }

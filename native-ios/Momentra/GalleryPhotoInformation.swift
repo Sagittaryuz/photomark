@@ -1,4 +1,5 @@
 import SwiftUI
+import MapKit
 
 struct GalleryPhotoInformation<Controls: View>: View {
     let photo: GalleryOpenedPhoto?
@@ -13,32 +14,36 @@ struct GalleryPhotoInformation<Controls: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        if let date {
-                            Text(date, format: .dateTime.weekday(.wide).day().month(.wide).year().hour().minute()
-                                .locale(GalleryDateSelection.brazilianLocale)).font(.headline)
-                        } else { Text(photo?.details.date ?? "Informações").font(.headline) }
-                        if let filename = photo?.filename { Text(filename).font(.subheadline).foregroundStyle(.secondary) }
-                        if let variant = photo?.variant { Text(variant).font(.caption.bold()).foregroundStyle(.secondary) }
+                if let caption = photo?.details.caption { card { Text(caption) } }
+                card {
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            if let date {
+                                Text(date, format: .dateTime.weekday(.wide).day().month(.wide).year().hour().minute()
+                                    .locale(GalleryDateSelection.brazilianLocale)).font(.headline)
+                            } else { Text(photo?.details.date ?? "Informações").font(.headline) }
+                            if let filename = photo?.filename { Text(filename).font(.subheadline).foregroundStyle(.secondary) }
+                            if let variant = photo?.variant { Text(variant).font(.caption.bold()).foregroundStyle(.secondary) }
+                        }
+                        Spacer()
+                        Button { dismiss() } label: {
+                            Image(systemName: "xmark").frame(width: 44, height: 44)
+                                .modifier(GalleryControlSurface(rounded: true))
+                        }.accessibilityLabel("Fechar informações").buttonStyle(.plain)
                     }
-                    Spacer()
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark").frame(width: 44, height: 44)
-                            .modifier(GalleryControlSurface(rounded: true))
-                    }.accessibilityLabel("Fechar informações").buttonStyle(.plain)
-                }
-                if let info = photo?.details {
-                    if let caption = info.caption { card { Text(caption) } }
-                    card {
-                        HStack {
-                            if let camera = info.camera { Text(camera).font(.headline) }
-                            Spacer(minLength: 0)
-                            if let format = info.format {
-                                Text(format).font(.caption.bold()).padding(.horizontal, 9).padding(.vertical, 4)
-                                    .background(.quaternary, in: Capsule())
+                    if let info = photo?.details {
+                        if info.camera != nil || info.format != nil {
+                            Divider()
+                            HStack {
+                                if let camera = info.camera { Text(camera).font(.headline) }
+                                Spacer(minLength: 0)
+                                if let format = info.format {
+                                    Text(format).font(.caption.bold()).padding(.horizontal, 9).padding(.vertical, 4)
+                                        .background(.quaternary, in: Capsule())
+                                }
                             }
                         }
+                        if info.lens != nil || info.summary != nil { Divider() }
                         if let lens = info.lens { Text(lens).foregroundStyle(.secondary) }
                         if let summary = info.summary { Text(summary).font(.body.weight(.semibold)).monospacedDigit() }
                         if !info.exposure.isEmpty {
@@ -56,7 +61,21 @@ struct GalleryPhotoInformation<Controls: View>: View {
                             }.font(.footnote).monospacedDigit()
                         }
                     }
-                    if let location = info.coordinates { card { Label(location, systemImage: "mappin.and.ellipse") } }
+                }
+                if let info = photo?.details {
+                    if let location = info.coordinates, let latitude = info.latitude, let longitude = info.longitude {
+                        let center = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+                        let region = MKCoordinateRegion(center: center, latitudinalMeters: 900, longitudinalMeters: 900)
+                        card {
+                            Map(initialPosition: .region(region), interactionModes: []) {
+                                Marker("Local da foto", coordinate: center).tint(.yellow)
+                            }
+                            .frame(height: 145)
+                            .clipShape(.rect(cornerRadius: 12))
+                            .accessibilityHidden(true)
+                            Label(location, systemImage: "mappin.and.ellipse").font(.footnote)
+                        }
+                    }
                     if let keywords = info.keywords { card { Label(keywords, systemImage: "tag") } }
                 } else if failed {
                     Button("Tentar abrir novamente", action: retry).buttonStyle(.bordered)

@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 #endif
 
 struct GalleryPhotoMetadata {
+    let latitude: Double?
+    let longitude: Double?
     let camera, lens, format, summary, date, coordinates, caption, keywords: String?
     let exposure: [String]
 
@@ -77,6 +79,12 @@ struct GalleryPhotoMetadata {
            let ns = text(gps["LatitudeRef"]), let ew = text(gps["LongitudeRef"]),
            (0...90).contains(lat), (0...180).contains(lon), ["N","S"].contains(ns), ["E","W"].contains(ew) {
             coordinates = "\(decimal(lat, places: 6))° \(ns) · \(decimal(lon, places: 6))° \(ew)"
-        } else { coordinates = nil }
+            latitude = ns == "S" ? -lat : lat
+            longitude = ew == "W" ? -lon : lon
+        } else {
+            coordinates = nil
+            latitude = nil
+            longitude = nil
+        }
     }
 }
