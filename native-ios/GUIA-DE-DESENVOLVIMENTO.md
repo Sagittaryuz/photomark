@@ -313,3 +313,13 @@ No mapa de localização, Enquadrar áreas em conflito conserva o centro da áre
 [CI para iPhone](https://github.com/Sagittaryuz/photomark/actions/runs/49413350712) aprovado. Com dados sintéticos, foram exercitados os gestos de câmera e informações, o enquadramento, o zoom, a origem dos bytes e a seleção do destino autorizado. A confirmação visual e a autenticação no iPhone físico estão pendentes. Siri e busca por imagem ficam fora deste pacote.
 
 Código 421c6622a7717de20b8e28339b239a4c2322cff9. [Release privada](https://github.com/Sagittaryuz/momentra-distribution/releases/tag/native-ios-v0.1.121-build144), 71962030 bytes, SHA-256 90cd1ba7b2f02d45b66890d25923e3cab1c0db3d81bcbb42f50b6b5249ebd673. Assinaturas do app e extensões conferidas. O instalador local leu a publicação e conferiu o manifesto e o IPA. A conexão com o instalador em produção foi reiniciada durante as tentativas deste ambiente.
+
+## Foto selecionada, Siri e Google Lens · 0.1.122 (145)
+
+O painel de informações oferece as ações externas apenas para fotos com origem pessoal comprovada. Pedir à Siri disponibiliza ao sistema uma cópia JPEG sem metadados por até dois minutos, após confirmação. A pessoa aciona a Siri no iPhone. O contexto é revogado ao fechar a tela ou passar o app para segundo plano. A integração exige iOS 26 e Apple Intelligence disponível.
+
+Google Lens usa a seleção de arquivo oferecida pelo Google. O Photomark prepara uma cópia JPEG sem metadados, permite salvá-la em Arquivos e abre o Google Imagens. A pessoa seleciona a cópia no Lens. O reconhecimento de fotos no iPhone depende do funcionamento dessas interfaces no aparelho.
+
+O teste com dados sintéticos confirmou substituição, revogação e expiração da concessão da Siri. Em navegador de computador, o Lens recebeu o JPEG sintético e mostrou resultados. [CI para iPhone](https://github.com/Sagittaryuz/photomark/actions/runs/49416559558) aprovado na segunda tentativa, depois que a primeira foi encerrada sem máquina macOS. Sem verificação no iPhone físico.
+
+Código fa51d12ba1aed9a4b0324388c07baf068b722626. [Release privada](https://github.com/Sagittaryuz/momentra-distribution/releases/tag/native-ios-v0.1.122-build145), 72013701 bytes, SHA-256 b4da41f4020df5bfb4051d2ef98f6b2f289fd9ef550387b43edcf51d1b7305f5. Assinaturas CMS e direitos de app e extensões conferidos. Manifesto e IPA validados no instalador local com a release publicada. A consulta anônima em produção retornou HTTP 404 por HTTPS.
