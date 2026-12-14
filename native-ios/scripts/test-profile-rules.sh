@@ -21,4 +21,6 @@ SWIFT
     sed -n '/^struct ProfileArea:/,/^struct ProfileLocationScopeRepairView:/{ /struct ProfileLocationScopeRepairView:/!p; }' Momentra/ProfileLocationRules.swift
 } > "$tmp/Sources/Momentra/ProfileLocationRules.swift"
 cp MomentraTests/ProfileLocationRulesTests.swift "$tmp/Tests/ProfileTests/"
-swift test --package-path "$tmp" --filter ProfileLocationRulesTests
+cp Momentra/GalleryMotion.swift "$tmp/Sources/Momentra/"
+cp MomentraTests/CameraGallerySwipeTests.swift "$tmp/Tests/ProfileTests/"
+swift test --package-path "$tmp"

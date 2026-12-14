@@ -453,6 +453,21 @@ private struct ProfileAreaEditor: View {
         let location = conflict.name.trimmingCharacters(in: .whitespacesAndNewlines)
         return location.isEmpty ? profile : "\(profile) · \(location)"
     }
+    private func frameConflicts(_ conflicts: [ProfileArea]) {
+        guard !conflicts.isEmpty else { return }
+        let center = CLLocation(latitude: area.latitude, longitude: area.longitude)
+        let outerRadius = conflicts.reduce(area.radius) { radius, other in
+            let distance = center.distance(from: CLLocation(latitude: other.latitude, longitude: other.longitude))
+            return max(radius, distance + other.radius)
+        }
+        // Keep the crosshair on the draft center. Showing the overlap must not move the draft.
+        positioned = true
+        pendingRecenter = false
+        let span = max(500, outerRadius * 2.6)
+        position = .region(MKCoordinateRegion(center: area.coordinate,
+                                              latitudinalMeters: span, longitudinalMeters: span))
+    }
+
     var body: some View {
         VStack(spacing: 12) {
             Text("Arraste o mapa para posicionar o centro da área.").font(.footnote).foregroundStyle(.secondary)
@@ -503,9 +518,26 @@ private struct ProfileAreaEditor: View {
             HStack { Text("Raio"); Slider(value: $area.radius, in: 50...5000, step: 50).tint(.yellow); Text("\(Int(area.radius)) m").monospacedDigit().frame(width: 70, alignment: .trailing) }
             Toggle("Ativar neste local", isOn: $area.enabled)
             if !conflicts.isEmpty {
-                let names = Set(conflicts.map(conflictLabel)).sorted()
-                Label("Esta área se sobrepõe a: \(names.joined(separator: ", ")). Ajuste a posição ou o raio.", systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote).foregroundStyle(.yellow)
+                Button {
+                    FotomarcoHaptics.play(.buttons)
+                    frameConflicts(conflicts)
+                } label: {
+                    Label("Enquadrar áreas em conflito", systemImage: "viewfinder")
+                        .font(.footnote.weight(.semibold))
+                }.buttonStyle(.bordered).tint(.yellow)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(conflicts) { conflict in
+                            Label("\(conflictLabel(conflict)) · \(Int(conflict.radius)) m",
+                                  systemImage: "exclamationmark.triangle.fill")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .defaultScrollAnchor(.top)
+                .frame(height: conflicts.count > 1 ? 70 : 36)
+                .font(.footnote).foregroundStyle(.yellow)
+                .accessibilityLabel("Áreas sobrepostas")
             }
         }.padding().navigationTitle("Local e raio").navigationBarTitleDisplayMode(.inline)
         .onAppear { liveLocation.setEnabled(true) }

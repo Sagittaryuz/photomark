@@ -18,6 +18,17 @@ final class CameraGallerySwipeTests: XCTestCase {
         }
     }
 
+    func testInformationSwipeDoesNotConsumePaginationOrZoomPan() {
+        let up = CGSize(width: 12, height: -95)
+        XCTAssertTrue(GalleryInformationSwipe.shouldOpen(up, zoomed: false))
+        XCTAssertFalse(GalleryInformationSwipe.shouldOpen(up, zoomed: true))
+        for drag in [CGSize(width: 0, height: 95), CGSize(width: 0, height: -25),
+                     CGSize(width: -100, height: -10), CGSize(width: 100, height: -10),
+                     CGSize(width: 85, height: -95)] {
+            XCTAssertFalse(GalleryInformationSwipe.shouldOpen(drag, zoomed: false))
+        }
+    }
+
     func testFullBleedAndWholePhotoAtDifferentAspects() {
         for screen in [CGSize(width: 393,height: 852), CGSize(width: 852,height: 393), CGSize(width: 320,height: 568)] {
             for image in [CGSize(width: 3024,height: 4032), CGSize(width: 4032,height: 3024),

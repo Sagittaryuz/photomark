@@ -7,6 +7,7 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
     @Published private(set) var heading: CLHeading?
     private let manager = CLLocationManager()
     @Published private(set) var canResolveProfile = true
+    var authorizationStatus: CLAuthorizationStatus { manager.authorizationStatus }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus

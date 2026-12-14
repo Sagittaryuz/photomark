@@ -24,6 +24,13 @@ enum CameraHorizontalSwipe: Equatable {
     }
 }
 
+enum GalleryInformationSwipe {
+    static func shouldOpen(_ translation: CGSize, zoomed: Bool) -> Bool {
+        guard !zoomed, translation.width.isFinite, translation.height.isFinite else { return false }
+        return translation.height < -70 && -translation.height > abs(translation.width) * 1.5
+    }
+}
+
 enum GalleryTimelineOrder {
     static func indices(for dates: [Date?]) -> [Int] {
         dates.indices.sorted { left, right in

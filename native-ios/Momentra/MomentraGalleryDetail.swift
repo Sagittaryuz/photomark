@@ -99,9 +99,8 @@ struct MomentraGalleryDetail: View {
         .preferredColorScheme(.dark)
         .simultaneousGesture(
             DragGesture(minimumDistance: 35).onEnded { gesture in
-                guard isPhoto, !zoomed, panel == nil, !busy,
-                      gesture.translation.height < -70,
-                      abs(gesture.translation.height) > abs(gesture.translation.width) * 1.5 else { return }
+                guard isPhoto, panel == nil, !busy,
+                      GalleryInformationSwipe.shouldOpen(gesture.translation, zoomed: zoomed) else { return }
                 panel = .information
             }
         )
