@@ -51,7 +51,7 @@ struct GalleryCaptureRead {
                   !fileID.isEmpty else { throw CocoaError(.fileReadNoSuchFile) }
             return .transferred(Transfer(destination: delivery.destination, fileID: fileID,
                 name: receipt.remoteName(stamped: stamped, destination: delivery.destination),
-                fingerprint: fingerprint, capture: id, stamped: stamped))
+                fingerprint: fingerprint, capture: receipt.id, stamped: stamped))
         }
     }
 
