@@ -301,3 +301,15 @@ O mapa e o salvamento agora conferem as mesmas referências disponíveis por UUI
 [CI para iPhone](https://github.com/Sagittaryuz/photomark/actions/runs/49346443127) com 13 testes de localização aprovados em macOS com CoreLocation e compilação de aparelho. Geometria calculada em oito larguras de 320 a 440 pt. Sem simulador ou teste físico. A causa específica no aparelho depende das referências de áreas presentes naquela instalação.
 
 Código 87c9789d6da9e3b50aa12e1dd401f2a1987f3236, [release privada](https://github.com/Sagittaryuz/momentra-distribution/releases/tag/native-ios-v0.1.118-build141), 71915042 bytes, SHA-256 7fbb84d6bda24f4349cca808b848b2bcd4e31d7556c89ab7a32752c76d7ff28d. Código e assinaturas CMS do app e duas extensões verificados. Mesmos perfis e direitos do build 140. Release mais recente conferida, manifesto, intervalo e hash validados no instalador local com a release publicada. Instalador em produção recusou acesso anônimo com 404.
+
+## Visualizador, diagnóstico e câmera bloqueada · 0.1.121 (144)
+
+Em Capturas, o visualizador abre a foto inteira na proporção original. A faixa e os controles ocupam a região abaixo da foto. Deslizar para cima ou tocar em ⓘ mostra os dados do original. O mapa usa as coordenadas presentes nos metadados. O gesto de subir ignora deslizamentos predominantemente horizontais e fotos ampliadas.
+
+O perfil da câmera indica quando aguarda localização e quando foi determinado automaticamente. O estado de um arquivo decorre da rota de leitura bem-sucedida. O aviso de sincronização pendente consulta o registro da captura para os destinos conectados. Quando a limpeza local já ocorreu, a leitura usa o identificador do registro de transferência verificado. O diagnóstico fica em Configurações → Sobre.
+
+No mapa de localização, Enquadrar áreas em conflito conserva o centro da área em edição. Na extensão de captura bloqueada, o seletor de perfil pede ao iOS a abertura da câmera completa. A galeria também usa a passagem autenticada existente. Operações em lote mostram os itens que precisam de atenção e retomam sem repetir os já concluídos.
+
+[CI para iPhone](https://github.com/Sagittaryuz/photomark/actions/runs/49413350712) aprovado. Com dados sintéticos, foram exercitados os gestos de câmera e informações, o enquadramento, o zoom, a origem dos bytes e a seleção do destino autorizado. A confirmação visual e a autenticação no iPhone físico estão pendentes. Siri e busca por imagem ficam fora deste pacote.
+
+Código 421c6622a7717de20b8e28339b239a4c2322cff9. [Release privada](https://github.com/Sagittaryuz/momentra-distribution/releases/tag/native-ios-v0.1.121-build144), 71962030 bytes, SHA-256 90cd1ba7b2f02d45b66890d25923e3cab1c0db3d81bcbb42f50b6b5249ebd673. Assinaturas do app e extensões conferidas. O instalador local leu a publicação e conferiu o manifesto e o IPA. A conexão com o instalador em produção foi reiniciada durante as tentativas deste ambiente.
