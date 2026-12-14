@@ -10,6 +10,14 @@ struct GalleryStorageSheet: View {
     @State private var progress: GalleryStorageProgress?
     @State private var work: Task<Void, Never>?
     @State private var done: Set<String> = []
+    @State private var issues: [BatchIssue] = []
+
+    private struct BatchIssue: Identifiable {
+        let id: String
+        let position: Int
+        let reason: String
+    }
+
     @ObservedObject private var identity = BusinessIdentity.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
@@ -63,6 +71,13 @@ struct GalleryStorageSheet: View {
                         }
                     }
                 }
+                if work == nil && !issues.isEmpty {
+                    DisclosureGroup("Itens que precisam de atenção") {
+                        ForEach(issues) { issue in
+                            LabeledContent("Foto \(issue.position)", value: issue.reason)
+                        }
+                    }
+                }
                 if work != nil {
                     Button("Cancelar operação", role: .cancel) { work?.cancel() }
                 } else if progress?.complete != true {
@@ -103,9 +118,13 @@ struct GalleryStorageSheet: View {
                 if !batch.offline { NotificationCenter.default.post(name: CloudGalleryCatalog.deliveryChanged, object: nil) }
             }
             var state = GalleryStorageProgress(total: batch.rows.count, completed: done.count)
+            issues = []
             progress = state
             let maintenance = GalleryStorageTransfer.Maintenance()
-            for row in batch.rows where !done.contains(row.id) {
+            for (index, row) in batch.rows.enumerated() where !done.contains(row.id) {
+                func recordIssue(_ reason: String) {
+                    issues.append(.init(id: row.id, position: index + 1, reason: reason))
+                }
                 do {
                     try Task.checkCancellation()
                     try await GalleryStorageTransfer.process(row, batch: batch, destination: destination,
@@ -113,15 +132,31 @@ struct GalleryStorageSheet: View {
                     done.insert(row.id)
                     state.completed += 1
                 } catch is CancellationError { state.cancelled = true; break }
-                catch GalleryOfflineStore.Failure.unsupported { state.ignored += 1 }
-                catch GalleryOfflineStore.Failure.noSpace { state.noSpace = true; state.failures += 1; break }
-                catch GoogleDriveArchive.ArchiveError.insufficientStorage, OneDriveArchive.Failure.http(507) {
-                    state.noSpace = true; state.failures += 1; break
-                }
-                catch {
+                catch GalleryOfflineStore.Failure.unsupported {
+                    state.ignored += 1
+                    recordIssue("Indisponível para esta operação")
+                } catch GalleryOfflineStore.Failure.unauthorized {
                     state.failures += 1
-                    if (error as NSError).code == NSFileWriteOutOfSpaceError { state.noSpace = true; break }
+                    recordIssue("Acesso não confirmado")
+                } catch GalleryOfflineStore.Failure.noSpace {
+                    state.noSpace = true
+                    state.failures += 1
+                    recordIssue("Sem espaço no iPhone")
+                    break
+                } catch GoogleDriveArchive.ArchiveError.insufficientStorage, OneDriveArchive.Failure.http(507) {
+                    state.noSpace = true
+                    state.failures += 1
+                    recordIssue("Sem espaço no destino")
+                    break
+                } catch {
                     if Task.isCancelled { state.cancelled = true; break }
+                    state.failures += 1
+                    if (error as NSError).code == NSFileWriteOutOfSpaceError {
+                        state.noSpace = true
+                        recordIssue("Sem espaço no iPhone")
+                        break
+                    }
+                    recordIssue("Não foi possível concluir")
                 }
                 progress = state
                 await Task.yield()

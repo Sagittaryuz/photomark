@@ -1218,12 +1218,23 @@ struct CameraScreen: View {
             returnToCamera()
             openGallery()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .momentraOpenCamera).receive(on: RunLoop.main)) { _ in
-            returnToCamera()
-            profileLocations.beginSession(); profileLocationReady = false
-            location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas); resolveLocationProfile()
-            camera.start()
+        .onChange(of: lockedCameraGallery.cameraPending, initial: true) { _, pending in
+            guard pending else { return }
+            lockedCameraGallery.cameraPending = false
+            resumeCompleteCamera()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .momentraOpenCamera).receive(on: RunLoop.main)) { _ in
+            resumeCompleteCamera()
+        }
+    }
+
+    private func resumeCompleteCamera() {
+        returnToCamera()
+        profileLocations.beginSession()
+        profileLocationReady = false
+        location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas)
+        resolveLocationProfile()
+        camera.start()
     }
 
     private func returnToCamera() {

@@ -40,6 +40,7 @@ enum LockedProfileResolutionPolicy {
 enum LockedCameraLaunchRoute {
     static let destinationKey = "photomark.capture.destination"
     static let gallery = "gallery"
+    static let camera = "camera"
 
     static func opensGallery(_ userInfo: [AnyHashable: Any]?) -> Bool {
         userInfo?[destinationKey] as? String == gallery

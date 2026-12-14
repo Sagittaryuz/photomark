@@ -5,6 +5,7 @@ import LockedCameraCapture
 @MainActor final class LockedCameraGalleryRouter: ObservableObject {
     static let shared = LockedCameraGalleryRouter()
     @Published var pending = false
+    @Published var cameraPending = false
 }
 
 @main
@@ -54,7 +55,7 @@ private struct LockedCameraReturnHandler: ViewModifier {
                 if LockedCameraLaunchRoute.opensGallery(activity.userInfo) {
                     LockedCameraGalleryRouter.shared.pending = true
                 } else {
-                    NotificationCenter.default.post(name: .momentraOpenCamera, object: nil)
+                    LockedCameraGalleryRouter.shared.cameraPending = true
                 }
             }
         } else { content }
