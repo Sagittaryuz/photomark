@@ -7,6 +7,7 @@ import OSLog
 import UniformTypeIdentifiers
 
 final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, AVCaptureFileOutputRecordingDelegate {
+    private static let photoTiming = Logger(subsystem: "br.com.momentra", category: "PhotoPerformance")
     let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "br.com.momentra.camera.session")
     private let photoOutput = AVCapturePhotoOutput()
@@ -27,6 +28,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         let settingsID: Int64
         let id: UUID
         let capturedAt: Date
+        let requestedUptime: TimeInterval
         let snapshot: StampSnapshot?
         let aspect: PhotoAspect
         let style: MomentraPhotoStyle
@@ -87,6 +89,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
     @Published var flashMode: AVCaptureDevice.FlashMode = .off
 
     func start(resetToRearWide: Bool = false) {
+        let requestedUptime = ProcessInfo.processInfo.systemUptime
         queue.async {
             if resetToRearWide { self.needsRearWideReset = true }
             self.wantsSession = true
@@ -95,14 +98,14 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                 self.queue.async {
                     guard self.wantsSession else { return }
                     guard allowed else { self.report("Permita o acesso à câmera nos Ajustes do iPhone."); return }
-                    self.startAuthorizedSession()
+                    self.startAuthorizedSession(requestedUptime: requestedUptime)
                 }
             }
         }
     }
 
     // All camera changes and readiness publication are serialized with capture.
-    private func startAuthorizedSession() {
+    private func startAuthorizedSession(requestedUptime: TimeInterval? = nil) {
         guard wantsSession, AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { return }
         if needsRearWideReset && (pendingPhoto != nil || movieOutput.isRecording || startingRecording || stopRequested) { return }
         do {
@@ -120,8 +123,12 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                 }
             }
             needsRearWideReset = false
-            if !session.isRunning { session.startRunning() }
+            let wasRunning = session.isRunning
+            if !wasRunning { session.startRunning() }
             let running = session.isRunning
+            if running, !wasRunning, let requestedUptime {
+                Self.photoTiming.info("camera_ready_ms=\(Self.milliseconds(since: requestedUptime), privacy: .public)")
+            }
             DispatchQueue.main.async { self.ready = running }
         } catch {
             DispatchQueue.main.async { self.ready = false }
@@ -226,6 +233,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
     func capture(snapshot: StampSnapshot?, aspect: PhotoAspect, saveToPhotos: Bool, style: MomentraPhotoStyle = .natural, styleAdjustments: PhotoStyleAdjustments = .init(), profile: CaptureProfileTag? = nil, archivePlan: CloudDeliveryPlan? = nil, businessTarget: BusinessCaptureTarget? = nil, sessionID: UUID? = nil, mirrorFrontPhoto: Bool = false) {
         guard canStartPhoto() else { return }
         isCapturing = true
+        let requestedUptime = ProcessInfo.processInfo.systemUptime
         let selectedFlash = flashMode
         let capturedAt = snapshot?.capturedAt ?? Date()
         queue.async {
@@ -240,7 +248,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             let settings = AVCapturePhotoSettings()
             PhotoResolution.prepare(settings, output: self.photoOutput, device: self.input?.device)
             self.pendingPhoto = PhotoRequest(settingsID: settings.uniqueID, id: UUID(), capturedAt: capturedAt,
-                                             snapshot: snapshot, aspect: aspect, style: style, styleAdjustments: styleAdjustments, saveToPhotos: saveToPhotos,
+                                             requestedUptime: requestedUptime, snapshot: snapshot, aspect: aspect, style: style, styleAdjustments: styleAdjustments, saveToPhotos: saveToPhotos,
                                              profile: profile, archivePlan: archivePlan, businessTarget: businessTarget, sessionID: sessionID)
             self.applyCaptureRotation(to: connection)
             if connection.isVideoMirroringSupported {
@@ -557,6 +565,9 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         queue.async {
             guard self.pendingPhoto?.settingsID == settingsID else { return }
             self.pendingPhotoData = data
+            if let request = self.pendingPhoto, let data {
+                Self.photoTiming.info("photo_callback_ms=\(Self.milliseconds(since: request.requestedUptime), privacy: .public) captured_bytes=\(data.count, privacy: .public)")
+            }
         }
     }
 
@@ -574,7 +585,6 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             }
             DispatchQueue.main.async {
                 self.beginPhotoWork()
-                self.isCapturing = false
             }
             self.photoStagingQueue.async { self.stagePhoto(data, request: request) }
         }
@@ -601,6 +611,10 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         }
     }
 
+    private static func milliseconds(since uptime: TimeInterval) -> Int {
+        Int(max(0, ProcessInfo.processInfo.systemUptime - uptime) * 1000)
+    }
+
     private func stagePhoto(_ data: Data, request: PhotoRequest) {
         let base: URL
         let original: URL
@@ -616,11 +630,14 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             original = originals.appendingPathComponent(request.id.uuidString + "." + suffix)
             try data.write(to: original, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
+            DispatchQueue.main.async { self.isCapturing = false }
             report("Não foi possível preservar a foto original. Libere espaço e tente novamente.")
             finishPhotoWork()
             return
         }
         DispatchQueue.main.async {
+            Self.photoTiming.info("original_saved_and_shutter_ready_ms=\(Self.milliseconds(since: request.requestedUptime), privacy: .public)")
+            self.isCapturing = false
             PhotoStyleOrder.recordCapture(request.style, at: request.capturedAt)
             self.capturedPhoto.send(())
         }
@@ -706,6 +723,23 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             finishPhotoWork()
             return
         }
+        Self.photoTiming.info("processed_saved_ms=\(Self.milliseconds(since: request.requestedUptime), privacy: .public) processed_bytes=\(rendered.count, privacy: .public)")
+        let processedSource = CGImageSourceCreateWithData(rendered as CFData, nil)
+        if let processedSource,
+           let properties = CGImageSourceCopyPropertiesAtIndex(processedSource, 0, nil) as? [String: Any],
+           let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
+           let height = properties[kCGImagePropertyPixelHeight as String] as? Int {
+            Self.photoTiming.info("processed_dimensions=\(width, privacy: .public)x\(height, privacy: .public)")
+        }
+        if let source = processedSource,
+           let preview = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+               kCGImageSourceCreateThumbnailFromImageAlways: true,
+               kCGImageSourceCreateThumbnailWithTransform: true,
+               kCGImageSourceThumbnailMaxPixelSize: 1200
+           ] as CFDictionary) {
+            let capture = CapturePreview(image: UIImage(cgImage: preview), file: processed, sessionID: request.sessionID)
+            DispatchQueue.main.async { self.completedPhoto.send(capture) }
+        }
         var archiveReady = false
         if staged.archiveQueued {
             do {
@@ -728,15 +762,6 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                     }
                 }
             } catch { report("A cópia sem carimbo ficou em Capturas porque não foi possível removê-la.") }
-        }
-        if let source = CGImageSourceCreateWithData(rendered as CFData, nil),
-           let preview = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-               kCGImageSourceCreateThumbnailFromImageAlways: true,
-               kCGImageSourceCreateThumbnailWithTransform: true,
-               kCGImageSourceThumbnailMaxPixelSize: 1200
-           ] as CFDictionary) {
-            let capture = CapturePreview(image: UIImage(cgImage: preview), file: processed, sessionID: request.sessionID)
-            DispatchQueue.main.async { self.completedPhoto.send(capture) }
         }
         NotificationCenter.default.post(name: .momentraLocalCaptureChanged, object: nil)
         if archiveReady || businessReady {

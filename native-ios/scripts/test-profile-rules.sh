@@ -23,4 +23,6 @@ SWIFT
 cp MomentraTests/ProfileLocationRulesTests.swift "$tmp/Tests/ProfileTests/"
 cp Momentra/GalleryMotion.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/CameraGallerySwipeTests.swift "$tmp/Tests/ProfileTests/"
+sed '/^#if canImport(AVFoundation)/,$d' Momentra/PhotoResolution.swift > "$tmp/Sources/Momentra/PhotoResolution.swift"
+cp MomentraTests/PhotoResolutionTests.swift "$tmp/Tests/ProfileTests/"
 swift test --package-path "$tmp"

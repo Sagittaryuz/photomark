@@ -38,13 +38,13 @@ extension PhotoResolution {
         if let device, let target = largest(device.activeFormat.supportedMaxPhotoDimensions,
             ceiling: output.maxPhotoDimensions, dimensions: { ($0.width, $0.height) }) {
             settings.maxPhotoDimensions = target
-            log.debug("requested \(target.width)x\(target.height) front \(device.position == .front) zoom \(Double(device.videoZoomFactor))")
+            log.info("requested \(target.width)x\(target.height) front \(device.position == .front) zoom \(Double(device.videoZoomFactor))")
         }
     }
 
     static func resolved(_ photo: AVCapturePhoto) {
         let actual = photo.resolvedSettings.photoDimensions
-        log.debug("resolved \(actual.width)x\(actual.height)")
+        log.info("resolved \(actual.width)x\(actual.height)")
     }
 }
 #endif

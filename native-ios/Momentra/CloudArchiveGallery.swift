@@ -1,3 +1,4 @@
+import OSLog
 import ImageIO
 import CoreLocation
 import SwiftUI
@@ -781,6 +782,8 @@ fileprivate final class ArchiveGalleryImages: ObservableObject {
         let accounts = CloudArchiveAccounts.shared
         func current() -> Bool { accounts.accounts.contains { $0.id == destination } }
         guard current() else { throw CancellationError() }
+        let start = ProcessInfo.processInfo.systemUptime
+        let log = Logger(subsystem: "br.com.momentra", category: "GalleryPerformance")
         let data = try await GalleryCaptureRead.retryTransient {
             let token = try await accounts.accessToken(for: self.destination)
             let version: String
@@ -796,16 +799,23 @@ fileprivate final class ArchiveGalleryImages: ObservableObject {
             // the provider while metadata and the thumbnail are being finalized.
             let fields = ["cloud", "cloud/\(photo.favoriteKey(in: self.destination))/\(photo.profile?.historicalKey ?? "none")/\(photo.profile?.organizationID?.uuidString ?? "-")/\(version)"]
             let disk = GalleryOriginalStore.shared
-            if let cached = await disk.read(fields, expectedSHA: transfer?.fingerprint.sha256) { return cached }
+            if let cached = await disk.read(fields, expectedSHA: transfer?.fingerprint.sha256) {
+                log.info("original_disk_hit=1 original_network_bytes=0")
+                return cached
+            }
             if let transfer, let root,
                let data = await Task.detached(priority: .userInitiated, operation: {
                    GalleryCaptureRead.latestProcessed(transfer, root: root)
                }).value {
                 await disk.save(data, fields: fields + [transfer.fingerprint.sha256])
+                log.info("original_staged_hit=1 original_network_bytes=0")
                 return data
             }
             if let transfer, let cached = await disk.read(fields + [transfer.fingerprint.sha256],
-                                                          expectedSHA: transfer.fingerprint.sha256) { return cached }
+                                                          expectedSHA: transfer.fingerprint.sha256) {
+                log.info("original_disk_hit=1 original_network_bytes=0")
+                return cached
+            }
             try Task.checkCancellation()
             let file = try await self.download(photo, accessToken: token)
             defer { try? FileManager.default.removeItem(at: file) }
@@ -818,11 +828,13 @@ fileprivate final class ArchiveGalleryImages: ObservableObject {
             }.value
             try Task.checkCancellation()
             guard current() else { throw CancellationError() }
+            log.info("original_network_bytes=\(bytes.count, privacy: .public)")
             await disk.save(bytes, fields: fields)
             return bytes
         }
         try Task.checkCancellation()
         guard current() else { throw CancellationError() }
+        log.info("original_open_ms=\(Int((ProcessInfo.processInfo.systemUptime - start) * 1000), privacy: .public)")
         return data
     }
 
