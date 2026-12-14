@@ -6,6 +6,7 @@ struct GalleryPhotoInformation<Controls: View>: View {
     let date: Date?
     let origin: String
     let profile: CaptureProfileTag?
+    let allowsExternalSearch: Bool
     let failed: Bool
     let retry: () -> Void
     @ViewBuilder let controls: () -> Controls
@@ -14,6 +15,9 @@ struct GalleryPhotoInformation<Controls: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if allowsExternalSearch, let photo {
+                    GalleryPhotoSearchActions(image: photo.image)
+                }
                 if let caption = photo?.details.caption { card { Text(caption) } }
                 card {
                     HStack(alignment: .top) {

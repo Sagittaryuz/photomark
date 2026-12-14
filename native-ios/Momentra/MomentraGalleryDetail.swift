@@ -121,7 +121,8 @@ struct MomentraGalleryDetail: View {
                 GalleryDetailGrid(items: rows, choose: { selection = $0.id }) { thumbnail($0) }
             } else if route == .information, isPhoto, let row {
                 GalleryPhotoInformation(photo: loaded, date: row.date, origin: current?.displaySource ?? "Google Drive • Acervo privado",
-                    profile: current?.profile, failed: failed, retry: { reader.retry += 1 }) { controls(current) }
+                    profile: current?.profile, allowsExternalSearch: current?.personalPinKey != nil,
+                    failed: failed, retry: { reader.retry += 1 }) { controls(current) }
             } else if let current { sheet(route, item: current) }
         }
         .alert("Photomark", isPresented: Binding(get: { message != nil && panel == nil },
