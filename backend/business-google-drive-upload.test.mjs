@@ -13,6 +13,28 @@ test('starts a marked resumable upload and rejects an untrusted session URL', as
   await assert.rejects(startGoogleDriveUpload({ ...args, fetchImpl: async () => ({ status: 200, headers: new Headers({ location: 'https://evil.example/upload' }) }) }), /invalid-upload-session/);
 });
 
+test('confirms a canonical empty session before accepting a decorated Drive location', async () => {
+  const base = { accessToken: 'synthetic', folderId: 'folder', name: 'photo.jpg', mimeType: 'image/jpeg',
+    totalBytes: 3, marker: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' };
+  let puts = 0;
+  const fixture = (location, status = 308) => async (url, options) => {
+    if (options.method === 'POST') return new Response(null, { status: 200, headers: { location } });
+    puts++;
+    assert.equal(url, session);
+    assert.equal(options.method, 'PUT');
+    assert.equal(options.headers['content-range'], 'bytes */3');
+    assert.equal(options.headers['content-length'], '0');
+    assert.equal(options.body, undefined);
+    return new Response(null, { status });
+  };
+  assert.deepEqual(await startGoogleDriveUpload({ ...base, fetchImpl: fixture(session + '&transport=provider') }), { session });
+  assert.equal(puts, 1);
+  await assert.rejects(startGoogleDriveUpload({ ...base, fetchImpl: fixture(session + '&transport=provider', 404) }), /upload-start-unconfirmed/);
+  await assert.rejects(startGoogleDriveUpload({ ...base, fetchImpl: fixture(session + '&upload_id=other') }), /invalid-upload-session/);
+  await assert.rejects(startGoogleDriveUpload({ ...base, fetchImpl: fixture(session.replace('www.googleapis.com', 'other.invalid') + '&transport=provider') }), /invalid-upload-session/);
+  assert.equal(puts, 2);
+});
+
 test('accepts a PNG original without accepting unrelated content types', async () => {
   const args = { accessToken: 'private', folderId: 'folder', name: 'photo.png', mimeType: 'image/png', totalBytes: 8, marker };
   const fetchImpl = async (_, options) => {
