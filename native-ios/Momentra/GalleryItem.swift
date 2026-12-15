@@ -48,6 +48,16 @@ struct GalleryItem: Identifiable {
         var usesInternalDrive = false
     }
 
+    static func thumbnailBadges(_ badges: [StorageBadge]) -> [StorageBadge] {
+        var hasLocalBadge = false
+        return badges.filter { badge in
+            guard badge.origin == .local else { return true }
+            guard !hasLocalBadge else { return false }
+            hasLocalBadge = true
+            return true
+        }
+    }
+
     var photoIdentity: String? {
         let captureID: UUID?
         let variant: String

@@ -16,7 +16,8 @@ struct GalleryStorageBadges: View {
     }
 
     var body: some View {
-        let badges = displayedBadges
+        let allBadges = displayedBadges
+        let badges = GalleryItem.thumbnailBadges(allBadges)
         ViewThatFits(in: .horizontal) {
             row(badges[...]).fixedSize()
             GeometryReader { proxy in
@@ -31,7 +32,7 @@ struct GalleryStorageBadges: View {
         }
         .padding(4)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(badges.map { badge in
+        .accessibilityLabel(allBadges.map { badge in
             guard let id = captureID, let state = progress.destinations[id]?[badge.id], state.fraction < 1 else { return badge.label }
             return "\(badge.label), envio \(Int(state.fraction * 100)) por cento"
         }.joined(separator: ", "))
