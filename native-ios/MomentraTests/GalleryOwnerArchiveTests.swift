@@ -37,6 +37,9 @@ final class GalleryOwnerArchiveTests: XCTestCase {
         XCTAssertEqual(count(try refreshed("other", org, 0), retaining: current), 55)
         XCTAssertEqual(count(nil, retaining: current), 55)
         let back = try refreshed("owner", org, 1)
+        XCTAssertTrue(back.sharesScope(with: current))
+        XCTAssertFalse(try refreshed("other", org, 1).sharesScope(with: current))
+        XCTAssertFalse(try refreshed("owner", other, 1).sharesScope(with: current))
         XCTAssertEqual(count(back, retaining: current), 55)
         XCTAssertEqual(count(back, retaining: back), 838)
     }

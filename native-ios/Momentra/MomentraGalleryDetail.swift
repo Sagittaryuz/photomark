@@ -9,6 +9,7 @@ struct MomentraGalleryDetail: View {
     }
 
     let archive: [GalleryOwnerPhoto]
+    let revalidatingPrivateArchive: Bool
     @StateObject private var reader = GalleryPhotoReader()
     @ObservedObject private var identity = BusinessIdentity.shared
     @ObservedObject private var accounts = CloudArchiveAccounts.shared
@@ -31,10 +32,12 @@ struct MomentraGalleryDetail: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(items: [GalleryItem], initialID: String, archive: [GalleryOwnerPhoto], profiles: [StampProfile], activeProfileID: UUID,
+    init(items: [GalleryItem], initialID: String, archive: [GalleryOwnerPhoto], revalidatingPrivateArchive: Bool = false,
+         profiles: [StampProfile], activeProfileID: UUID,
          isFavorite: @escaping (GalleryItem) -> Bool, favorite: @escaping (GalleryItem) async throws -> Void,
          onTrash: @escaping (GalleryItem) -> Void, onSavedCopy: @escaping () -> Void) {
         self.archive = archive
+        self.revalidatingPrivateArchive = revalidatingPrivateArchive
         self.profiles = profiles
         self.activeProfileID = activeProfileID
         self.isFavorite = isFavorite
@@ -114,7 +117,10 @@ struct MomentraGalleryDetail: View {
         }
         .onChange(of: identity.userID) { _, _ in dismiss() }
         .onChange(of: rows.map(\.id)) { _, ids in
-            if !ids.contains(selection), phase == .active { dismiss() }
+            if phase == .active && !revalidatingPrivateArchive && !ids.contains(selection) { dismiss() }
+        }
+        .onChange(of: revalidatingPrivateArchive) { _, revalidating in
+            if phase == .active && !revalidating && !rows.contains(where: { $0.id == selection }) { dismiss() }
         }
         .sheet(item: $panel, onDismiss: { panel = afterInfo; afterInfo = nil }) { route in
             if route == .grid {

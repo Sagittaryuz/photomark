@@ -24,9 +24,12 @@ struct GalleryArchiveRequest: Equatable {
     // Manual refresh changes only the request generation. Activation, owner
     // and tenant membership must still match to retain an authorized projection.
     func canRetain(_ previous: Self?) -> Bool {
+        sharesScope(with: previous) && activation == previous?.activation
+    }
+
+    func sharesScope(with previous: Self?) -> Bool {
         guard let previous else { return false }
-        return owner == previous.owner && organizations == previous.organizations &&
-            activation == previous.activation
+        return owner == previous.owner && organizations == previous.organizations
     }
 
     func accepts(_ response: Self, currentLoad: UUID, responseLoad: UUID) -> Bool {

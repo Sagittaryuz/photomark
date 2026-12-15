@@ -110,22 +110,26 @@ struct OriginalsView: View {
     }
 
     private var archiveRequest: GalleryArchiveRequest? {
+        scenePhase == .active ? archiveScope : nil
+    }
+
+    private var archiveScope: GalleryArchiveRequest? {
         GalleryArchiveRequest(user: business.userID, verified: business.emailVerified,
             profileUser: stampProfiles.organizationIdentityUserID,
             profiles: Set(stampProfiles.organizationProfiles.map(\.id)),
             selected: profile, corporate: profileScope == .organization && historicalScope == nil,
-            eligible: scenePhase == .active && (tab == .captures || tab == .map) && destination == nil &&
+            eligible: (tab == .captures || tab == .map) && destination == nil &&
                 (origin == nil || origin == .google) && uploadFilter != .pending,
             refresh: manualRefreshGeneration, activation: ownerActivation)
     }
 
     @MainActor private func loadOwnerArchive(_ request: GalleryArchiveRequest?) async {
-        guard archiveRequest == request, !Task.isCancelled else { return }
+        guard scenePhase == .active, archiveRequest == request, !Task.isCancelled else { return }
         if request != nil, loadedArchive == request, !ownerError { return }
         if request == nil, loadedArchive == nil, !ownerLoading, !ownerError { return }
         let loadID = UUID()
         ownerLoadID = loadID
-        if request?.canRetain(loadedArchive) != true {
+        if request?.sharesScope(with: loadedArchive) != true {
             ownerDetail = nil
             ownerPhotos = []
             loadedArchive = nil
@@ -181,7 +185,7 @@ struct OriginalsView: View {
             let transient = (error as? URLError).map {
                 [.resourceUnavailable, .timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost].contains($0.code)
             } ?? (error is GalleryPreviewQueue.Throttled)
-            if !transient || step == "sessão" {
+            if !transient || step == "sessão" || request.canRetain(loadedArchive) == false {
                 ownerDetail = nil
                 ownerPhotos = []
                 loadedArchive = nil
@@ -256,7 +260,10 @@ struct OriginalsView: View {
                   request?.canRetain(loadedArchive) == true else { return nil }
             return entry
         }
+        let revalidating = archiveScope?.sharesScope(with: loadedArchive) == true &&
+            request?.canRetain(loadedArchive) != true
         return MomentraGalleryDetail(items: items, initialID: initialID, archive: archive,
+                                  revalidatingPrivateArchive: revalidating,
                                   profiles: stampProfiles.availableProfiles, activeProfileID: stampProfiles.selected.id,
                                   isFavorite: isFavorite, favorite: toggleFavorite,
                                   onTrash: { item in
@@ -427,12 +434,12 @@ struct OriginalsView: View {
         } catch { return }
     }
 
-    private func galleryObserved(items: [GalleryItem]) -> some View {
+    private func galleryPrivateArchive(items: [GalleryItem]) -> some View {
         galleryMain(items: items)
         .background(.black)
         .preferredColorScheme(.dark)
         .onReceive(NotificationCenter.default.publisher(for: GalleryOwnerPhoto.accessDenied)) { notice in
-            guard let row = notice.object as? GalleryOwnerPhoto, row.allowed(by: archiveRequest) else { return }
+            guard let row = notice.object as? GalleryOwnerPhoto, row.allowed(by: archiveScope) else { return }
             ownerLoadID = UUID()
             ownerLoading = false
             ownerPhotos = []
@@ -450,6 +457,10 @@ struct OriginalsView: View {
             if let request { await prefetch(request) }
         }
         .task(id: archiveRequest) { [request = archiveRequest] in await loadOwnerArchive(request) }
+    }
+
+    private func galleryCatalog(items: [GalleryItem]) -> some View {
+        galleryPrivateArchive(items: items)
         .task(id: reloadVersion) {
             guard loadedLocalVersion != reloadVersion else { return }
             await reloadLocal(version: reloadVersion)
@@ -476,8 +487,9 @@ struct OriginalsView: View {
             catalogLoaded = false
             updateProjection()
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { reloadVersion += 1; cloudActivation += 1; ownerActivation += 1 }
+        .onChange(of: scenePhase) { previous, phase in
+            if previous == .active && phase != .active { ownerActivation += 1 }
+            if phase == .active { reloadVersion += 1; cloudActivation += 1 }
         }
         .onReceive(NotificationCenter.default.publisher(for: CloudGalleryCatalog.deliveryChanged)) { _ in
             catalogLoaded = false
@@ -487,6 +499,10 @@ struct OriginalsView: View {
         .onReceive(NotificationCenter.default.publisher(for: .momentraLocalCaptureChanged).receive(on: RunLoop.main)) { _ in
             reloadVersion += 1
         }
+    }
+
+    private func galleryObserved(items: [GalleryItem]) -> some View {
+        galleryCatalog(items: items)
         .onChange(of: tab) { _, _ in
             resetSelection()
             openedAtNewest = true
