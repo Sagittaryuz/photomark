@@ -57,11 +57,11 @@ test('exclude personal, untagged, shared, moved, deleted and ordinary team files
 import { privateArchiveReader, fingerprint } from './business-owner-reader.mjs';
 import { createBusinessHandler } from './business-http.mjs';
 
-async function fixture() {
+async function fixture(legacyProfileID) {
   const state = { pageSize:1, tx:records(), files:[file], grants:[], opened:0, requests:[], snapshot:new Set([await fingerprint(file)]) };
   const account = { providerAccountId:'account', ownerPermissionId:'permission', accessToken:'synthetic' };
   const read = privateArchiveReader({
-    transaction: action => action(state.tx), binding:expected, snapshot:state.snapshot, authorize:async () => account,
+    transaction: action => action(state.tx), binding:expected, snapshot:state.snapshot, legacyProfileID, authorize:async () => account,
     fetchImpl: async (url, options) => {
       assert.equal(options.method ?? 'GET','GET');
       assert.equal(options.redirect,'manual');
@@ -96,8 +96,9 @@ async function fixture() {
   return {state, request, account};
 }
 const open = { id:captureID, fileID:file.id, sha256:file.sha256Checksum };
-test('private list and both image routes use read-only provider requests without catalog writes', async () => {
-  const {request,state}=await fixture();
+test('private list and image routes survive a layout replacement with read-only provider requests', async () => {
+  const {request,state}=await fixture(profileID);
+  state.tx.latestProfile=async()=>({organizationId:'org',layoutJSON:JSON.stringify({id:captureID})});
   const result=await (await request('list')).json();
   assert.deepEqual(result.photos,[{...open,createdAt:1795453274000,bytes:4}]);
   for(const kind of ['thumbnail','image']){
@@ -156,8 +157,18 @@ test('only show the owner menu for the same reviewed scope as the reader', async
   ]) assert.equal(await reviewedOwnerScope(dest,latest,who,'org',expected),null);
 });
 
-test('783 synthetic files remain distinct across pages, fit the app response limit and repeat without writes', async()=>{
-  const {state,request}=await fixture();
+test('783 approved files survive a layout replacement across pages without changing write access', async()=>{
+  const {state,request}=await fixture(profileID);
+  state.tx.latestProfile=async()=>({organizationId:'org',layoutJSON:JSON.stringify({id:captureID})});
+  await assert.rejects(ownerArchiveContext(state.tx, owner, 'org', expected), /forbidden/);
+  const forged=await fixture(captureID);
+  forged.state.tx.latestProfile=state.tx.latestProfile;
+  assert.equal((await forged.request('list')).status,403);
+  const moved=await fixture(profileID);
+  moved.state.tx.latestProfile=state.tx.latestProfile;
+  const hierarchy=await moved.state.tx.googleDriveHierarchy();
+  moved.state.tx.googleDriveHierarchy=async()=>({...hierarchy,parentId:'other'});
+  assert.equal((await moved.request('list')).status,403);
   state.files=Array.from({length:783},(_,index)=>({
     ...file,id:'synthetic_'+String(index).padStart(24,'0'),
     name:name.replace(captureID,'bbbbbbbb-bbbb-4bbb-8bbb-'+String(index).padStart(12,'0'))

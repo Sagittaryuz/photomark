@@ -1,7 +1,7 @@
 import { mayAcceptInvitation, mayInvite, mayManage, mayReadPublishedProfile, mayAccessPhoto } from './business-policy.mjs';
 import { validBusinessPhotoName } from './business-onedrive-upload.mjs';
 import { storageFingerprint } from './business-storage-identity.mjs';
-import { reviewedOwnerScope } from './business-owner-archive.mjs';
+import { reviewedOwnerReadScope } from './business-owner-archive.mjs';
 import { googleCaptureDestination } from './business-google-capture-context.mjs';
 import { googleCaptureMarker } from './business-google-capture-marker.mjs';
 
@@ -121,7 +121,7 @@ export class BusinessService {
             try {
               const destination = await googleCaptureDestination(tx, identity, id);
               captureReady = true;
-              ownerArchiveReady = !!await reviewedOwnerScope(destination, latest, identity, id);
+              ownerArchiveReady = !!await reviewedOwnerReadScope(destination, latest, identity, id);
               storageIdentity = await storageFingerprint('googleDrive', destination.storage.providerAccountId, identity.uid);
             } catch (error) {
               if (!['forbidden', 'storage-unavailable'].includes(error?.message)) throw error;

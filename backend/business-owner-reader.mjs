@@ -1,6 +1,6 @@
 import { checkGoogleDriveFolderAccess } from './business-google-drive-access.mjs';
 import { ownerArchiveContext, selectLegacy } from './business-owner-archive.mjs';
-import { reviewed } from './business-owner-snapshot.mjs';
+import { approvedLegacyProfileID, reviewed } from './business-owner-snapshot.mjs';
 
 const drive = 'https://www.googleapis.com/drive/v3/files';
 const fields = 'id,name,mimeType,parents,trashed,shared,ownedByMe,owners(permissionId),driveId,capabilities(canDownload),size,sha256Checksum,appProperties';
@@ -14,9 +14,9 @@ export async function fingerprint(file) {
 }
 
 // No arbitrary paths, provider credentials or owner selectors from the request.
-export function privateArchiveReader({ transaction, authorize, fetchImpl = fetch, snapshot = reviewed, binding }) {
+export function privateArchiveReader({ transaction, authorize, fetchImpl = fetch, snapshot = reviewed, binding, legacyProfileID = approvedLegacyProfileID }) {
   return async (identity, orgID, selection = null) => {
-    const context = () => transaction(tx => ownerArchiveContext(tx, identity, orgID, binding));
+    const context = () => transaction(tx => ownerArchiveContext(tx, identity, orgID, binding, legacyProfileID));
     const current = await context();
     const { scope } = current;
     const account = await authorize(current);
