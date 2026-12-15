@@ -2,9 +2,69 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { firestoreTransactions } from './business-firestore.mjs';
 import { BusinessService } from './business-service.mjs';
+import { googleCaptureDestination } from './business-google-capture-context.mjs';
 
 const encoded = value => Object.fromEntries(Object.entries(value).map(([k, v]) => [k,
   typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : { integerValue: String(v) }]));
+
+function destinationFixture(change = rows => rows) {
+  const calls = [];
+  const org = 'company', owner = 'owner';
+  const storage = { providerAccountId: 'account', ownerPermissionId: 'permission' };
+  const docs = {
+    '': { id: org, ownerId: owner },
+    '/members/owner': { organizationId: org, userId: owner, active: true, role: 'owner' },
+    '/private/google-drive': storage,
+    '/state/google-drive-hierarchy': { ...storage, status: 'ready', ownerId: owner, parentId: 'parent', imagesId: 'images', folderId: 'folder' },
+  };
+  const fetchImpl = async (url, options) => {
+    const action = url.split(':').at(-1), body = JSON.parse(options.body);
+    calls.push({ action, body });
+    if (action === 'beginTransaction') return Response.json({ transaction: 'test' });
+    if (action !== 'batchGet') return Response.json({});
+    assert.equal(body.transaction, 'test');
+    return Response.json(change(body.documents.map(name => {
+      const doc = docs[name.split('/organizations/company')[1]];
+      return doc ? { found: { name, fields: encoded(doc) } } : { missing: name };
+    }).reverse()));
+  };
+  const transaction = firestoreTransactions({ projectId: 'project-123', accessToken: async () => 'test', fetchImpl });
+  const read = () => transaction(tx => googleCaptureDestination(tx, { uid: owner, emailVerified: true }, org));
+  return { calls, read, docs, transaction };
+}
+
+test('Drive destination uses one unordered batch per transaction and rechecks revocation', async () => {
+  const { read, docs, calls } = destinationFixture();
+  assert.equal((await read()).folderId, 'folder');
+  assert.deepEqual(calls.map(c => c.action), ['beginTransaction', 'batchGet', 'commit']);
+  assert.equal(new Set(calls[1].body.documents).size, 5);
+  docs['/members/owner'].active = false;
+  await assert.rejects(read(), /forbidden/);
+  assert.equal(calls.at(-1).action, 'rollback');
+  assert.equal(calls.filter(c => c.action === 'batchGet').length, 2);
+});
+
+test('Drive destination rejects partial, duplicate, ambiguous and cross-organization batch results', async () => {
+  for (const change of [
+    rows => rows.slice(1),
+    rows => [rows[1], ...rows.slice(1)],
+    rows => [{ ...rows[0], found: rows[1].found }, ...rows.slice(1)],
+    rows => [{ missing: rows[0].missing.replace('/company/', '/other/') }, ...rows.slice(1)],
+    rows => [null, ...rows.slice(1)],
+    rows => [{ ...rows[0], error: { code: 403 } }, ...rows.slice(1)],
+  ]) {
+    const { calls, read } = destinationFixture(change);
+    await assert.rejects(read(), /invalid-read/);
+    assert.equal(calls.at(-1).action, 'rollback');
+    assert.ok(!calls.some(c => c.action === 'commit'));
+  }
+});
+
+test('a consistent pair of foreign records cannot authorize the requested organization', async () => {
+  const { read, docs } = destinationFixture();
+  docs[''].id = docs['/members/owner'].organizationId = 'other-company';
+  await assert.rejects(read(), /forbidden/);
+});
 
 test('transaction reads trusted state and atomically writes member, counter and invitation', async () => {
   const calls = [];

@@ -490,23 +490,23 @@ export function createBusinessWorker(env, overrides = {}) {
     ...(overrides.fetchImpl ? { fetchImpl: overrides.fetchImpl } : {}),
     ...(overrides.emulatorOrigin ? { emulatorOrigin: overrides.emulatorOrigin } : {}),
   });
-  return async request => {
+  return async (request, ctx) => {
     if (new URL(request.url).pathname === '/convite') {
       try { if (!await preAuthLimit(request)) return new Response('Indisponível.', { status: 429 }); }
       catch { return new Response('Indisponível.', { status: 503 }); }
       return invitationLanding(request);
     }
-    return api(request);
+    return api(request, ctx);
   };
 }
 
 const workers = new WeakMap();
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     try {
       let handler = workers.get(env);
       if (!handler) { handler = createBusinessWorker(env); workers.set(env, handler); }
-      return await handler(request);
+      return await handler(request, ctx);
     } catch {
       return new Response('{"error":"unavailable"}', { status: 503,
         headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });

@@ -39,14 +39,23 @@ export function firestoreTransactions({ projectId, accessToken, fetchImpl = fetc
     let seatState;
     let activeOrg;
     const path = (org, sub, id) => `${root}/organizations/${segment(org)}${sub ? `/${sub}/${segment(id)}` : ''}`;
-    async function read(name) {
+    async function readMany(documents) {
       if (writes.length) throw new Error('read-after-write');
-      const result = await send(':batchGet', { documents: [name], transaction: txId });
-      if (!Array.isArray(result) || result.length !== 1) throw new Error('invalid-read');
-      if (result[0].missing === name) return null;
-      if (result[0].found?.name !== name) throw new Error('invalid-read');
-      return decode(result[0].found.fields);
+      const result = await send(':batchGet', { documents, transaction: txId });
+      // Firestore may return documents out of order. Never match permissions
+      // by position or treat a truncated response as a missing document.
+      if (!Array.isArray(result) || result.length !== documents.length) throw new Error('invalid-read');
+      const remaining = new Set(documents);
+      const records = new Map();
+      for (const row of result) {
+        if (!row || row.error || Object.hasOwn(row, 'found') === Object.hasOwn(row, 'missing')) throw new Error('invalid-read');
+        const name = Object.hasOwn(row, 'found') ? row.found?.name : row.missing;
+        if (!remaining.delete(name)) throw new Error('invalid-read');
+        records.set(name, row.found ? decode(row.found.fields) : null);
+      }
+      return documents.map(name => records.get(name));
     }
+    const read = async name => (await readMany([name]))[0];
     function put(name, data, currentDocument) {
       writes.push({ update: { name, fields: fields(data) }, ...(currentDocument ? { currentDocument } : {}) });
     }
@@ -70,6 +79,10 @@ export function firestoreTransactions({ projectId, accessToken, fetchImpl = fetc
       },
       organization: org => read(path(org)),
       membership: (org, user) => read(path(org, 'members', user)),
+      googleDestinationRecords: (org, user) => readMany([
+        path(org), path(org, 'members', user), path(org, 'private', 'google-drive'),
+        path(org, 'state', 'google-drive-hierarchy'), path(org, 'googleMemberStorage', user),
+      ]),
       userOrganizations: async userId => {
         if (writes.length) throw new Error('read-after-write');
         const user = segment(userId);

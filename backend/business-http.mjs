@@ -2,7 +2,7 @@
 export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, readArchive, copyPrivate, serviceForIdentity }) {
   const reply = (status, body) => new Response(JSON.stringify(body), { status,
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
-  return async request => {
+  return async (request, ctx) => {
     try {
       if (request.method !== 'POST') return reply(405, { error: 'method-not-allowed' });
       const match = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/invitations(?:\/([A-Za-z0-9_-]{1,128})\/accept)?$/.exec(new URL(request.url).pathname);
@@ -80,6 +80,18 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, r
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return reply(400, { error: 'invalid-body' });
       }
       const service = serviceForIdentity(identity);
+      // Hold the very same authenticated operation across a disconnect. The
+      // response still waits for it, and the normal error handler owns failures.
+      const retain = work => {
+        ctx?.waitUntil?.(work.then(() => {}, () => {}));
+        return work;
+      };
+      const confirmGoogle = async (org, capture, variant, bytes) => {
+        const receipt = await service.verifyGoogleCapture(null, org, capture, variant);
+        if (!Number.isSafeInteger(bytes) || bytes <= 0 || receipt?.state !== 'verified' || receipt.nextOffset !== bytes)
+          throw new Error('upload-verification-unavailable');
+        return receipt;
+      };
       try {
         if (privateRoute) {
           if (!transfer && Object.keys(payload).length) return reply(400,{error:'invalid-body'});
@@ -146,7 +158,13 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, r
         if (uploadChunk) {
           const position = request.headers.get('x-upload-offset');
           if (!position || !/^\d{1,12}$/.test(position) || !Number.isSafeInteger(Number(position))) return reply(400, { error: 'invalid-offset' });
-          return reply(200, await (googleChunk ? service.sendGoogleCaptureChunk(null, uploadChunk[1], uploadChunk[2], uploadChunk[3], Number(position), bytes) : service.sendCaptureChunk(null, uploadChunk[1], uploadChunk[2], uploadChunk[3], Number(position), bytes)));
+          const [,org,capture,variant] = uploadChunk;
+          if (!googleChunk) return reply(200, await service.sendCaptureChunk(null, org, capture, variant, Number(position), bytes));
+          // sendGoogleCaptureChunk commits the remote ID before verification.
+          // Never repeat the PUT when only the receipt remains outstanding.
+          const delivery = service.sendGoogleCaptureChunk(null, org, capture, variant, Number(position), bytes);
+          return reply(200, await retain(delivery.then(status => status.state === 'verifying'
+            ? confirmGoogle(org, capture, variant, status.nextOffset) : status)));
         }
         if (startUpload) {
           if (Object.keys(payload).length) return reply(400, { error: 'invalid-body' });
@@ -156,7 +174,12 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, r
           if (Object.keys(payload).some(key => !['captureId', 'filename', 'byteCount', 'sha256', 'storageIdentity'].includes(key)) ||
               typeof payload.captureId !== 'string' || typeof payload.filename !== 'string' || typeof payload.byteCount !== 'number' ||
               typeof payload.sha256 !== 'string' || (payload.storageIdentity !== undefined && typeof payload.storageIdentity !== 'string')) return reply(400, { error: 'invalid-body' });
-          return reply(200, await (googleReserve ? service.reserveGoogleCapture(null, reserveCapture[1], payload.captureId, payload.filename, payload.byteCount, payload.sha256, payload.storageIdentity) : service.reserveCapture(null, reserveCapture[1], payload.captureId, payload.filename, payload.byteCount, payload.sha256, payload.storageIdentity)));
+          const result = await (googleReserve ? service.reserveGoogleCapture(null, reserveCapture[1], payload.captureId, payload.filename, payload.byteCount, payload.sha256, payload.storageIdentity) : service.reserveCapture(null, reserveCapture[1], payload.captureId, payload.filename, payload.byteCount, payload.sha256, payload.storageIdentity));
+          if (googleReserve && result.state === 'verifying') {
+            await retain(confirmGoogle(reserveCapture[1], result.captureId, result.variant, payload.byteCount));
+            return reply(200, { ...result, state: 'verified' });
+          }
+          return reply(200, result);
         }
         if (removeMember) {
           if (Object.keys(payload).length) return reply(400, { error: 'invalid-body' });
@@ -237,6 +260,8 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, r
           return reply(503, { error: error.message });
         }
         if (error?.message === 'storage-account-change-requires-migration') return reply(409, { error: 'storage-account-change-requires-migration' });
+        if (googleReserve && error?.message === 'storage-configuration-changed')
+          return reply(403, { error: 'operation-not-allowed' });
         if (error?.message === 'mailbox-mismatch') return reply(422, { error: 'mailbox-mismatch' });
         if (error?.message === 'mail-not-configured') return reply(412, { error: 'mail-not-configured' });
         if (['invalid-request', 'invalid-invitation', 'already-member', 'revocation-pending', 'capture-conflict', 'forbidden', 'forbidden-or-full', 'full', 'not-found'].includes(error?.message)) return reply(403, { error: 'operation-not-allowed' });

@@ -5,13 +5,13 @@ import { mayReadPublishedProfile } from './business-policy.mjs';
 export async function googleCaptureDestination(tx, identity, organizationId) {
   if (!identity?.uid || identity.emailVerified !== true || typeof organizationId !== 'string' || !organizationId)
     throw new Error('invalid-request');
-  const org = await tx.organization(organizationId);
-  const member = await tx.membership(organizationId, identity.uid);
-  const storage = await tx.googleDriveCredential(organizationId);
-  const hierarchy = await tx.googleDriveHierarchy(organizationId);
-  const memberStorage = await tx.googleMemberStorage(organizationId, identity.uid);
+  const [org, member, storage, hierarchy, memberStorage] = tx.googleDestinationRecords
+    ? await tx.googleDestinationRecords(organizationId, identity.uid)
+    : await Promise.all([tx.organization(organizationId), tx.membership(organizationId, identity.uid),
+      tx.googleDriveCredential(organizationId), tx.googleDriveHierarchy(organizationId),
+      tx.googleMemberStorage(organizationId, identity.uid)]);
   const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value);
-  if (!mayReadPublishedProfile(identity, org, member)) throw new Error('forbidden');
+  if (org?.id !== organizationId || !mayReadPublishedProfile(identity, org, member)) throw new Error('forbidden');
   if (!validId(storage?.providerAccountId) || !validId(storage?.ownerPermissionId) || hierarchy?.status !== 'ready' ||
       hierarchy.ownerId !== org.ownerId || hierarchy.providerAccountId !== storage.providerAccountId ||
       hierarchy.ownerPermissionId !== storage.ownerPermissionId || !validId(hierarchy.parentId) || !validId(hierarchy.imagesId))

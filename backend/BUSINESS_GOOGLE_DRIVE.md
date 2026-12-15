@@ -1,6 +1,15 @@
 # Armazenamento compartilhado Google Drive
 
-Escopo pendente: o seletor no aplicativo ainda não conecta o Google Drive Business. Não ativar esta opção como funcional antes de concluir e validar os itens abaixo.
+O aplicativo usa o destino empresarial confirmado pelo servidor. Cada captura fica vinculada ao titular, à organização, ao provedor e à pasta confirmada na reserva. O acervo histórico privado continua separado das reservas de envio e da listagem compartilhada.
+
+## Retomada e recibos
+
+- A sessão do Drive pode conter parâmetros adicionais de transporte. Antes de salvar o endereço canônico, confirme o host, o caminho e o identificador, depois verifique a posição com uma consulta sem bytes. Uma resposta incerta não justifica criar outro arquivo.
+- Ao concluir o último bloco, grave primeiro o ID remoto em `verifying`. A mesma requisição autenticada confere novamente o vínculo, as permissões, o marcador de criação, o tamanho e o SHA-256. Só então devolva `verified`. Se houver interrupção, uma nova reserva idêntica retoma a conferência pelo ID gravado. O cliente antigo ainda pode chamar a verificação explícita.
+- O Worker mantém a mesma operação com `waitUntil` dentro da janela oferecida pela plataforma. Um bloco que ainda está no aparelho depende da retomada da fila no iOS.
+- As cinco leituras do destino usam um único `batchGet` dentro de cada transação. Compare os caminhos completos porque a ordem das respostas pode mudar. Exija resultado explícito por documento e recuse repetições, omissões e outras organizações. Não reutilize uma autorização entre transações.
+
+No emulador Firestore, uma entrega sintética em três blocos passou de 88 para 44 requisições ao Firestore, mantendo 66 documentos lidos. A mediana de sete entregas passou de 1.758,2 ms para 605,5 ms com o provedor simulado. Na reprodução de 37 capturas com interrupções, duas verificações foram retomadas e dois envios parciais continuaram do ponto salvo. Duas passagens resultaram em 37 objetos, 37 recibos e zero bytes retransmitidos. Acompanhe a fila real separadamente.
 
 ## Privacidade
 
@@ -9,7 +18,7 @@ Escopo pendente: o seletor no aplicativo ainda não conecta o Google Drive Busin
 - Revogação deve retirar o acesso do membro e ser confirmada antes de declarar a operação concluída. Serializar modificações de permissões da mesma pasta, pois a API não suporta alterações simultâneas confiáveis.
 - Não incluir tokens, nomes de arquivos, e-mails ou respostas brutas do provedor em logs. Não enviar convites em testes sem instrução explícita.
 
-## Integração a implementar e validar
+## Verificações de integração
 
 1. Autorizar separadamente a conta Google da organização para os arquivos utilizados pelo aplicativo. Conferir o escopo `drive.file`, a identidade do proprietário e se pastas existentes foram explicitamente disponibilizadas ao aplicativo; esse escopo não dá acesso automático a todo o Drive.
 2. Criar e verificar a hierarquia sem renomear ou mover fotos existentes. Identificar cada pasta por ID persistido e marcador de criação para evitar colisões. A pasta pessoal anterior permanece intacta.

@@ -170,6 +170,60 @@ test('Google capture routes stay authenticated and dispatch to the Google servic
   assert.deepEqual(calls.at(-1)[6], bytes);
 });
 
+test('an authenticated Google final block finishes one receipt without another client request', async () => {
+  let verified = 0, sent = 0, state = 'uploading', fail;
+  const retained = [];
+  const ctx = { waitUntil: work => retained.push(work) };
+  const handler = createBusinessHandler({ preAuthLimit: async () => true, rateLimit: async () => true,
+    authenticate: async token => token === 'valid.token' ? { uid: 'owner' } : null,
+    serviceForIdentity: identity => ({
+      reserveGoogleCapture: async () => ({ captureId: 'capture', variant: 'stamped', state }),
+      sendGoogleCaptureChunk: async () => { sent++; return { state, nextOffset: 3 }; },
+      sendCaptureChunk: async () => ({ state: 'verifying', nextOffset: 3 }),
+      verifyGoogleCapture: async (...args) => {
+        assert.equal(identity.uid, 'owner');
+        assert.deepEqual(args, [null, 'org', 'capture', 'stamped']);
+        verified++;
+        if (fail) throw new Error(fail);
+        state = 'verified';
+        return { state, nextOffset: 3 };
+      },
+    }) });
+  const chunk = (route = 'google-captures', token = 'valid.token') => new Request(
+    'https://example.test/v1/organizations/org/' + route + '/capture/stamped/chunk', { method: 'POST',
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/octet-stream',
+        'content-length': '3', 'x-upload-offset': '0' }, body: new Uint8Array([1,2,3]) });
+  const reserve = () => request('/v1/organizations/org/google-captures/reserve',
+    JSON.stringify({ captureId: 'capture', filename: 'test.jpg', byteCount: 3, sha256: 'a'.repeat(64) }));
+  assert.equal((await handler(chunk(undefined, 'invalid'), ctx)).status, 401);
+  assert.equal((await (await handler(chunk('captures'), ctx)).json()).state, 'verifying');
+  assert.equal(retained.length, 0);
+  assert.equal((await (await handler(chunk(), ctx)).json()).state, 'uploading');
+  assert.equal(verified, 0);
+  state = 'verifying';
+  const completed = await handler(chunk(), ctx);
+  assert.deepEqual(await completed.json(), { state: 'verified', nextOffset: 3 });
+  assert.equal(verified, 1);
+  assert.equal(sent, 2);
+  // A lost response must not cause another upload or another verification.
+  assert.equal((await (await handler(reserve(), ctx)).json()).state, 'verified');
+  assert.equal(verified, 1);
+  state = 'verifying';
+  fail = 'upload-integrity-mismatch';
+  const mismatch = await handler(reserve(), ctx);
+  assert.equal(mismatch.status, 503);
+  assert.deepEqual(await mismatch.json(), { error: 'unavailable' });
+  fail = 'forbidden';
+  assert.equal((await handler(reserve(), ctx)).status, 403);
+  fail = null;
+  assert.deepEqual(await (await handler(reserve(), ctx)).json(),
+    { captureId: 'capture', variant: 'stamped', state: 'verified' });
+  assert.equal(sent, 2);
+  assert.equal(verified, 4);
+  assert.ok(retained.length > 0);
+  await Promise.all(retained);
+});
+
 test('owner folder provisioning refuses client supplied identities or folder paths', async () => {
   let calls = 0;
   const handler = createBusinessHandler({ preAuthLimit: async () => true,

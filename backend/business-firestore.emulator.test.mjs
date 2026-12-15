@@ -86,6 +86,68 @@ test('Google capture reservation and verification commit through Firestore trans
   await assert.rejects(service.readCapture(otherIdentity, org, capture, false), /forbidden/);
 });
 
+test('Google HTTP retry confirms an interrupted receipt without retransmitting bytes', { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
+  const origin = `http://${process.env.FIRESTORE_EMULATOR_HOST}`, projectId = 'demo-photomark-business';
+  const transaction = firestoreTransactions({ projectId, accessToken: async () => 'owner', emulatorOrigin: origin });
+  const owner = 'owner-' + randomUUID(), org = randomUUID(), capture = randomUUID();
+  const account = { providerAccountId: 'owner-drive', ownerPermissionId: 'permission' };
+  await transaction(async tx => {
+    await tx.initializeOrganization({ id: org, ownerId: owner, name: 'Equipe', contactEmail: 'owner@example.com' }, 'owner@example.com');
+    await tx.setGoogleDriveCredential(org, { ...account, version: 1, iv: 'iv', ciphertext: 'sealed' });
+    await tx.setGoogleDriveHierarchy(org, { ...account, status: 'ready', ownerId: owner, parentId: 'parent', imagesId: 'images', folderId: 'folder' });
+  });
+  let transfers = 0, checks = 0, user = owner;
+  const limit = { limit: async () => ({ success: true }) };
+  const worker = createBusinessWorker({ PHOTOMARK_FIREBASE_PROJECT_ID: projectId, BUSINESS_OWNER_EMAIL: 'owner@example.com',
+    BUSINESS_IP_LIMIT: limit, BUSINESS_UID_LIMIT: limit }, {
+    authenticate: async () => ({ uid: user, emailVerified: true }), serverAccessToken: async () => 'owner', emulatorOrigin: origin,
+    prepareGoogleUpload: async ({ storage }) => ({ session: { version: 1, iv: 'iv', ciphertext: 'session' },
+      expiresAt: Date.now() + 60000, ownerCredential: storage }),
+    processGoogleUploadChunk: async ({ storage }) => {
+      transfers++;
+      return { state: 'uploaded-unverified', itemId: 'remote-item', ownerCredential: storage };
+    },
+    verifyGoogleUpload: async ({ capture, storage }) => {
+      assert.equal(capture.remoteItemId, 'remote-item');
+      if (++checks === 1) throw new Error('upload-verification-unavailable');
+      return { verified: true, ownerCredential: storage };
+    },
+  });
+  const retained = [];
+  const send = async (route, data) => {
+    const chunk = data instanceof Uint8Array, body = chunk ? data : JSON.stringify(data);
+    return worker(new Request('https://business.test/v1/organizations/' + org + '/google-captures/' + route, {
+      method: 'POST', headers: { authorization: 'Bearer token', 'cf-connecting-ip': '127.0.0.1',
+        'content-length': String(Buffer.byteLength(body)), ...(chunk ? { 'content-type': 'application/octet-stream', 'x-upload-offset': '0' }
+          : { 'content-type': 'application/json' }) }, body,
+    }), { waitUntil: work => retained.push(work) });
+  };
+  const reservation = { captureId: capture, filename: `23-11-2026 - Google Drive - 18-35-02 - ${capture}.1795470002.${org}.VGVzdGU-stamped.jpg`,
+    byteCount: 3, sha256: 'a'.repeat(64), storageIdentity: await storageFingerprint('googleDrive', account.providerAccountId, owner) };
+  const record = () => transaction(tx => tx.capture(org, capture + '-stamped'));
+  assert.equal((await (await send('reserve', reservation)).json()).state, 'reserved');
+  assert.equal((await (await send(capture + '/stamped/start', {})).json()).state, 'uploading');
+  assert.equal((await send(capture + '/stamped/chunk', new Uint8Array([1,2,3]))).status, 503);
+  assert.equal((await record()).state, 'verifying');
+  assert.equal((await record()).remoteItemId, 'remote-item');
+  user = 'other-user';
+  assert.equal((await send('reserve', reservation)).status, 403);
+  user = owner;
+  assert.equal((await send('reserve', { ...reservation, sha256: 'b'.repeat(64) })).status, 403);
+  const mismatch = await send('reserve', { ...reservation, storageIdentity: '0'.repeat(64) });
+  assert.equal(mismatch.status, 403);
+  assert.deepEqual(await mismatch.json(), { error: 'operation-not-allowed' });
+  assert.equal(checks, 1);
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await (await send('reserve', reservation)).json(), { captureId: capture, variant: 'stamped', state: 'verified' });
+  }
+  await Promise.all(retained);
+  assert.equal(retained.length, 2);
+  assert.equal((await record()).state, 'verified');
+  assert.equal(transfers, 1);
+  assert.equal(checks, 2);
+});
+
 test('pagination continues past a full page of other members photos without exposing them', { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
   const origin = `http://${process.env.FIRESTORE_EMULATOR_HOST}`, projectId = 'demo-photomark-business';
   const transaction = firestoreTransactions({ projectId, accessToken: async () => 'owner', emulatorOrigin: origin });
