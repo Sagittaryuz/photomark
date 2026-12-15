@@ -3,19 +3,14 @@ import XCTest
 
 @MainActor
 final class GalleryDuplicateTests: XCTestCase {
-    func testThumbnailShowsOneLocalIconAndKeepsCloudDestinations() {
-        let app = GalleryItem.StorageBadge(id: "local/momentra", origin: .local, label: "Photomark")
-        let photos = GalleryItem.StorageBadge(id: "local/photos", origin: .local, label: "Fotos")
-        let drive = GalleryItem.StorageBadge(id: "google/a", origin: .google, label: "Drive A")
-        let otherDrive = GalleryItem.StorageBadge(id: "google/b", origin: .google, label: "Drive B")
-        let oneDrive = GalleryItem.StorageBadge(id: "oneDrive/c", origin: .oneDrive, label: "OneDrive")
-
-        XCTAssertEqual(GalleryItem.thumbnailBadges([app]).map(\.id), [app.id])
-        XCTAssertEqual(GalleryItem.thumbnailBadges([photos]).map(\.id), [photos.id])
-        XCTAssertEqual(GalleryItem.thumbnailBadges([app, drive, photos, otherDrive, oneDrive]).map(\.id),
-                       [app.id, drive.id, otherDrive.id, oneDrive.id])
-        XCTAssertEqual(GalleryItem.thumbnailBadges([photos, app]).map(\.id), [photos.id])
-        XCTAssertEqual(GalleryItem.thumbnailBadges([drive, oneDrive]).map(\.id), [drive.id, oneDrive.id])
+    func testLocalSourcesUseDifferentThumbnailMarks() {
+        let app = GalleryItem.StorageBadge.photomark
+        let photos = GalleryItem.StorageBadge.photos
+        XCTAssertNotEqual(app.id, photos.id)
+        XCTAssertEqual(app.origin, .local)
+        XCTAssertEqual(photos.origin, .local)
+        XCTAssertTrue(app.usesInternalDrive)
+        XCTAssertFalse(photos.usesInternalDrive)
     }
 
     func testAmbiguousProfileUUIDRequiresMatchingScope() {

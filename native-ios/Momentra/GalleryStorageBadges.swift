@@ -16,8 +16,7 @@ struct GalleryStorageBadges: View {
     }
 
     var body: some View {
-        let allBadges = displayedBadges
-        let badges = GalleryItem.thumbnailBadges(allBadges)
+        let badges = displayedBadges
         ViewThatFits(in: .horizontal) {
             row(badges[...]).fixedSize()
             GeometryReader { proxy in
@@ -32,11 +31,22 @@ struct GalleryStorageBadges: View {
         }
         .padding(4)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(allBadges.map { badge in
+        .accessibilityLabel(badges.map { badge in
             guard let id = captureID, let state = progress.destinations[id]?[badge.id], state.fraction < 1 else { return badge.label }
             return "\(badge.label), envio \(Int(state.fraction * 100)) por cento"
         }.joined(separator: ", "))
         .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private func mark(for badge: GalleryItem.StorageBadge) -> some View {
+        if badge.usesInternalDrive {
+            Image(systemName: GalleryOpenedPhoto.Availability.offline.symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.black)
+        } else {
+            GalleryOriginMark(origin: badge.origin, size: badge.origin == .local ? 14 : 11)
+        }
     }
 
     private func row(_ badges: ArraySlice<GalleryItem.StorageBadge>) -> some View {
@@ -44,11 +54,11 @@ struct GalleryStorageBadges: View {
             ForEach(badges) { badge in
                 let value = captureID.flatMap { progress.destinations[$0]?[badge.id]?.fraction }
                 ZStack(alignment: .bottom) {
-                    GalleryOriginMark(origin: badge.origin, size: badge.origin == .local ? 14 : 11)
+                    mark(for: badge)
                         .grayscale(value == nil || value == 1 ? 0 : 1)
                         .opacity(value == nil || value == 1 ? 1 : 0.35)
                     if let value, value < 1 {
-                        GalleryOriginMark(origin: badge.origin, size: badge.origin == .local ? 14 : 11)
+                        mark(for: badge)
                             .mask(alignment: .bottom) { Rectangle().frame(height: CGFloat(value) * 11) }
                     }
                 }

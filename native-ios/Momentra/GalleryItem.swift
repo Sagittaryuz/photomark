@@ -46,16 +46,10 @@ struct GalleryItem: Identifiable {
         let origin: GalleryOrigin
         let label: String
         var usesInternalDrive = false
-    }
 
-    static func thumbnailBadges(_ badges: [StorageBadge]) -> [StorageBadge] {
-        var hasLocalBadge = false
-        return badges.filter { badge in
-            guard badge.origin == .local else { return true }
-            guard !hasLocalBadge else { return false }
-            hasLocalBadge = true
-            return true
-        }
+        static let photomark = Self(id: "local/momentra", origin: .local, label: "No iPhone · Photomark",
+                                    usesInternalDrive: true)
+        static let photos = Self(id: "local/photos", origin: .local, label: "No iPhone · Fotos")
     }
 
     var photoIdentity: String? {
@@ -126,15 +120,13 @@ struct GalleryItem: Identifiable {
 
     var storageBadges: [StorageBadge] {
         var seen = Set<String>()
-        let hasPhotosCopy = sources.contains { if case .device = $0 { true } else { false } }
         return sources.compactMap { source in
             let badge: StorageBadge
             switch source {
             case .capture:
-                badge = .init(id: "local/momentra", origin: .local, label: "No iPhone · Photomark",
-                              usesInternalDrive: hasPhotosCopy)
+                badge = .photomark
             case .device:
-                badge = .init(id: "local/photos", origin: .local, label: "No iPhone · Fotos")
+                badge = .photos
             case .cloud(let item):
                 let origin: GalleryOrigin = item.provider == .googleDrive ? .google : .oneDrive
                 badge = .init(id: origin.rawValue + "/" + item.destination.accountHash,
