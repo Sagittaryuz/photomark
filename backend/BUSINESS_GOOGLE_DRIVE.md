@@ -9,7 +9,13 @@ O aplicativo usa o destino empresarial confirmado pelo servidor. Cada captura fi
 - O Worker mantém a mesma operação com `waitUntil` dentro da janela oferecida pela plataforma. Um bloco que ainda está no aparelho depende da retomada da fila no iOS.
 - As cinco leituras do destino usam um único `batchGet` dentro de cada transação. Compare os caminhos completos porque a ordem das respostas pode mudar. Exija resultado explícito por documento e recuse repetições, omissões e outras organizações. Não reutilize uma autorização entre transações.
 
-No emulador Firestore, uma entrega sintética em três blocos passou de 88 para 44 requisições ao Firestore, mantendo 66 documentos lidos. A mediana de sete entregas passou de 1.758,2 ms para 605,5 ms com o provedor simulado. Na reprodução de 37 capturas com interrupções, duas verificações foram retomadas e dois envios parciais continuaram do ponto salvo. Duas passagens resultaram em 37 objetos, 37 recibos e zero bytes retransmitidos. Acompanhe a fila real separadamente.
+No emulador Firestore, uma entrega sintética em três blocos passou de 88 para 44 requisições ao Firestore, mantendo 66 documentos lidos. A mediana de sete entregas passou de 1.758,2 ms para 605,5 ms com o provedor simulado. Na reprodução de 37 capturas com interrupções, duas verificações foram retomadas e dois envios parciais continuaram do ponto salvo. Duas passagens resultaram em 37 objetos, 37 recibos e zero bytes retransmitidos.
+
+## Verificação de 15/12/2026
+
+O serviço 4338928 recebeu todo o tráfego. Os 237 testes do pacote, 15 casos de integração e o teste de regras passaram. As nove rotas consultadas recusaram acesso anônimo. O inventário privado foi mantido fora do Git. Nos testes, passe explicitamente o perfil sintético ou `null` para evitar herdar a vinculação privada do pacote.
+
+A conferência de produção comparou o conjunto inicial de capturas, a identidade de armazenamento de cada reserva, os recibos e os metadados dos arquivos. O último recibo do lote foi registrado às 17h43 BRT. Os 37 envios carimbados foram verificados com 37 IDs remotos distintos e 130.211.954 bytes ao todo. Nenhuma reserva desse lote ficou aberta. Preserve a distinção entre presença do arquivo, recibo no servidor e estado exibido no aparelho.
 
 ## Privacidade
 
