@@ -7,14 +7,27 @@ actor GalleryOriginalStore {
     static let shared = GalleryOriginalStore(directory: FileManager.default.urls(for: .cachesDirectory,
         in: .userDomainMask).first?.appendingPathComponent("PhotomarkFull-v1", isDirectory: true))
 
+    static let ownerOriginals = ownerStore("Originals", byteLimit: 4_000_000_000)
+    static let ownerThumbnails = ownerStore("Thumbnails", byteLimit: 256 * 1024 * 1024)
+    static let ownerCoordinates = ownerStore("Coordinates", byteLimit: 4 * 1024 * 1024)
+
+    private static func ownerStore(_ name: String, byteLimit: Int) -> GalleryOriginalStore {
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("PhotomarkPrivateArchive-v1", isDirectory: true)
+            .appendingPathComponent(name, isDirectory: true)
+        return GalleryOriginalStore(directory: folder, byteLimit: byteLimit, countLimit: 2_048, keepsExisting: true)
+    }
+
     private let directory: URL?
     private let byteLimit: Int
     private let countLimit: Int
+    private let keepsExisting: Bool
 
-    init(directory: URL?, byteLimit: Int = 256 * 1024 * 1024, countLimit: Int = 64) {
+    init(directory: URL?, byteLimit: Int = 256 * 1024 * 1024, countLimit: Int = 64, keepsExisting: Bool = false) {
         self.directory = directory
         self.byteLimit = byteLimit
         self.countLimit = countLimit
+        self.keepsExisting = keepsExisting
     }
 
     private func hash(_ data: Data) -> String {
@@ -45,6 +58,16 @@ actor GalleryOriginalStore {
               data.count + 64 <= byteLimit, countLimit > 0 else { return }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if keepsExisting {
+                let existing = entries().filter { $0.url != url }
+                guard existing.count < countLimit, existing.reduce(0, { $0 + $1.size }) + data.count + 64 <= byteLimit else { return }
+                #if os(iOS)
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                var cacheDirectory = directory
+                try cacheDirectory.setResourceValues(values)
+                #endif
+            }
             #if os(iOS)
             let available = try directory.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
             guard let available, available > data.count + 512 * 1024 * 1024 else { return }
@@ -57,22 +80,29 @@ actor GalleryOriginalStore {
             #else
             try contents.write(to: url, options: .atomic)
             #endif
-            _ = trim(clear: false)
+            if !keepsExisting { _ = trim(clear: false) }
         } catch { /* A cache failure must never break viewing. */ }
     }
 
-    func trim(clear: Bool) -> Int {
+    private func entries() -> [(url: URL, date: Date, size: Int)] {
         let fm = FileManager.default
         guard let directory, let files = try? fm.contentsOfDirectory(at: directory,
             includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
-        else { return 0 }
+        else { return [] }
         var entries: [(url: URL, date: Date, size: Int)] = []
         for url in files where url.pathExtension == "full" {
             guard let attrs = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey,
                     .isRegularFileKey, .isSymbolicLinkKey]), attrs.isRegularFile == true, attrs.isSymbolicLink != true else { continue }
             entries.append((url, attrs.contentModificationDate ?? .distantPast, attrs.fileSize ?? 0))
         }
+        return entries
+    }
+
+    func trim(clear: Bool) -> Int {
+        let fm = FileManager.default
+        let entries = entries()
         var bytes = entries.reduce(0) { $0 + $1.size }
+        guard clear || !keepsExisting else { return bytes }
         var count = entries.count
         for entry in entries.sorted(by: { $0.date < $1.date }) {
             if !clear && bytes <= byteLimit && count <= countLimit { break }

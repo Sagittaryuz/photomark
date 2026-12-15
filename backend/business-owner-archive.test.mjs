@@ -111,6 +111,20 @@ test('private list and image routes survive a layout replacement with read-only 
   assert.equal((await request('list',{},false)).status,401);
   assert.equal((await request('list',{folderID:'other'})).status,400);
 });
+test('map locations come only from valid metadata of approved private files', async () => {
+  const {state,request}=await fixture();
+  const location = { latitude:-17.88, longitude:-51.71 };
+  const unapproved = {...file,id:'unreviewed',name:file.name.replace(captureID,profileID),imageMediaMetadata:{location}};
+  state.files=[{...file,imageMediaMetadata:{location}},unapproved];
+  const response=await (await request('list')).json();
+  assert.deepEqual(response.photos.map(photo=>photo.location),[location]);
+  assert.equal(state.opened,0);
+  state.files=[{...file,imageMediaMetadata:{location:{latitude:91,longitude:0}}}];
+  const invalid=await (await request('list')).json();
+  assert.equal(invalid.photos.length,1);
+  assert.equal(invalid.photos[0].location,undefined);
+});
+
 test('zero accessible files, incomplete pages and a collision across pages',async()=>{
   const {state,request}=await fixture();
   state.files=[];

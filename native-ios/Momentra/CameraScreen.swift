@@ -134,6 +134,8 @@ struct CameraScreen: View {
     @State private var pendingArchivePolicy: CloudDeliveryPlan?
     @State private var captureContextTask: Task<Bool, Never>?
     @State private var lastCloudAttempt = Date.distantPast
+    @State private var cloudPass: Task<Void, Never>?
+    @State private var cloudBackgroundTime: UIBackgroundTaskIdentifier = .invalid
     @AppStorage("native.stamp.size") private var stampSize = "regular"
     @AppStorage("native.stamp.position") private var stampPosition = "bottom"
     @AppStorage("native.stamp.horizontal") private var stampHorizontal = "auto"
@@ -224,7 +226,6 @@ struct CameraScreen: View {
     @State private var quickReleasePending = false
     @State private var suppressQuickPhoto = false
     @Environment(\.scenePhase) private var scenePhase
-    @State private var didEnterBackground = false
     @State private var launchMarkID = UUID()
     @State private var showLaunchMark = true
     @State private var launchProfile = CameraStartupProfileState.waiting
@@ -1163,31 +1164,14 @@ struct CameraScreen: View {
                 cloudNetwork.start()
                 let orientation = UIDevice.current.orientation
                 if orientation.isPortrait || orientation.isLandscape { stampDeviceOrientation = orientation }
-                let returningFromBackground = didEnterBackground
-                if returningFromBackground {
-                    didEnterBackground = false
-                    returnToCamera()
-                    mode = .photo
-                    pinchZoom = nil
-                    zoomDrag = nil
-                    beginCameraProfileLaunch()
-                }
                 location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas)
                 resolveLocationProfile()
-                camera.start(resetToRearWide: returningFromBackground)
+                camera.start()
                 refreshAddress(); retryCloudCaptures()
                 Task { await scanSharedPhotos() }
             } else {
                 cloudNetwork.stop()
-                if phase == .background {
-                    didEnterBackground = true
-                    captureSessionID = UUID()
-                    sessionStartedCount = 0
-                    sessionCaptureCount = 0
-                    sessionCaptures.removeAll()
-                    sessionCaptureFiles.removeAll()
-                    location.setEnabled(false)
-                }
+                if phase == .background { location.setEnabled(false) }
                 finishPhotoFlight(); dismissZoomDial(); CloudBackgroundScheduler.scheduleIfNeeded(); cancelCountdown(); camera.stop(); pressure.setEnabled(false); weather.cancel(); addressPreview.clear()
             }
         }
@@ -1238,6 +1222,10 @@ struct CameraScreen: View {
 
     private func resumeCompleteCamera() {
         returnToCamera()
+        if camera.isRecording { stopVideoWithFeedback() }
+        mode = .photo
+        pinchZoom = nil
+        zoomDrag = nil
         beginCameraProfileLaunch()
         location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas)
         resolveLocationProfile()
@@ -2223,10 +2211,21 @@ struct CameraScreen: View {
     }
 
     private func retryCloudCaptures() {
+        guard scenePhase == .active, cloudPass == nil else { return }
         lastCloudAttempt = Date()
-        guard scenePhase == .active else { return }
-        Task {
+        cloudBackgroundTime = UIApplication.shared.beginBackgroundTask(withName: "Sincronizar capturas do Photomark") {
+            Task { @MainActor in
+                cloudPass?.cancel()
+                endCloudBackgroundTime()
+            }
+        }
+        cloudPass = Task { @MainActor in
+            defer {
+                endCloudBackgroundTime()
+                cloudPass = nil
+            }
             await BusinessLegacyImportCoordinator.shared.stageIfReady()
+            guard !Task.isCancelled else { return }
             async let personal = CloudArchiveDelivery.shared.drain()
             async let business = BusinessArchiveDelivery.shared.drain()
             let (personalStatus, businessStatus) = await (personal, business)
@@ -2243,6 +2242,13 @@ struct CameraScreen: View {
             }
             if let businessStatus { businessArchiveStatus = businessStatus }
         }
+    }
+
+    private func endCloudBackgroundTime() {
+        let identifier = cloudBackgroundTime
+        guard identifier != .invalid else { return }
+        cloudBackgroundTime = .invalid
+        UIApplication.shared.endBackgroundTask(identifier)
     }
 
     private func showShutterFeedback() {

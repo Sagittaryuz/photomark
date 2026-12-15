@@ -2,6 +2,22 @@ import XCTest
 @testable import Momentra
 
 final class GalleryPreviewQueueTests: XCTestCase {
+    func testPersistentArchiveKeepsDownloadedBytesWhenFull() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = ["owner", "org", "capture", "revision"]
+        let other = ["different-owner", "org", "capture", "revision"]
+        let data = Data([1, 2, 3])
+        let store = GalleryOriginalStore(directory: root, byteLimit: 80, countLimit: 1, keepsExisting: true)
+        await store.save(data, fields: first)
+        await store.save(Data([4, 5, 6]), fields: other)
+        let reopened = GalleryOriginalStore(directory: root, byteLimit: 80, countLimit: 1, keepsExisting: true)
+        let retained = await reopened.read(first)
+        let isolated = await reopened.read(other)
+        XCTAssertEqual(retained, data)
+        XCTAssertNil(isolated)
+    }
+
     private func key(_ i: Int, _ thumb: Bool = true, owner: String = "a", org: String = "j", revision: String = "1") -> GalleryPreviewQueue.Key {
         .init(owner: owner, organization: org, capture: String(i), file: "file\(i)",
               digest: revision, bytes: 262144, thumbnail: thumb)

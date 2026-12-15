@@ -234,6 +234,34 @@ private struct TeamPhotoImage: View {
 /// Private images never enter the team cache, warmup, or delivery paths.
 extension GalleryOwnerPhoto {
     static let accessDenied = Notification.Name("PhotomarkOwnerArchiveDenied")
+    static let locationAvailable = Notification.Name("PhotomarkOwnerLocationAvailable")
+
+    private var locationFields: [String] { key(thumbnail: false).originalFields + ["location"] }
+
+    func withStoredLocation() async -> Self {
+        guard photo.location == nil,
+              let bytes = await GalleryOriginalStore.ownerCoordinates.read(locationFields),
+              let location = try? JSONDecoder().decode(BusinessAPIClient.ArchiveLocation.self, from: bytes)
+        else { return self }
+        return withLocation(location)
+    }
+
+    @MainActor func rememberLocation(_ metadata: GalleryPhotoMetadata) async {
+        let identity = BusinessIdentity.shared
+        guard photo.location == nil, identity.userID == owner, identity.emailVerified,
+              let latitude = metadata.latitude, let longitude = metadata.longitude else { return }
+        let location = BusinessAPIClient.ArchiveLocation(latitude: latitude, longitude: longitude)
+        guard let bytes = try? JSONEncoder().encode(location) else { return }
+        await GalleryOriginalStore.ownerCoordinates.save(bytes, fields: locationFields)
+        guard !Task.isCancelled, identity.userID == owner, identity.emailVerified else { return }
+        NotificationCenter.default.post(name: Self.locationAvailable, object: withLocation(location))
+    }
+
+    private func withLocation(_ location: BusinessAPIClient.ArchiveLocation) -> Self {
+        var photo = photo
+        photo.location = location
+        return Self(organization: organization, owner: owner, photo: photo)
+    }
     func key(thumbnail: Bool) -> GalleryPreviewQueue.Key {
         .init(owner: owner, organization: organization, capture: photo.id, file: photo.fileID,
               digest: photo.sha256, bytes: photo.bytes, thumbnail: thumbnail)
@@ -246,12 +274,15 @@ extension GalleryOwnerPhoto {
         for attempt in 0...1 {
             guard identity.userID == owner, identity.emailVerified else { throw CancellationError() }
             do {
+                if thumbnail, let cached = await GalleryOriginalStore.ownerThumbnails.read(key.originalFields),
+                   identity.userID == owner, identity.emailVerified, !Task.isCancelled {
+                    return cached
+                }
                 let data = try await GalleryPreviewQueue.shared.fetch(key, priority: priority) {
                     let token = try await BusinessTokenBinding.acquire(expectedUserID: owner,
                         currentUserID: { identity.userID }, operation: { try await identity.cachedVerifiedToken() })
                     try Task.checkCancellation()
-                    if !thumbnail, let cached = await GalleryOriginalStore.shared.read(key.originalFields,
-                        expectedSHA: photo.sha256, bytes: photo.bytes) {
+                    if !thumbnail, let cached = await cachedOriginal(for: key) {
                         // A local file is never a grant. Recheck the manifest, folder,
                         // current role, Drive owner and exact version before reuse.
                         let valid = try await api.ownerPhotos(organizationID: organization, token: token)
@@ -260,14 +291,18 @@ extension GalleryOwnerPhoto {
                               identity.userID == owner, identity.emailVerified else {
                             throw BusinessAPIClient.Failure.unauthorized
                         }
-                        return cached
+                        if cached.fromDiscardableCache {
+                            await GalleryOriginalStore.ownerOriginals.save(cached.data, fields: key.originalFields)
+                        }
+                        return cached.data
                     }
                     try Task.checkCancellation()
                     let bytes = try await api.ownerImage(organizationID: organization, photo: photo,
                                                         thumbnail: thumbnail, token: token)
                     guard identity.userID == owner, identity.emailVerified else { throw CancellationError() }
                     guard UIImage(data: bytes) != nil else { throw BusinessAPIClient.Failure.invalidResponse }
-                    if !thumbnail { await GalleryOriginalStore.shared.save(bytes, fields: key.originalFields) }
+                    let store = thumbnail ? GalleryOriginalStore.ownerThumbnails : GalleryOriginalStore.ownerOriginals
+                    await store.save(bytes, fields: key.originalFields)
                     return bytes
                 }
                 guard identity.userID == owner, identity.emailVerified else { throw CancellationError() }
@@ -282,6 +317,14 @@ extension GalleryOwnerPhoto {
             }
         }
         throw BusinessAPIClient.Failure.unavailable
+    }
+
+    private func cachedOriginal(for key: GalleryPreviewQueue.Key) async -> (data: Data, fromDiscardableCache: Bool)? {
+        if let stored = await GalleryOriginalStore.ownerOriginals.read(key.originalFields,
+            expectedSHA: photo.sha256, bytes: photo.bytes) { return (stored, false) }
+        if let stored = await GalleryOriginalStore.shared.read(key.originalFields,
+            expectedSHA: photo.sha256, bytes: photo.bytes) { return (stored, true) }
+        return nil
     }
 }
 

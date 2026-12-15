@@ -195,12 +195,18 @@ struct BusinessAPIClient {
         provider == .googleDrive ? "google-captures" : "captures"
     }
 
+    struct ArchiveLocation: Codable, Equatable {
+        let latitude: Double
+        let longitude: Double
+    }
+
     struct ArchivePhoto: Identifiable, Decodable {
         let id: String
         let fileID: String
         let bytes: Int
         let sha256: String
         let createdAt: Int64
+        var location: ArchiveLocation? = nil
         var date: Date { Date(timeIntervalSince1970: Double(createdAt) / 1000) }
     }
 

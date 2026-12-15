@@ -33,7 +33,7 @@ export function privateArchiveReader({ transaction, authorize, fetchImpl = fetch
     if (!selection) {
       const all = [], seen = new Set();
       const query = new URLSearchParams({ q:"'" + scope.folderID + "' in parents and trashed = false and mimeType = 'image/jpeg'",
-        fields:'nextPageToken,incompleteSearch,files(' + fields + ')', pageSize:'1000', spaces:'drive' });
+        fields:'nextPageToken,incompleteSearch,files(' + fields + ',imageMediaMetadata(location(latitude,longitude)))', pageSize:'1000', spaces:'drive' });
       for (;;) {
         const page = await (await get(drive+'?'+query)).json();
         if (page.incompleteSearch || !Array.isArray(page.files) || page.files.length > 1000) unavailable();
@@ -43,11 +43,16 @@ export function privateArchiveReader({ transaction, authorize, fetchImpl = fetch
         seen.add(page.nextPageToken);
         query.set('pageToken',page.nextPageToken);
       }
+      const locations = new Map(all.map(file => [file.id, file.imageMediaMetadata?.location]));
       const photos = [];
       for (const item of selectLegacy(scope,all)) {
         const { id, fileID, bytes, sha256, createdAt } = item;
-        if (snapshot.has(await fingerprint({id:fileID, name:item.name, size:bytes})))
-          photos.push({id,fileID,bytes,sha256,createdAt});
+        if (!snapshot.has(await fingerprint({id:fileID, name:item.name, size:bytes}))) continue;
+        const location = locations.get(fileID);
+        const latitude = location?.latitude, longitude = location?.longitude;
+        const valid = Number.isFinite(latitude) && Math.abs(latitude) <= 90 &&
+          Number.isFinite(longitude) && Math.abs(longitude) <= 180;
+        photos.push({id,fileID,bytes,sha256,createdAt,...(valid ? {location:{latitude,longitude}} : {})});
       }
       await checkFolder();
       await context();

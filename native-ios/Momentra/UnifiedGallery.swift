@@ -114,7 +114,7 @@ struct OriginalsView: View {
             profileUser: stampProfiles.organizationIdentityUserID,
             profiles: Set(stampProfiles.organizationProfiles.map(\.id)),
             selected: profile, corporate: profileScope == .organization && historicalScope == nil,
-            eligible: scenePhase == .active && tab == .captures && destination == nil &&
+            eligible: scenePhase == .active && (tab == .captures || tab == .map) && destination == nil &&
                 (origin == nil || origin == .google) && uploadFilter != .pending,
             refresh: manualRefreshGeneration, activation: ownerActivation)
     }
@@ -168,6 +168,14 @@ struct OriginalsView: View {
             loadedArchive = request
             updateProjection()
             if !selecting && openedAtNewest { scrollRequest += 1 }
+            var storedLocations: [GalleryOwnerPhoto] = []
+            for row in ownerPhotos where row.photo.location == nil {
+                guard !Task.isCancelled else { return }
+                let hydrated = await row.withStoredLocation()
+                if hydrated.photo.location != nil { storedLocations.append(hydrated) }
+            }
+            guard !Task.isCancelled, archiveRequest?.accepts(request, currentLoad: ownerLoadID, responseLoad: loadID) == true else { return }
+            if !storedLocations.isEmpty { applyOwnerLocations(storedLocations) }
         } catch {
             guard !Task.isCancelled, archiveRequest?.accepts(request, currentLoad: ownerLoadID, responseLoad: loadID) == true else { return }
             let transient = (error as? URLError).map {
@@ -216,6 +224,21 @@ struct OriginalsView: View {
                                          captureID: nil)
                 }
         }
+    }
+
+    private func applyOwnerLocations(_ locations: [GalleryOwnerPhoto]) {
+        let cached = Dictionary(locations.map { ($0.key(thumbnail: false), $0) }, uniquingKeysWith: { current, _ in current })
+        ownerPhotos = ownerPhotos.map { row in
+            guard row.photo.location == nil else { return row }
+            return cached[row.key(thumbnail: false)] ?? row
+        }
+        updateProjection()
+    }
+
+    private var mapOwnerPhotos: [GalleryOwnerPhoto] {
+        let request = archiveRequest
+        guard request?.canRetain(loadedArchive) == true else { return [] }
+        return ownerPhotos.filter { $0.allowed(by: request) && (dateFilter?.includes($0.photo.date) ?? true) }
     }
 
     private func openRow(_ row: GalleryCaptureRow) {
@@ -418,6 +441,11 @@ struct OriginalsView: View {
             ownerFailure = "Acesso não autorizado."
             updateProjection()
         }
+        .onReceive(NotificationCenter.default.publisher(for: GalleryOwnerPhoto.locationAvailable)) { notice in
+            guard let row = notice.object as? GalleryOwnerPhoto, row.allowed(by: archiveRequest),
+                  archiveRequest?.canRetain(loadedArchive) == true else { return }
+            applyOwnerLocations([row])
+        }
         .task(id: warmRequest) { [request = warmRequest] in
             if let request { await prefetch(request) }
         }
@@ -521,7 +549,9 @@ struct OriginalsView: View {
                 if tab == .map {
                     GalleryCaptureMap(items: items,
                                       allItems: GalleryItem.grouped(local + trackedPhotos + remote, origin: nil, profile: nil),
-                                      open: open, store: mapStore, bottomInset: galleryFooterHeight)
+                                      open: open, store: mapStore, bottomInset: galleryFooterHeight,
+                                      privatePhotos: mapOwnerPhotos, openPrivate: { openRow(.privatePhoto($0)) },
+                                      privateThumbnail: { AnyView(ownerImage($0, thumbnail: true)) })
                 } else if projection.total == 0 {
                     emptyState
                         .contentShape(Rectangle())

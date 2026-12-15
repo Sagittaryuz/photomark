@@ -53,7 +53,9 @@ struct GalleryOpenedPhoto {
         case .privatePhoto(let owner):
             guard let api = BusinessAPIClient.configured() else { throw BusinessAPIClient.Failure.notConfigured }
             let data = try await owner.bytes(api: api, priority: .original)
-            return try await decode(data, name: nil, variant: "Privada", availability: .cloud)
+            let result = try await decode(data, name: nil, variant: "Privada", availability: .cloud)
+            await owner.rememberLocation(result.details)
+            return result
         case .ordinary(let item):
             if let key = item.personalPinKey, let data = try? await GalleryOfflineStore.shared.read(key),
                item.personalPinKey == key {
