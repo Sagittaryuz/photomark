@@ -1203,7 +1203,7 @@ struct CameraScreen: View {
         .onReceive(location.$location) { fix in
             addressPreview.update(location: fix, enabled: canPreviewAddress)
             if canConsultForecast { weather.refresh(location: fix) }
-            resolveLocationProfile()
+            resolveLocationProfile(using: fix)
         }
         .onReceive(Timer.publish(every: 10, on: .main, in: .common).autoconnect()) { _ in
             resolveLocationProfile()
@@ -2055,6 +2055,10 @@ struct CameraScreen: View {
     }
 
     private func resolveLocationProfile() {
+        resolveLocationProfile(using: location.location)
+    }
+
+    private func resolveLocationProfile(using fix: CLLocation?) {
         guard scenePhase == .active, !showSettings, stampEditorSection == nil, locationProfile == nil,
               !camera.isCapturing, !camera.isRecording, !camera.isFinishingRecording, countdown == 0,
               launchProfile != .needsPersonalConfirmation, launchProfile != .personalConfirmed else { return }
@@ -2071,7 +2075,7 @@ struct CameraScreen: View {
         let available = Set(stampProfiles.profiles.map { StampProfilesStore.Reference(id: $0.id, scope: .local) } +
                             stampProfiles.organizationProfiles.map { StampProfilesStore.Reference(id: $0.id, scope: .organization) })
         let personal = StampProfilesStore.Reference(id: stampProfiles.personalID, scope: .local)
-        let result = profileLocations.resolveScoped(for: location.location, available: available,
+        let result = profileLocations.resolveScoped(for: fix, available: available,
                                                     current: stampProfiles.selectedReference,
                                                     outsideAtLaunch: waitingForLaunchProfile ? personal : nil)
         if let selected = result.selection {
