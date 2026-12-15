@@ -323,3 +323,13 @@ Google Lens usa a seleção de arquivo oferecida pelo Google. O Photomark prepar
 O teste com dados sintéticos confirmou substituição, revogação e expiração da concessão da Siri. Em navegador de computador, o Lens recebeu o JPEG sintético e mostrou resultados. [CI para iPhone](https://github.com/Sagittaryuz/photomark/actions/runs/49416559558) aprovado na segunda tentativa, depois que a primeira foi encerrada sem máquina macOS. Sem verificação no iPhone físico.
 
 Código fa51d12ba1aed9a4b0324388c07baf068b722626. [Release privada](https://github.com/Sagittaryuz/momentra-distribution/releases/tag/native-ios-v0.1.122-build145), 72013701 bytes, SHA-256 b4da41f4020df5bfb4051d2ef98f6b2f289fd9ef550387b43edcf51d1b7305f5. Assinaturas CMS e direitos de app e extensões conferidos. Manifesto e IPA validados no instalador local com a release publicada. A consulta anônima em produção retornou HTTP 404 por HTTPS.
+
+## Google Lens por colagem e medições de fotos · 0.1.123 (146)
+
+O painel de informações mostra apenas Google Lens como ação de busca externa. Em fotos pessoais elegíveis, o botão copia um JPEG sem metadados para a área de transferência local por três minutos e abre o Google Imagens. A pessoa autoriza a colagem no iPhone. A entidade, a atividade e a sessão de Siri foram removidas.
+
+O obturador é liberado depois da gravação atômica do original. A prévia processada pode aparecer assim que a cópia processada é gravada, antes do preparo de envio. Os registros PhotoPerformance trazem tempos de câmera, captura, gravação e dimensões. GalleryPerformance informa tempo de abertura, hits de armazenamento e bytes do original baixados. Nenhum desses registros inclui fotos, URLs, contas ou coordenadas.
+
+A câmera já solicitava a maior dimensão oferecida pelo formato ativo e a maior prioridade de qualidade suportada. A auditoria preservou lente, zoom, modo, proporção escolhida e o tratamento de metadados. A validação sintética cobre seleção de dimensão nativa. Comparações de resolução efetiva, baixa luz, movimento, tempo e colagem dependem do iPhone físico.
+
+Código 5400edd44c8ead7f243cb2d7889e425ffb331081. [CI para iPhone](https://github.com/Sagittaryuz/photomark/actions/runs/49422359298) aprovado. [Release privada](https://github.com/Sagittaryuz/momentra-distribution/releases/tag/native-ios-v0.1.123-build146), 71970741 bytes, SHA-256 92c60e8985ad5edc512f34d961745c0c8d61504810b60b85437ac2ff26027983. App e duas extensões tiveram assinaturas e direitos conferidos. O instalador local verificou o manifesto e o pacote publicado, e a consulta anônima em produção retornou HTTP 404.
