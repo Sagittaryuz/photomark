@@ -233,6 +233,59 @@ final class ProfileLocationRulesTests: XCTestCase {
         XCTAssertNil(manual.selection)
     }
 
+    func testLaunchWaitsForMatchingOrganizationAndUsesPersonalOutside() throws {
+        let suite = "ProfileLocationRulesTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let rules = ProfileLocationRules(defaults: defaults)
+        typealias Reference = StampProfilesStore.Reference
+        let personal = Reference(id: UUID(), scope: .local)
+        let work = Reference(id: UUID(), scope: .organization)
+        let otherLocal = Reference(id: UUID(), scope: .local)
+        let area = ProfileArea(profileID: work.id, name: "Obra", latitude: 0, longitude: 0,
+                               radius: 200, profileScope: work.scope)
+        XCTAssertTrue(rules.saveScoped(work, areas: [area], fallback: otherLocal, available: [personal, work, otherLocal]))
+        var launch = CameraStartupProfileState.waiting
+        let fix = location(0, 0)
+
+        let missing = rules.resolveScoped(for: fix, available: [personal], current: personal, outsideAtLaunch: personal)
+        launch.acceptResolution(ready: missing.ready)
+        XCTAssertFalse(launch.canCapture)
+        let inside = rules.resolveScoped(for: fix, available: [personal, work], current: personal, outsideAtLaunch: personal)
+        XCTAssertEqual(inside.selection, work)
+        launch.acceptResolution(ready: inside.ready)
+        XCTAssertTrue(launch.canCapture)
+
+        rules.beginSession()
+        launch = .waiting
+        let outside = rules.resolveScoped(for: location(1, 1), available: [personal, work], current: work, outsideAtLaunch: personal)
+        XCTAssertEqual(outside.selection, personal)
+        launch.acceptResolution(ready: outside.ready)
+        XCTAssertTrue(launch.canCapture)
+    }
+
+    func testFailedLaunchRequiresConfirmationAndIgnoresLateFixUntilNewSession() {
+        var launch = CameraStartupProfileState.waiting
+        launch.acceptResolution(ready: false)
+        XCTAssertFalse(launch.canCapture)
+        XCTAssertFalse(launch.confirmPersonal())
+
+        launch.requirePersonalConfirmation()
+        launch.acceptResolution(ready: true)
+        XCTAssertEqual(launch, .needsPersonalConfirmation)
+        XCTAssertFalse(launch.canCapture)
+        XCTAssertTrue(launch.confirmPersonal())
+        launch.acceptResolution(ready: true)
+        XCTAssertEqual(launch, .personalConfirmed)
+        XCTAssertTrue(launch.canCapture)
+
+        launch = .waiting
+        XCTAssertFalse(launch.canCapture)
+        launch.acceptResolution(ready: true)
+        launch.requirePersonalConfirmation()
+        XCTAssertEqual(launch, .resolved)
+    }
+
     func testInaccuratePositionDoesNotChangeProfile() throws {
         let suite = "ProfileLocationRulesTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

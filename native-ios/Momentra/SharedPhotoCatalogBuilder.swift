@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SharedPhotoCatalogBuilder {
-    static func make(personal: [StampProfile], organizations: [StampProfile], selectedID: UUID,
+    static func make(personal: [StampProfile], organizations: [StampProfile], selectedID: UUID?,
                      currentUserID: String?, verified: Bool, organizationUserID: String?,
                      defaultProfileID: UUID? = nil, selectedOrganization: Bool = false) -> SharedPhotoCatalog {
         func name(_ profile: StampProfile) -> String {

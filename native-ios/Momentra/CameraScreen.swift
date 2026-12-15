@@ -227,13 +227,14 @@ struct CameraScreen: View {
     @State private var didEnterBackground = false
     @State private var launchMarkID = UUID()
     @State private var showLaunchMark = true
+    @State private var launchProfile = CameraStartupProfileState.waiting
     @State private var launchMinimumElapsed = false
     private var waitingForLaunchProfile: Bool {
-        profileLocations.hasEnabledAreas && !profileLocationReady
+        launchProfile == .waiting
     }
 
     private var automaticCameraProfile: Bool {
-        profileLocationReady && profileLocations.isAutomaticallySelected(stampProfiles.selectedReference)
+        launchProfile == .resolved && profileLocationReady && profileLocations.isAutomaticallySelected(stampProfiles.selectedReference)
     }
 
     private var displaysLaunchMark: Bool {
@@ -1063,7 +1064,7 @@ struct CameraScreen: View {
         .statusBarHidden()
         .overlay {
             if displaysLaunchMark {
-                PhotomarkLaunchMark(showsProgress: launchMinimumElapsed)
+                PhotomarkLaunchMark(showsProgress: launchMinimumElapsed && waitingForLaunchProfile)
                     .id(launchMarkID)
                     .transition(.opacity)
             }
@@ -1075,23 +1076,29 @@ struct CameraScreen: View {
             let clock = ContinuousClock()
             let started = clock.now
             do { try await clock.sleep(until: started.advanced(by: .seconds(1))) } catch { return }
-            if !waitingForLaunchProfile {
+            launchMinimumElapsed = true
+            resolveLocationProfile()
+            if launchProfile.canCapture {
                 showLaunchMark = false
                 return
             }
-            launchMinimumElapsed = true
-            do { try await clock.sleep(until: started.advanced(by: .seconds(3))) } catch { return }
-            if waitingForLaunchProfile {
-                // Do not silently switch to a work profile mid-capture if a late fix arrives.
-                profileLocations.manualSelection()
-                stampProfiles.selectPersonalForThisSession()
-                profileLocationReady = true
-                publishCaptureContext()
-            }
-            showLaunchMark = false
+            guard waitingForLaunchProfile else { return }
+            do { try await clock.sleep(until: started.advanced(by: .seconds(8))) } catch { return }
+            resolveLocationProfile()
+            launchProfile.requirePersonalConfirmation()
         }
-        .onChange(of: waitingForLaunchProfile) { _, waiting in
-            if !waiting && launchMinimumElapsed { showLaunchMark = false }
+        .onChange(of: launchProfile) { _, state in
+            guard state.canCapture else { return }
+            if launchMinimumElapsed { showLaunchMark = false }
+            publishCaptureContext()
+        }
+        .alert("Não foi possível confirmar sua localização", isPresented: Binding(
+            get: { displaysLaunchMark && launchMinimumElapsed && launchProfile == .needsPersonalConfirmation },
+            set: { _ in }
+        )) {
+            Button("OK") { confirmPersonalCamera() }
+        } message: {
+            Text("As próximas fotos serão capturadas no espaço Pessoal (Padrão). Toque em OK para abrir a câmera.")
         }
         .overlay(alignment: .top) {
             if showSupportPanel {
@@ -1163,11 +1170,7 @@ struct CameraScreen: View {
                     mode = .photo
                     pinchZoom = nil
                     zoomDrag = nil
-                    profileLocations.beginSession()
-                    profileLocationReady = false
-                    launchMinimumElapsed = false
-                    showLaunchMark = true
-                    launchMarkID = UUID()
+                    beginCameraProfileLaunch()
                 }
                 location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas)
                 resolveLocationProfile()
@@ -1192,6 +1195,11 @@ struct CameraScreen: View {
 
     private var locationObservedCamera: some View {
         observedCamera
+        .onReceive(location.$canResolveProfile) { allowed in
+            if !allowed && scenePhase == .active && profileLocations.hasEnabledAreas {
+                launchProfile.requirePersonalConfirmation()
+            }
+        }
         .onReceive(location.$location) { fix in
             addressPreview.update(location: fix, enabled: canPreviewAddress)
             if canConsultForecast { weather.refresh(location: fix) }
@@ -1230,11 +1238,25 @@ struct CameraScreen: View {
 
     private func resumeCompleteCamera() {
         returnToCamera()
-        profileLocations.beginSession()
-        profileLocationReady = false
+        beginCameraProfileLaunch()
         location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas)
         resolveLocationProfile()
         camera.start()
+    }
+
+    private func beginCameraProfileLaunch() {
+        profileLocations.beginSession()
+        profileLocationReady = false
+        launchProfile = .waiting
+        launchMinimumElapsed = false
+        showLaunchMark = true
+        launchMarkID = UUID()
+    }
+
+    private func confirmPersonalCamera() {
+        guard launchProfile.confirmPersonal() else { return }
+        stampProfiles.selectPersonalForThisSession()
+        profileLocationReady = true
     }
 
     private func returnToCamera() {
@@ -1265,7 +1287,12 @@ struct CameraScreen: View {
         .onChange(of: wantsPressure) { _, enabled in pressure.setEnabled(enabled) }
         .onChange(of: gpsEnabled) { _, enabled in location.setEnabled(enabled || profileLocations.hasEnabledAreas); resolveLocationProfile(); refreshAddress() }
         .onChange(of: profileLocations.areas) { _, _ in
-            if scenePhase == .active { profileLocations.beginSession(); profileLocationReady = false; location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas); resolveLocationProfile() }
+            if scenePhase == .active && launchProfile != .personalConfirmed {
+                profileLocations.beginSession()
+                profileLocationReady = false
+                location.setEnabled(gpsEnabled || profileLocations.hasEnabledAreas)
+                resolveLocationProfile()
+            }
             publishCaptureContext()
         }
         .onChange(of: stampProfiles.organizationProfiles) { _, _ in
@@ -1379,7 +1406,7 @@ struct CameraScreen: View {
         moreTrackedCamera
         .modifier(SharedPhotoCatalogPublisher(catalog: SharedPhotoCatalogBuilder.make(
             personal: stampProfiles.profiles, organizations: stampProfiles.organizationProfiles,
-            selectedID: stampProfiles.selectedID, currentUserID: businessIdentity.userID,
+            selectedID: launchProfile.canCapture ? stampProfiles.selectedID : nil, currentUserID: businessIdentity.userID,
             verified: businessIdentity.emailVerified, organizationUserID: stampProfiles.organizationIdentityUserID,
             defaultProfileID: stampProfiles.personalID, selectedOrganization: stampProfiles.isOrganizationSelected)))
         .task(id: "\(businessIdentity.userID ?? "")-\(businessIdentity.emailVerified)") {
@@ -2023,11 +2050,18 @@ struct CameraScreen: View {
         countdown = 0
     }
 
-    private var profileCaptureAllowed: Bool { !profileLocations.hasEnabledAreas || profileLocationReady }
+    private var profileCaptureAllowed: Bool {
+        launchProfile.canCapture && (!profileLocations.hasEnabledAreas || profileLocationReady)
+    }
 
     private func resolveLocationProfile() {
         guard scenePhase == .active, !showSettings, stampEditorSection == nil, locationProfile == nil,
-              !camera.isCapturing, !camera.isRecording, !camera.isFinishingRecording, countdown == 0 else { return }
+              !camera.isCapturing, !camera.isRecording, !camera.isFinishingRecording, countdown == 0,
+              launchProfile != .needsPersonalConfirmation, launchProfile != .personalConfirmed else { return }
+        if waitingForLaunchProfile && profileLocations.hasEnabledAreas && !location.canResolveProfile {
+            launchProfile.requirePersonalConfirmation()
+            return
+        }
         let localIDs = Set(stampProfiles.profiles.map(\.id))
         let collisions = localIDs.intersection(stampProfiles.organizationProfiles.map(\.id))
         guard !profileLocations.hasAmbiguousStoredReference(in: collisions) else {
@@ -2036,16 +2070,21 @@ struct CameraScreen: View {
         }
         let available = Set(stampProfiles.profiles.map { StampProfilesStore.Reference(id: $0.id, scope: .local) } +
                             stampProfiles.organizationProfiles.map { StampProfilesStore.Reference(id: $0.id, scope: .organization) })
-        let result = profileLocations.resolveScoped(for: location.location, available: available, current: stampProfiles.selectedReference)
+        let personal = StampProfilesStore.Reference(id: stampProfiles.personalID, scope: .local)
+        let result = profileLocations.resolveScoped(for: location.location, available: available,
+                                                    current: stampProfiles.selectedReference,
+                                                    outsideAtLaunch: waitingForLaunchProfile ? personal : nil)
         if let selected = result.selection {
-            stampProfiles.select(selected)
+            if waitingForLaunchProfile && selected == personal { stampProfiles.selectPersonalForThisSession() }
+            else { stampProfiles.select(selected) }
         }
         profileLocationReady = result.ready
+        launchProfile.acceptResolution(ready: result.ready)
     }
 
     private func ensureLocationProfileReady() -> Bool {
         resolveLocationProfile()
-        return profileCaptureAllowed
+        return !showLaunchMark && profileCaptureAllowed
     }
 
     private func schedulePhoto() {
@@ -2311,7 +2350,7 @@ struct CameraScreen: View {
     }
 
     private var cameraSurfaceVisible: Bool {
-        scenePhase == .active && !showSettings && !showCameraOptions && stampEditorSection == nil && !showOriginals && !showMap && !showSupportPanel &&
+        scenePhase == .active && !showLaunchMark && !showSettings && !showCameraOptions && stampEditorSection == nil && !showOriginals && !showMap && !showSupportPanel &&
             !showAspectPanel && !showSettingsImport && selectedRecognizedText == nil && cameraShare == nil
     }
 
@@ -2352,7 +2391,7 @@ struct CameraScreen: View {
 
     @discardableResult
     private func publishCaptureContext() -> Task<Bool, Never>? {
-        guard #available(iOS 18.0, *) else { return nil }
+        guard #available(iOS 18.0, *), launchProfile.canCapture else { return nil }
         let plan = pendingArchivePolicy ?? currentArchivePlan
         let context = MomentraCaptureContext(stampEnabled: activeStampEnabled, gpsEnabled: gpsEnabled,
             title: "", note: LockedCaptureMetadata.safeNote(stampProfiles.selected.note),
@@ -2382,7 +2421,8 @@ struct CameraScreen: View {
     }
 
     private func handleHardwareCapture() {
-        guard camera.ready, !camera.isCapturing, !camera.isSwitching, !camera.isFinishingRecording else { return }
+        guard !showLaunchMark, profileCaptureAllowed, camera.ready,
+              !camera.isCapturing, !camera.isSwitching, !camera.isFinishingRecording else { return }
         if mode == .video {
             if camera.isRecording { stopVideoWithFeedback() } else { startVideoRecording() }
         } else if countdown > 0 {

@@ -32,6 +32,26 @@ struct ProfileArea: Codable, Equatable, Identifiable {
     }
 }
 
+enum CameraStartupProfileState: Equatable {
+    case waiting, needsPersonalConfirmation, resolved, personalConfirmed
+
+    var canCapture: Bool { self == .resolved || self == .personalConfirmed }
+
+    mutating func acceptResolution(ready: Bool) {
+        if self == .waiting && ready { self = .resolved }
+    }
+
+    mutating func requirePersonalConfirmation() {
+        if self == .waiting { self = .needsPersonalConfirmation }
+    }
+
+    mutating func confirmPersonal() -> Bool {
+        guard self == .needsPersonalConfirmation else { return false }
+        self = .personalConfirmed
+        return true
+    }
+}
+
 /// Local device preferences only: organization stamps remain read-only.
 @MainActor
 final class ProfileLocationRules: ObservableObject {
@@ -203,10 +223,12 @@ final class ProfileLocationRules: ObservableObject {
         case notReady, unchanged, inside(ProfileArea), outside
     }
 
-    private func resolution(for fix: CLLocation?, available: Set<UUID>, scoped: Set<Reference>? = nil) -> Resolution {
+    private func resolution(for fix: CLLocation?, available: Set<UUID>, scoped: Set<Reference>? = nil,
+                            usesPersonalOutside: Bool = false) -> Resolution {
         let enabled = areas.filter { $0.enabled && $0.isValid }
         guard !manualOverride, !enabled.isEmpty else { return .unchanged }
-        guard let fix, fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 100,
+        guard let fix, CLLocationCoordinate2DIsValid(fix.coordinate),
+              fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 100,
               abs(fix.timestamp.timeIntervalSinceNow) <= 10 else { return .notReady }
 
         var nearest: (area: ProfileArea, distance: CLLocationDistance)?
@@ -237,6 +259,7 @@ final class ProfileLocationRules: ObservableObject {
             return available.contains(chosen.profileID) ? .inside(chosen) : .notReady
         }
         if unavailableNearby { return .notReady }
+        if usesPersonalOutside { return .outside }
         if let target = fallbackID ?? previousID, !available.contains(target) { return .notReady }
         return enabled.contains { available.contains($0.profileID) } ? .outside : .unchanged
     }
@@ -254,13 +277,14 @@ final class ProfileLocationRules: ObservableObject {
 
     /// Resolve the origin only from an explicit stored scope or an unambiguous
     /// currently available reference. Never rewrite legacy rules implicitly.
-    func resolveScoped(for fix: CLLocation?, available: Set<StampProfilesStore.Reference>, current: StampProfilesStore.Reference)
-        -> (ready: Bool, selection: StampProfilesStore.Reference?) {
+    func resolveScoped(for fix: CLLocation?, available: Set<Reference>, current: Reference,
+                       outsideAtLaunch: Reference? = nil) -> (ready: Bool, selection: Reference?) {
         func reference(_ id: UUID, scope: StampProfilesStore.Scope?) -> StampProfilesStore.Reference? {
             let matches = available.filter { $0.id == id && (scope == nil || $0.scope == scope) }
             return matches.count == 1 ? matches.first : nil
         }
-        switch resolution(for: fix, available: Set(available.map(\.id)), scoped: available) {
+        switch resolution(for: fix, available: Set(available.map(\.id)), scoped: available,
+                          usesPersonalOutside: outsideAtLaunch != nil) {
         case .notReady: return (false, nil)
         case .unchanged: return (true, nil)
         case .inside(let area):
@@ -276,6 +300,12 @@ final class ProfileLocationRules: ObservableObject {
             defaults.set(chosen.scope.rawValue, forKey: activeScopeKey)
             return (true, chosen == current ? nil : chosen)
         case .outside:
+            if let personal = outsideAtLaunch {
+                guard personal.scope == .local, available.contains(personal) else { return (false, nil) }
+                outsideApplied = true
+                clearActive()
+                return (true, personal == current ? nil : personal)
+            }
             guard activeID != nil || !outsideApplied else { return (true, nil) }
             let target: StampProfilesStore.Reference?
             if let fallbackID { target = reference(fallbackID, scope: fallbackScope) }
