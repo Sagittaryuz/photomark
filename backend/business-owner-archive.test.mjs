@@ -57,7 +57,9 @@ test('exclude personal, untagged, shared, moved, deleted and ordinary team files
 import { privateArchiveReader, fingerprint } from './business-owner-reader.mjs';
 import { createBusinessHandler } from './business-http.mjs';
 
-async function fixture(legacyProfileID) {
+// null exercises the current layout. An omitted argument must never inherit
+// the deployment's private migration binding when running synthetic tests.
+async function fixture(legacyProfileID = null) {
   const state = { pageSize:1, tx:records(), files:[file], grants:[], opened:0, requests:[], snapshot:new Set([await fingerprint(file)]) };
   const account = { providerAccountId:'account', ownerPermissionId:'permission', accessToken:'synthetic' };
   const read = privateArchiveReader({
@@ -96,6 +98,15 @@ async function fixture(legacyProfileID) {
   return {state, request, account};
 }
 const open = { id:captureID, fileID:file.id, sha256:file.sha256Checksum };
+test('a synthetic current-layout binding cannot follow a new layout without an explicit migration', async () => {
+  const {request,state} = await fixture();
+  assert.equal((await request('list')).status, 200);
+  state.tx.latestProfile = async () => ({organizationId:'org',layoutJSON:JSON.stringify({id:captureID})});
+  assert.equal((await request('list')).status, 403);
+  assert.equal((await request('image',open)).status, 403);
+  assert.equal(state.opened, 0);
+});
+
 test('private list and image routes survive a layout replacement with read-only provider requests', async () => {
   const {request,state}=await fixture(profileID);
   state.tx.latestProfile=async()=>({organizationId:'org',layoutJSON:JSON.stringify({id:captureID})});
