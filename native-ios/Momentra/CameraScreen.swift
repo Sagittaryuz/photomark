@@ -1106,6 +1106,7 @@ struct CameraScreen: View {
                 GalleryStartupSync.shared.start()
                 BusinessGalleryWarmup.shared.start()
             } else if phase == .background {
+                endCaptureSession()
                 GalleryStartupSync.shared.stop()
                 BusinessGalleryWarmup.shared.stop()
             }
@@ -1145,7 +1146,7 @@ struct CameraScreen: View {
             refreshAddress()
             publishCaptureContext()
         }
-        .onDisappear { stampMotion.stop(); UIDevice.current.endGeneratingDeviceOrientationNotifications(); modeTransitionTask?.cancel(); modeTransitionBlur = false; finishPhotoFlight(); flashNoticeTask?.cancel(); dismissZoomDial(); cancelCountdown(); camera.setRecognition(qr: false, text: false); camera.stop(); location.setEnabled(false); pressure.setEnabled(false); weather.cancel(); addressPreview.clear() }
+        .onDisappear { endCaptureSession(); stampMotion.stop(); UIDevice.current.endGeneratingDeviceOrientationNotifications(); modeTransitionTask?.cancel(); modeTransitionBlur = false; finishPhotoFlight(); flashNoticeTask?.cancel(); dismissZoomDial(); cancelCountdown(); camera.setRecognition(qr: false, text: false); camera.stop(); location.setEnabled(false); pressure.setEnabled(false); weather.cancel(); addressPreview.clear() }
         .onChange(of: stampMotion.orientation) { _, orientation in stampDeviceOrientation = orientation }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             let orientation = UIDevice.current.orientation
@@ -1171,6 +1172,9 @@ struct CameraScreen: View {
 
     private var locationObservedCamera: some View {
         observedCamera
+        .onChange(of: hasLeftCaptureScreen) { _, left in
+            if left { endCaptureSession() }
+        }
         .onReceive(location.$canResolveProfile) { allowed in
             if !allowed && scenePhase == .active && profileLocations.hasEnabledAreas {
                 launchProfile.requirePersonalConfirmation()
@@ -2265,6 +2269,10 @@ struct CameraScreen: View {
     }
 
     private func showCapturedPhoto(_ capture: CameraService.CapturePreview) {
+        guard capture.sessionID == captureSessionID else {
+            refreshGalleryThumbnail()
+            return
+        }
         finishPhotoFlight()
         if capture.sessionID == captureSessionID {
             sessionCaptureFiles.append(capture.file)
@@ -2287,6 +2295,7 @@ struct CameraScreen: View {
         guard let index = sessionCaptureFiles.firstIndex(where: { $0.deletingPathExtension().lastPathComponent == id }) else {
             // A preview may not have been decodable, or it may belong to an earlier session.
             if capture.sessionID == captureSessionID { showCapturedPhoto(capture) }
+            else { refreshGalleryThumbnail() }
             return
         }
         sessionCaptureFiles[index] = capture.file
@@ -2306,6 +2315,16 @@ struct CameraScreen: View {
         photoFlight = nil
         photoLanded = false
         shutterOpacity = 0
+    }
+
+    private func endCaptureSession() {
+        captureSessionID = UUID()
+        sessionCaptures.removeAll()
+        sessionCaptureFiles.removeAll()
+        sessionCaptureCount = 0
+        sessionStartedCount = 0
+        finishPhotoFlight()
+        refreshGalleryThumbnail()
     }
 
     private func refreshGalleryThumbnail() {
@@ -2359,6 +2378,12 @@ struct CameraScreen: View {
     private var cameraSurfaceVisible: Bool {
         scenePhase == .active && !showLaunchMark && !showSettings && !showCameraOptions && stampEditorSection == nil && !showOriginals && !showMap && !showSupportPanel &&
             !showAspectPanel && !showSettingsImport && selectedRecognizedText == nil && cameraShare == nil
+    }
+
+    private var hasLeftCaptureScreen: Bool {
+        showSettings || showCameraOptions || showingCameraProfiles || stampEditorSection != nil || showOriginals || showMap ||
+            showSupportPanel || showAspectPanel || showSettingsImport || selectedRecognizedText != nil ||
+            cameraShare != nil || locationProfile != nil || showingLocationScopeRepair
     }
 
     private struct RecognitionDemand: Equatable {
