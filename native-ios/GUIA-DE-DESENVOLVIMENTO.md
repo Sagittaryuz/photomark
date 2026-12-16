@@ -1,6 +1,6 @@
-# Fotomarco iOS · Guia de desenvolvimento
+# Photomark iOS · Guia de desenvolvimento
 
-Este guia descreve a versão nativa em SwiftUI. O código de produção do app fica em `feat/storage-integration`, o código do instalador em `fix/ota-download-recovery` e os testes de interface em `qa/momentra-016-gallery`. O site institucional tem repositório próprio em `Sagittaryuz/momentra-site`. Comece pelo estado do Git, pelo diff local e pela última tag estável. Preserve revisões em andamento usando um worktree quando necessário.
+O app nativo em SwiftUI está no repositório `Sagittaryuz/photomark`. Confira a última tag estável, a revisão em `fix/owner-archive-layout-identity` e o diff local antes de alterar o código. Preserve trabalho em andamento com um worktree quando necessário. A linha anterior de integração é `feat/storage-integration`. O instalador fica em `fix/ota-download-recovery`, os testes adicionais em `qa/momentra-016-gallery` e o site institucional em `Sagittaryuz/photomark-site`.
 
 ## Construção e componentes
 
@@ -36,14 +36,14 @@ O nome do simulador pode variar. Consulte `xcrun simctl list devices available` 
 
 ## Padrões de interface
 
-- Use a identidade do Momentra. Fundo preto na galeria e no visualizador, amarelo como destaque, ícones já disponíveis e rótulos em português. Preserve as marcas de Google Drive e OneDrive.
+- Use a identidade do Photomark. Fundo preto na galeria e no visualizador, amarelo como destaque, ícones já disponíveis e rótulos em português. Preserve as marcas de Google Drive e OneDrive.
 - Reuse `GalleryControlSurface(rounded: true)` nas ações da galeria. Ícones ficam em superfícies redondas de pelo menos 44 pt. Ações de texto e grupos de botões usam cápsulas. Use Liquid Glass nativo onde estiver disponível e material padrão nas versões anteriores.
 - Sobreponha os controles inferiores à grade para que o Liquid Glass refrate as miniaturas atrás deles. Reserve a altura dos controles como margem de rolagem para deixar a última fileira acessível.
 - Preserve miniaturas quadradas e a foto inteira no visualizador inicial. Toque simples alterna os controles. Dois toques alternam a aproximação com controles ocultos. Pinça ajusta o zoom. O X da busca retorna à aba e aos filtros de origem.
 - Escreva as datas das seções por extenso, seguidas de ` · ` e do dia da semana. No dia atual, mantenha também o prefixo `Hoje · `.
 - Deslizar para baixo no visualizador fecha a mídia e volta à grade na mesma aba. Para voltar à câmera, feche a galeria pela própria grade.
 - Tocar em Capturas, Favoritos ou Lixeira leva à fileira mais recente da aba, inclusive ao tocar novamente na aba ativa. Preserve os filtros aplicados.
-- Na grade, arraste para a direita sobre as fotos ou para baixo pelo cabeçalho para voltar à câmera. Anime a passagem com desfoque progressivo e respeite Reduzir Movimento.
+- Na grade, arraste para a direita sobre as fotos ou para baixo pelo cabeçalho para voltar à câmera. Acompanhe o deslocamento em coordenadas fixas da janela. Respeite Reduzir Movimento e não dispare a ação se o usuário inverter ou cancelar o gesto.
 - O painel de compartilhamento do iOS informa a conclusão da ação. Após conclusão sem erro, restaure a superfície de origem. No visualizador, mantenha a foto aberta e feche os painéis de compartilhamento. Na grade, encerre a seleção em lote e preserve a aba. Preserve o visualizador e a seleção em caso de cancelamento ou erro. Use a ação Copiar para verificar o retorno no simulador e teste extensões externas no iPhone.
 - Em Editar vídeo, use o perfil associado à gravação e a mesma composição da exportação na prévia. Se o carimbo já estiver gravado em uma cópia local, reproduza essa cópia. Para aplicar um carimbo novo, preserve o original e exporte uma cópia interna.
 - Na câmera, o toque simples na miniatura abre Capturas. O toque prolongado abre o painel do iOS com apenas o arquivo integral da foto exibida. A miniatura conserva a identidade do arquivo local ou da entrega verificada na nuvem.
@@ -51,7 +51,7 @@ O nome do simulador pode variar. Consulte `xcrun simctl list devices available` 
 - Centralize o valor de zoom escolhido no eixo do obturador. Entre dois presets, o valor ocupa o slot do preset inferior e mantém os demais botões na ordem.
 - Ao abrir o app ou voltar ao primeiro plano, consulte a versão publicada no instalador privado quando houver ativação. O botão do aviso e o botão em Sobre usam o mesmo fluxo autorizado de instalação do iOS.
 - Estilos fotográficos ficam em Opções da câmera, no botão inferior. O botão e a opção Estilos ficam amarelos com um estilo ativo. Não há ícone de estilos no topo nem troca por deslizamento no visor. A abertura da Galeria por gesto continua.
-- Mostre a abertura por pelo menos um segundo ao iniciar ou voltar do segundo plano. O indicador aparece somente se a espera passar de um segundo; sem localizacao apos tres segundos, use Pessoal sem carimbo.
+- Preserve a tela ao retomar pelo seletor de apps. A abertura inicial e o comando explícito da câmera aguardam o perfil por pelo menos um segundo. Acima de um segundo, mostre o indicador enquanto aguarda. Se a localização necessária não for utilizável, inclusive ao atingir o prazo de oito segundos, avise e aguarde a confirmação para usar Pessoal sem carimbo.
 - Na câmera, centralize a cápsula do perfil no botão de seleção e preserve sua posição. Altura visual fixa de 24 pt; a largura acompanha o nome até o limite seguro da área. Use uma linha com abreviação quando necessário, mantendo o nome completo disponível no VoiceOver e no seletor. Aplique o mesmo padrão na câmera bloqueada.
 - Em bandejas, mantenha cabeçalho, botões e conteúdo em linhas separadas; cabeçalhos com ações não devem flutuar sobre a primeira linha de controles. Use os padrões de `PhotomarkControlMetrics`: alvos de 44 pt para ações equivalentes e a mesma tipografia de Voltar. Linhas de navegação equivalentes têm mínimo de 50 pt, com expansão quando o conteúdo exigir.
 - Carimbos abre grande, admite a altura média e rola dentro da área abaixo do cabeçalho. Opções e o seletor Estilos conservam suas alturas compactas; não converta bandejas curtas em tela cheia para padronizá-las. Valide ambas as alturas de Carimbos e o acesso ao último controle.
@@ -60,11 +60,11 @@ O nome do simulador pode variar. Consulte `xcrun simctl list devices available` 
 - Em Capturas, mostre arquivos do Momentra e cópias do Fotos com vínculo confirmado pelo índice do aplicativo. Os filtros mudam a projeção da galeria. Itens com envio pendente mantêm as proteções do arquivo e da fila.
 - Na galeria, pressionar uma foto por cerca de meio segundo inicia a seleção com retorno tátil; manter a pressão por mais tempo compartilha os itens selecionados. Arrastar depois da pressão seleciona um intervalo, e rolar normalmente não seleciona fotos. O retorno respeita as preferências de vibração.
 - Reúna as cópias com a mesma identidade de captura e a mesma versão em uma miniatura. Use selos de origem no canto superior direito, com um por conta remota e selos distintos para arquivos do Momentra e do Fotos quando ambos estiverem presentes. Preserve a distinção entre original e cópia processada e limite a exclusão à cópia exibida.
-- Durante o envio, mantenha a miniatura visível e mostre o progresso real no selo do respectivo destino. Só apresente o selo completo após a confirmação remota. Use a flor do Fotos para indicar armazenamento no iPhone.
+- Durante o envio, mantenha a miniatura visível e mostre o progresso real no selo do respectivo destino. Só apresente o selo completo após a confirmação remota. Use a flor somente para o Fotos do iPhone. A cópia interna usa o ícone do aplicativo.
 - Compartilhamento e arraste priorizam o arquivo integral local da mesma captura e variante, inclusive em filtros por nuvem. Geram uma cópia temporária independente do upload. Se a limpeza já começou, tentam o cache integral antes de baixar; miniaturas não são usadas para compartilhar. Quando resta só a entrada da nuvem, a cópia carimbada em cache só é usada se o comprovante local corresponder à conta, ao arquivo remoto e à integridade do JPEG.
-- Reúna o armazenamento em uma faixa compacta acima da grade. Mostre cada origem em uma cápsula com ícone, trilho e percentual real. Para várias contas, use rolagem horizontal de altura fixa. A lixeira local conserva o item por 30 dias. Use os dados reais do provedor para indicar a expiração de itens remotos.
-- Mostre a última capacidade válida de cada conta e do iPhone em Capturas, Favoritos e Lixeira enquanto consulta os valores em segundo plano. A linha fina sob a faixa aparece durante a sincronização e some quando as consultas terminam.
-- Em Capturas, arrastar para além da última fileira pede uma nova consulta de catálogo e capacidade. Limite a um pedido por gesto e preserve a grade durante a atualização.
+- Em Capturas, mantenha a grade sem a faixa de capacidade. Preserve selos, progresso e avisos das contas. Nas abas com faixa, mostre a última capacidade válida enquanto a próxima consulta estiver em andamento.
+- A lixeira local conserva o item por 30 dias. Use os dados reais do provedor para indicar a expiração de itens remotos.
+- Em Capturas, arrastar para além da última fileira pede nova consulta do catálogo. Limite a um pedido por gesto e preserve a grade durante a atualização.
 
 ## Processamento e validação
 
@@ -82,7 +82,7 @@ O nome do simulador pode variar. Consulte `xcrun simctl list devices available` 
 
 ## Marca e vibrações
 
-A marca no cabeçalho centraliza o símbolo entre as partes do nome, usando a mesma fonte e linha de base; o espaçamento compensa a diferença de largura. Textos visíveis usam Fotomarco. Identificadores, chaves de sessão, diretórios e formatos históricos permanecem compatíveis com dados existentes.
+A marca no cabeçalho centraliza o símbolo entre as partes do nome, usando a mesma fonte e linha de base; o espaçamento compensa a diferença de largura. Use Photomark nos textos do produto. O projeto Xcode chama-se Fotomarco. Identificadores, chaves de sessão, diretórios e formatos históricos permanecem compatíveis com dados existentes.
 
 Em Configurações > Vibrações, os controles agrupam os retornos por ação. Zero desativa o retorno e Salvar aplica os valores; sair sem salvar descarta a edição. O foco da captura com a tela bloqueada recebe a preferência pelo contexto da câmera, sem alterar os grupos de armazenamento. Confirme no iPhone as intensidades percebidas e a prévia ao ajustar.
 

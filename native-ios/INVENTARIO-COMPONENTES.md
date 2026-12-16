@@ -4,13 +4,14 @@ Inventário por responsabilidade dos arquivos Swift de `Momentra/`. Um arquivo p
 
 ## Padrões compartilhados
 
-- Faixas de fotos: `GalleryFilmstrip` atende mapa e visualizadores, com separadores de dia, data durante rolagem e ordem cronológica.
+- `GalleryFilmstrip` atende mapa e visualizadores. `GalleryFilmstripTimeline` ordena por data e mapeia as posições fora da atualização de rolagem.
+- `GalleryMotion` reúne cálculos de direção, enquadramento e limites de zoom. `CameraHoldButtonStyle` distingue pressão e toque nos botões de perfil e miniatura.
 - Mapas: `PhotomarkMapStylePicker` e `PhotomarkMapSearchButton` são usados nas três telas com mapa; cada tela mantém suas próprias ações de localização.
-- Superfícies: `GalleryControlSurface` oferece Liquid Glass nativo no iOS 26 e material do sistema nas versões anteriores.
+- `GalleryControlSurface` oferece Liquid Glass nativo no iOS 26 e material do sistema nas versões anteriores. O contraste aumentado e a transparência reduzida têm tratamento opaco.
 - Grade e seleção: `GalleryGrid` e `GallerySelectionRange` atendem as galerias; o arraste externo é habilitado na galeria unificada.
 - Compartilhamento: `GalleryShareBatch` prepara arquivos; progresso é apresentado por `GalleryShareProgressOverlay`.
 - Miniaturas têm provedores distintos para armazenamento local, Fotos e nuvem; sua unificação requer preservar carregamento, cache e permissões específicos de cada origem.
-- A busca textual direta não encontrou chamadas a `DevicePhotoGallery`, `CloudArchiveGallery` ou `CloudPhotoGallery` como telas. Esses fluxos e `GalleryQuickShare` devem ser avaliados antes de remoção, pois uma busca por nome não prova que sejam inalcançáveis.
+- A busca textual direta não encontrou chamadas a `DevicePhotoGallery`, `CloudArchiveGallery` ou `CloudPhotoGallery` como telas. `GalleryQuickShare` ainda tem chamadas em duas dessas telas. Verifique os pontos de entrada e as referências indiretas antes de qualquer remoção.
 - `SessionClipboardCoordinator` permanece no código histórico, mas o fluxo da câmera não o instancia nem o aciona ao ir para segundo plano.
 
 ## Arquivos por área
@@ -29,10 +30,11 @@ Inventário por responsabilidade dos arquivos Swift de `Momentra/`. Um arquivo p
 ### Conta, planos e organizações
 
 - `Momentra/AppWelcomeGate.swift`
-- `Momentra/BusinessAccountView.swift`
 - `Momentra/BusinessAPIClient.swift`
+- `Momentra/BusinessAccountView.swift`
 - `Momentra/BusinessArchiveDelivery.swift`
 - `Momentra/BusinessArchiveJournal.swift`
+- `Momentra/BusinessGalleryScope.swift`
 - `Momentra/BusinessGoogleDriveView.swift`
 - `Momentra/BusinessGoogleOAuth.swift`
 - `Momentra/BusinessIdentity.swift`
@@ -62,6 +64,7 @@ Inventário por responsabilidade dos arquivos Swift de `Momentra/`. Um arquivo p
 
 - `Momentra/CameraHoldButtonStyle.swift`
 - `Momentra/CameraPreview.swift`
+- `Momentra/CameraProfileControls.swift`
 - `Momentra/CameraScreen.swift`
 - `Momentra/CameraService.swift`
 - `Momentra/CameraStylePreviewFixture.swift`
@@ -69,10 +72,12 @@ Inventário por responsabilidade dos arquivos Swift de `Momentra/`. Um arquivo p
 - `Momentra/CameraZoomStrip.swift`
 - `Momentra/CaptureMotion.swift`
 - `Momentra/FlashCycle.swift`
+- `Momentra/LiveQR.swift`
 - `Momentra/LockedCaptureImporter.swift`
 - `Momentra/LockedCaptureMetadata.swift`
 - `Momentra/MomentraCaptureIntent.swift`
 - `Momentra/PhotoAspectPanel.swift`
+- `Momentra/PhotoResolution.swift`
 - `Momentra/PhotoStylesView.swift`
 - `Momentra/ZoomDialBackdrop.swift`
 - `Momentra/ZoomDialView.swift`
@@ -87,28 +92,45 @@ Inventário por responsabilidade dos arquivos Swift de `Momentra/`. Um arquivo p
 
 ### Galeria, visualização e compartilhamento
 
-- `Momentra/MomentraGalleryDetail.swift`
-
 - `Momentra/CloudPhotoGallery.swift`
 - `Momentra/CloudPhotoPage.swift`
 - `Momentra/DevicePhotoGallery.swift`
 - `Momentra/GalleryActivitySheet.swift`
 - `Momentra/GalleryCapacityCache.swift`
+- `Momentra/GalleryCaptureRead.swift`
 - `Momentra/GalleryContentSearch.swift`
+- `Momentra/GalleryControlSurface.swift`
 - `Momentra/GalleryDateFilter.swift`
 - `Momentra/GalleryDetailControls.swift`
 - `Momentra/GalleryGrid.swift`
 - `Momentra/GalleryItem.swift`
+- `Momentra/GalleryMotion.swift`
+- `Momentra/GalleryOpenedPhoto.swift`
+- `Momentra/GalleryOwnerArchive.swift`
 - `Momentra/GalleryPhotoActions.swift`
+- `Momentra/GalleryPhotoInformation.swift`
+- `Momentra/GalleryPhotoMetadata.swift`
+- `Momentra/GalleryPhotoSearchActions.swift`
 - `Momentra/GalleryPhotoViewport.swift`
+- `Momentra/GalleryPreviewQueue.swift`
+- `Momentra/GalleryProfileVisibility.swift`
 - `Momentra/GalleryQuickShare.swift`
 - `Momentra/GallerySelectionControls.swift`
 - `Momentra/GalleryStorageBadges.swift`
 - `Momentra/GalleryStorageSummary.swift`
 - `Momentra/GalleryThumbnailCache.swift`
+- `Momentra/GalleryUploadFilter.swift`
 - `Momentra/GalleryVideoStampEditor.swift`
+- `Momentra/GalleryVisualInspector.swift`
+- `Momentra/GalleryVisualVocabulary.swift`
+- `Momentra/MomentraGalleryDetail.swift`
 - `Momentra/OriginalsView.swift`
 - `Momentra/PickedCloudPhotoView.swift`
+- `Momentra/SharedPhotoCatalog.swift`
+- `Momentra/SharedPhotoCatalogBuilder.swift`
+- `Momentra/SharedPhotoImport.swift`
+- `Momentra/SharedPhotoIntake.swift`
+- `Momentra/SharedPhotoReviewView.swift`
 - `Momentra/UnifiedGallery.swift`
 
 ### Infraestrutura e outros
@@ -118,14 +140,16 @@ Inventário por responsabilidade dos arquivos Swift de `Momentra/`. Um arquivo p
 ### Interface, opções e atualização
 
 - `Momentra/AppIconPicker.swift`
-- `Momentra/DirectionalSwitchStyle.swift`
 - `Momentra/DirectUpdateAccess.swift`
+- `Momentra/DirectionalSwitchStyle.swift`
 - `Momentra/HapticSettings.swift`
 - `Momentra/MomentraSupportPanel.swift`
 - `Momentra/MomentraWordmark.swift`
+- `Momentra/PhotomarkDiagnostics.swift`
 - `Momentra/SessionClipboardCoordinator.swift`
 - `Momentra/SettingsImport.swift`
 - `Momentra/SlidingCapsule.swift`
+- `Momentra/StorageCacheSettings.swift`
 - `Momentra/UpdateService.swift`
 
 ### Mapas, localização e pesquisa de lugares
@@ -153,12 +177,20 @@ Inventário por responsabilidade dos arquivos Swift de `Momentra/`. Um arquivo p
 - `Momentra/CloudDeliveryPlan.swift`
 - `Momentra/CloudFileFingerprint.swift`
 - `Momentra/CloudGalleryCatalog.swift`
+- `Momentra/CloudNetworkMonitor.swift`
 - `Momentra/CloudOfflinePreviews.swift`
 - `Momentra/CloudPairUploadCoordinator.swift`
 - `Momentra/CloudStorageIdentity.swift`
 - `Momentra/CloudStoragePreference.swift`
+- `Momentra/CloudSyncOverview.swift`
 - `Momentra/CloudThumbnailCache.swift`
 - `Momentra/CloudUploadProgress.swift`
+- `Momentra/GalleryCloudMigration.swift`
+- `Momentra/GalleryMigrationSheet.swift`
+- `Momentra/GalleryOfflineStore.swift`
+- `Momentra/GalleryOriginalStore.swift`
+- `Momentra/GalleryStorageBatch.swift`
+- `Momentra/GalleryStorageSheet.swift`
 - `Momentra/GoogleDriveArchive.swift`
 - `Momentra/GoogleMomentraAlbum.swift`
 - `Momentra/GooglePhotoPicker.swift`
@@ -176,6 +208,12 @@ Inventário por responsabilidade dos arquivos Swift de `Momentra/`. Um arquivo p
 - `Momentra/ForecastService.swift`
 - `Momentra/LocationService.swift`
 - `Momentra/PressureService.swift`
+
+## Extensões
+
+- `MomentraCameraControl/MomentraCameraControl.swift` expõe o comando explícito de câmera.
+- `MomentraCaptureExtension/LockedCameraModel.swift`, `MomentraCaptureExtension/LockedLocation.swift` e `MomentraCaptureExtension/MomentraCaptureExtension.swift` cuidam da captura com a tela bloqueada.
+- `PhotomarkPhotoAction/PhotoActionViewController.swift` pertence a um alvo separado. O aplicativo distribuído incorpora somente as duas extensões anteriores.
 
 ## Verificação
 

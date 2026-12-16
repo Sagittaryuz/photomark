@@ -1,0 +1,4 @@
+# Keep the reviewed skill byte-identical to its lock entry on Windows.
+.agents/skills/apple-design/SKILL.md text eol=lf
+.agents/licenses/apple-design-MIT.txt text eol=lf
+skills-lock.json text eol=lf
