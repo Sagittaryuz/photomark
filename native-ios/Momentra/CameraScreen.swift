@@ -957,8 +957,6 @@ struct CameraScreen: View {
                                 } action: { galleryThumbnailFrame = $0 }
                         }
                         .buttonStyle(CameraHoldButtonStyle(duration: 0.3, hold: shareCameraThumbnail))
-                        .disabled(camera.isRecording || camera.isFinishingRecording || camera.isCapturing ||
-                                  countdown > 0 || cameraShareTask != nil || cameraShare != nil)
                         .accessibilityLabel("Abrir capturas")
                         .accessibilityValue(sessionCaptureCount > 0 ? "\(sessionCaptureCount) capturas nesta sessão" : "")
                         .accessibilityActions {
@@ -1529,9 +1527,9 @@ struct CameraScreen: View {
     }
 
     private func shareCameraThumbnail() {
-        guard let thumbnail = galleryThumbnail, cameraSurfaceVisible, cameraShareTask == nil, cameraShare == nil,
-              !camera.isRecording, !camera.isFinishingRecording, !camera.isCapturing, countdown == 0 else { return }
-        let files = sessionCaptureFiles.isEmpty ? [thumbnail.file] : sessionCaptureFiles
+        guard cameraSurfaceVisible, cameraShareTask == nil, cameraShare == nil else { return }
+        let files = sessionCaptureFiles.isEmpty ? galleryThumbnail.map { [$0.file] } ?? [] : sessionCaptureFiles
+        guard !files.isEmpty else { return }
         FotomarcoHaptics.play(.quickShare)
         let items = files.map { file in
             GalleryItem(source: .capture(OriginalFile(url: file, isVideo: false,
