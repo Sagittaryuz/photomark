@@ -4,6 +4,10 @@ import Foundation
 enum GalleryPull {
     enum Direction { case right, down, up }
 
+    static func translation(_ point: CGPoint) -> CGSize {
+        CGSize(width: point.x, height: point.y)
+    }
+
     static func distance(_ value: CGSize, toward direction: Direction) -> CGFloat {
         guard value.width.isFinite, value.height.isFinite else { return 0 }
         let along = direction == .right ? value.width : (direction == .down ? value.height : -value.height)

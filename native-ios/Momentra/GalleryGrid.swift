@@ -407,7 +407,7 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
         @objc func cameraSwipe(_ swipe: UIPanGestureRecognizer) {
             // The collection moves during this gesture. Measure the finger in fixed window coordinates.
             let window = swipe.view?.window
-            let delta = swipe.translation(in: window)
+            let delta = GalleryPull.translation(swipe.translation(in: window))
             switch swipe.state {
             case .began, .changed: parent.dragToCamera?(delta, nil)
             case .ended:

@@ -48,6 +48,14 @@ final class CameraGallerySwipeTests: XCTestCase {
         }
     }
 
+    func testGridPanConvertsUIKitPointsWithoutSwappingAxesOrSigns() {
+        let translation = GalleryPull.translation(CGPoint(x: 92, y: -14))
+        XCTAssertEqual(translation, CGSize(width: 92, height: -14))
+        XCTAssertTrue(GalleryPull.commits(translation, predicted: translation, toward: .right))
+        let reversed = GalleryPull.translation(CGPoint(x: -92, y: 14))
+        XCTAssertFalse(GalleryPull.commits(reversed, predicted: reversed, toward: .right))
+    }
+
     func testTrackingProjectionAndReversalUseTheSameAxis() {
         for points: CGFloat in [15, 45, 82, 100, 220, 260, 310, 420] {
             let drag = CGSize(width: points, height: 3)
