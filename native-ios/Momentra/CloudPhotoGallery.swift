@@ -2,6 +2,7 @@ import SwiftUI
 import ImageIO
 
 struct CloudPhotoGallery: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var googlePhotos: GooglePhotosManager
     @ObservedObject var picker: GooglePickerFlow
     let profileLookup: PhotoProfileLookup
@@ -37,7 +38,7 @@ struct CloudPhotoGallery: View {
                     }
                 }
                 .simultaneousGesture(MagnifyGesture().onEnded { value in
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                         columnCount = GalleryZoom.next(columns: columnCount, magnification: value.magnification)
                     }
                 })

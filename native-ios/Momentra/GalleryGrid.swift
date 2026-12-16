@@ -59,7 +59,7 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
     var dragItems: (([Item]) -> [UIDragItem])? = nil
     var reachedStart: (() -> Void)? = nil
     var reachedEnd: (() -> Void)? = nil
-    var dragToCamera: ((CGFloat, Bool) -> Void)? = nil
+    var dragToCamera: ((CGSize, CGSize?) -> Void)? = nil
     var userStartedScrolling: (() -> Void)? = nil
     var visibleItems: ((Set<Item.ID>) -> Void)? = nil
 
@@ -304,22 +304,7 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
             let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "tile", for: indexPath) as! GallerySelectionCell
             let item = parent.groups[indexPath.section].items[indexPath.item]
             cell.contentConfiguration = UIHostingConfiguration { parent.tile(item) }.margins(.all, 0)
-            cell.selectionMode = parent.selecting && parent.canSelect(item)
-            cell.showSelected(parent.selected.contains(item.id))
-            if parent.longPress != nil && parent.canSelect(item) {
-                cell.accessibilityCustomActions = [
-                    UIAccessibilityCustomAction(name: "Selecionar foto") { [weak self] _ in
-                        self?.parent.selecting = true; self?.parent.selected.insert(item.id)
-                        self?.synchronizeSelection(); return true
-                    },
-                    UIAccessibilityCustomAction(name: "Compartilhar esta foto") { [weak self] _ in
-                        guard let self, self.parent.selected.contains(item.id) else { return false }
-                        self.parent.longPress?(item); return true
-                    }
-                ]
-            } else {
-                cell.accessibilityCustomActions = nil
-            }
+            updateSelection(cell, for: item)
             return cell
         }
         func collectionView(_ collectionView: UICollectionView, viewForSupplementaryElementOfKind kind: String, at indexPath: IndexPath) -> UICollectionReusableView {
@@ -372,23 +357,39 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
             for case let cell as GallerySelectionCell in collection.visibleCells {
                 if let path = collection.indexPath(for: cell) {
                     let item = parent.groups[path.section].items[path.item]
-                    cell.selectionMode = parent.selecting && parent.canSelect(item)
-                    cell.showSelected(parent.selected.contains(item.id))
-                    if parent.longPress != nil && parent.canSelect(item) {
-                        cell.accessibilityCustomActions = [
-                            UIAccessibilityCustomAction(name: "Selecionar foto") { [weak self] _ in
-                                self?.parent.selecting = true; self?.parent.selected.insert(item.id)
-                                self?.synchronizeSelection(); return true
-                            },
-                            UIAccessibilityCustomAction(name: "Compartilhar esta foto") { [weak self] _ in
-                                guard let self, self.parent.selected.contains(item.id) else { return false }
-                                self.parent.longPress?(item); return true
-                            }
-                        ]
-                    }
+                    updateSelection(cell, for: item)
                 }
             }
         }
+
+        private func updateSelection(_ cell: GallerySelectionCell, for item: Item) {
+            let selectable = parent.canSelect(item)
+            let selected = parent.selected.contains(item.id)
+            cell.selectionMode = parent.selecting && selectable
+            cell.showSelected(selected)
+            guard parent.longPress != nil, selectable else {
+                cell.accessibilityCustomActions = nil
+                return
+            }
+            var actions = [UIAccessibilityCustomAction(name: selected ? "Desmarcar foto" : "Selecionar foto") { [weak self] _ in
+                guard let self, self.parent.canSelect(item), self.parent.longPress != nil else { return false }
+                self.parent.selecting = true
+                if self.parent.selected.contains(item.id) { self.parent.selected.remove(item.id) }
+                else { self.parent.selected.insert(item.id) }
+                self.synchronizeSelection()
+                return true
+            }]
+            if selected {
+                actions.append(UIAccessibilityCustomAction(name: "Ações da seleção") { [weak self] _ in
+                    guard let self, self.parent.canSelect(item), self.parent.selected.contains(item.id),
+                          let action = self.parent.longPress else { return false }
+                    action(item)
+                    return true
+                })
+            }
+            cell.accessibilityCustomActions = actions
+        }
+
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let collection else { return false }
             if let swipe = cameraSwipeRecognizer, gestureRecognizer === swipe {
@@ -405,11 +406,15 @@ struct GalleryGrid<Item: Identifiable, Tile: View>: UIViewRepresentable where It
         }
         @objc func cameraSwipe(_ swipe: UIPanGestureRecognizer) {
             // The collection moves during this gesture. Measure the finger in fixed window coordinates.
-            let distance = swipe.translation(in: swipe.view?.window).x
+            let window = swipe.view?.window
+            let delta = swipe.translation(in: window)
             switch swipe.state {
-            case .began, .changed: parent.dragToCamera?(distance, false)
-            case .ended: parent.dragToCamera?(distance, true)
-            case .cancelled, .failed: parent.dragToCamera?(0, true)
+            case .began, .changed: parent.dragToCamera?(delta, nil)
+            case .ended:
+                let predicted = GalleryPull.projected(delta, velocity: swipe.velocity(in: window),
+                                                      deceleration: UIScrollView.DecelerationRate.fast.rawValue)
+                parent.dragToCamera?(delta, predicted)
+            case .cancelled, .failed: parent.dragToCamera?(.zero, .zero)
             default: break
             }
         }
@@ -546,6 +551,7 @@ private final class GallerySelectionCell: UICollectionViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
+        accessibilityCustomActions = nil
         selectionMode = false
     }
 

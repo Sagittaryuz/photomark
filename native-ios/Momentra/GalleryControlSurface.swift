@@ -16,12 +16,25 @@ struct GalleryControlSurface: ViewModifier {
     var rounded = false
     var tint: Color = .primary
     var interactive = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.isEnabled) private var enabled
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: rounded ? 999 : 15, style: .continuous)
-        if #available(iOS 26, *) {
+        if reduceTransparency || contrast == .increased {
+            let background = tint == .white || tint == .yellow ? Color(white: 0.13) : Color(uiColor: .secondarySystemBackground)
             content.foregroundStyle(tint)
-                .glassEffect(.regular.interactive(interactive), in: shape)
+                .background(background, in: shape)
+                .overlay {
+                    if contrast == .increased {
+                        shape.strokeBorder(tint.opacity(0.72), lineWidth: 1).allowsHitTesting(false)
+                    }
+                }
+        } else if #available(iOS 26, *) {
+            content.foregroundStyle(tint)
+                .glassEffect(.regular.interactive(interactive && enabled && !reduceMotion), in: shape)
         } else {
             content.foregroundStyle(tint).background(.regularMaterial, in: shape)
         }

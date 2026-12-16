@@ -84,6 +84,8 @@ struct MomentraGalleryDetail: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea(isPhoto && fullscreen ? .container : [], edges: .all)
             .clipped()
+            .modifier(GalleryViewerPull(enabled: phase == .active && panel == nil && !busy && !zoomed,
+                                        isPhoto: isPhoto, information: { panel = .information }, close: { dismiss() }))
             .overlay(alignment: .topTrailing) {
                 if current?.isVideo == true {
                     button(fullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
@@ -100,14 +102,6 @@ struct MomentraGalleryDetail: View {
         }
         .background(.black)
         .preferredColorScheme(.dark)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 35).onEnded { gesture in
-                guard isPhoto, panel == nil, !busy,
-                      GalleryInformationSwipe.shouldOpen(gesture.translation, zoomed: zoomed) else { return }
-                panel = .information
-            }
-        )
-        .modifier(GalleryCameraSwipe(action: { if !busy && !zoomed { dismiss() } }))
         .onChange(of: selection) { _, _ in zoomed = false }
         .task(id: request) {
             await reader.load(request) {
@@ -208,7 +202,6 @@ struct MomentraGalleryDetail: View {
             }
             if !item.isVideo {
                 Button { panel = .stamp } label: { Label("Adicionar carimbo", systemImage: "seal") }
-                Button { panel = .text } label: { Label("Ler texto", systemImage: "text.viewfinder") }
             }
         } label: { icon("ellipsis").modifier(GalleryControlSurface(rounded: true)) }
             .accessibilityLabel("Mais opções")

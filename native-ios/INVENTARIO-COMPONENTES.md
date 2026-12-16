@@ -60,7 +60,7 @@ Inventário por responsabilidade dos arquivos Swift de `Momentra/`. Um arquivo p
 
 ### Câmera e captura
 
-- `Momentra/CameraGalleryButtonStyle.swift`
+- `Momentra/CameraHoldButtonStyle.swift`
 - `Momentra/CameraPreview.swift`
 - `Momentra/CameraScreen.swift`
 - `Momentra/CameraService.swift`

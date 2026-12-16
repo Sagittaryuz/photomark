@@ -64,6 +64,7 @@ private final class StampMotionOrientation: ObservableObject {
 }
 
 private struct StampOrientationContainer<Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let deviceOrientation: UIDeviceOrientation
     @ViewBuilder let content: () -> Content
 
@@ -76,7 +77,7 @@ private struct StampOrientationContainer<Content: View>: View {
                        height: swap ? geometry.size.width : geometry.size.height)
                 .rotationEffect(.degrees(angle))
                 .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
-                .animation(.easeInOut(duration: 0.2), value: angle)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: angle)
         }
     }
 }
@@ -197,7 +198,8 @@ struct CameraScreen: View {
     @State private var cameraShareFailed = false
     @State private var galleryThumbnailRevision = UUID()
     @State private var galleryThumbnailFrame: CGRect = .zero
-    @State private var gallerySwipeProgress: CGFloat = 0
+    @GestureState(resetTransaction: Transaction(animation: .interactiveSpring(response: 0.30, dampingFraction: 1)))
+    private var gallerySwipeProgress: CGFloat = 0
     @State private var galleryEntryProgress: CGFloat = 0
     @State private var wordmarkBottom: CGFloat = 0
     @State private var shutterTop: CGFloat = 0
@@ -508,12 +510,13 @@ struct CameraScreen: View {
 
                 Button {
                     FotomarcoHaptics.play(.buttons)
-                    withAnimation(.easeInOut(duration: 0.22)) { showAspectPanel.toggle() }
+                    withAnimation(reduceMotion ? nil : .spring(duration: 0.30, bounce: 0)) { showAspectPanel.toggle() }
                 } label: {
                     Text(photoAspect).font(.system(size: 17, weight: .semibold)).monospacedDigit().frame(width: 44, height: 44)
                 }
                 .disabled(mode == .video || countdown > 0 || camera.isCapturing || camera.isSwitching)
                 .accessibilityLabel("Proporção da foto")
+                .accessibilityValue(photoAspect)
 
                 Button { FotomarcoHaptics.play(.buttons); showSettings = true } label: {
                     Image(systemName: "gearshape.fill").font(.title2)
@@ -538,7 +541,7 @@ struct CameraScreen: View {
                     .font(.caption.weight(.medium)).foregroundStyle(.black)
                     .padding(.horizontal, 10).padding(.vertical, 6)
                     .background(camera.flashMode == .off ? Color.white : Color.yellow, in: RoundedRectangle(cornerRadius: 6))
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)))
             }
             if let version = updates.availableVersion {
                 Button {
@@ -570,7 +573,7 @@ struct CameraScreen: View {
                     } label: {
                         Text(value.rawValue).font(.subheadline.weight(.medium))
                             .foregroundStyle(proposedRight == (value == .photo) ? Color.white : Color.white.opacity(0.65))
-                            .frame(maxWidth: .infinity).frame(height: 42)
+                            .frame(maxWidth: .infinity).frame(height: 48)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -702,34 +705,23 @@ struct CameraScreen: View {
                     }
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 18)
-                            .onChanged { gesture in
-                                guard cameraSurfaceVisible, !showingZoomDial, pinchZoom == nil,
-                                      !camera.isRecording, !camera.isFinishingRecording, !camera.isCapturing,
-                                      countdown == 0 else { return }
-                                if !reduceMotion {
-                                    let progress = CameraHorizontalSwipe.progress(gesture.translation,
-                                        startX: gesture.startLocation.x, width: previewFrame.width)
-                                    if progress == 0 && gallerySwipeProgress > 0 {
-                                        withAnimation(.easeOut(duration: 0.2)) { gallerySwipeProgress = 0 }
-                                    } else { gallerySwipeProgress = progress }
-                                }
+                            .updating($gallerySwipeProgress) { gesture, state, _ in
+                                guard galleryGestureEnabled, !reduceMotion else { state = 0; return }
+                                state = CameraHorizontalSwipe.progress(gesture.translation,
+                                    startX: gesture.startLocation.x, width: previewFrame.width)
                             }
                             .onEnded { gesture in
-                                guard cameraSurfaceVisible, !showingZoomDial, pinchZoom == nil,
-                                      !camera.isRecording, !camera.isFinishingRecording, !camera.isCapturing,
-                                      countdown == 0,
+                                guard galleryGestureEnabled,
                                       CameraHorizontalSwipe.route(gesture.translation, startX: gesture.startLocation.x,
-                                                                  width: previewFrame.width) == .openGallery else {
-                                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { gallerySwipeProgress = 0 }
-                                    return
-                                }
+                                          width: previewFrame.width, predicted: gesture.predictedEndTranslation) == .openGallery
+                                else { return }
                                 FotomarcoHaptics.play(.gallery)
-                                openGallery(entryProgress: gallerySwipeProgress)
-                                gallerySwipeProgress = 0
+                                openGallery(entryProgress: reduceMotion ? 0 : CameraHorizontalSwipe.progress(
+                                    gesture.translation, startX: gesture.startLocation.x, width: previewFrame.width))
                             }
                     )
                     .position(x: previewFrame.midX, y: previewFrame.midY)
-                    .animation(.easeInOut(duration: 0.2), value: photoAspect)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: photoAspect)
                 if showGrid {
                     CameraGrid().frame(width: previewFrame.width, height: previewFrame.height)
                         .position(x: previewFrame.midX, y: previewFrame.midY)
@@ -764,7 +756,7 @@ struct CameraScreen: View {
                     ZStack {
                     if showingZoomDial {
                         ZoomDialView(value: camera.zoomFactor, range: camera.zoomRange, presets: camera.zoomOptions, setZoom: camera.setZoom, editingChanged: zoomEditingChanged)
-                            .frame(height: 132).transition(.move(edge: .bottom))
+                            .frame(height: 132).transition(reduceMotion ? .opacity : .move(edge: .bottom))
                     } else if !camera.zoomOptions.isEmpty {
                         CameraZoomStrip(presets: camera.zoomOptions, zoom: camera.zoomFactor, shutterCenterX: shutterCenterX) { factor in
                             if !suppressZoomPresetTap { camera.setZoom(factor) }
@@ -872,7 +864,7 @@ struct CameraScreen: View {
                                 .frame(width: profileControlWidth, height: profileControlWidth)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(CameraProfilePressStyle(openMenu: openCameraProfileMenu))
+                        .buttonStyle(CameraHoldButtonStyle(duration: 0.45, hold: openCameraProfileMenu))
                         .popover(isPresented: $showingCameraProfiles, arrowEdge: .bottom) {
                             cameraProfilesMenu
                                 .presentationCompactAdaptation(.popover)
@@ -911,7 +903,7 @@ struct CameraScreen: View {
                     .background {
                         if showingZoomDial {
                             ZoomDialBackdrop().allowsHitTesting(false)
-                                .transition(.move(edge: .bottom))
+                                .transition(reduceMotion ? .opacity : .move(edge: .bottom))
                         }
                     }
                     if camera.isRecording {
@@ -964,7 +956,7 @@ struct CameraScreen: View {
                                     proxy.frame(in: .named("MomentraCamera"))
                                 } action: { galleryThumbnailFrame = $0 }
                         }
-                        .buttonStyle(CameraGalleryButtonStyle(share: shareCameraThumbnail))
+                        .buttonStyle(CameraHoldButtonStyle(duration: 0.3, hold: shareCameraThumbnail))
                         .disabled(camera.isRecording || camera.isFinishingRecording || camera.isCapturing ||
                                   countdown > 0 || cameraShareTask != nil || cameraShare != nil)
                         .accessibilityLabel("Abrir capturas")
@@ -1020,13 +1012,13 @@ struct CameraScreen: View {
                     Color.clear
                         .contentShape(Rectangle())
                         .onTapGesture {
-                            withAnimation(.easeInOut(duration: 0.22)) { showAspectPanel = false }
+                            withAnimation(reduceMotion ? nil : .spring(duration: 0.30, bounce: 0)) { showAspectPanel = false }
                         }
                         .overlay(alignment: .bottom) {
                             PhotoAspectPanel(selection: $photoAspect) {
-                                withAnimation(.easeInOut(duration: 0.22)) { showAspectPanel = false }
+                                withAnimation(reduceMotion ? nil : .spring(duration: 0.30, bounce: 0)) { showAspectPanel = false }
                             }
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                         }
                 }
                 if let flight = photoFlight {
@@ -1608,6 +1600,11 @@ struct CameraScreen: View {
         }
     }
 
+    private var galleryGestureEnabled: Bool {
+        cameraSurfaceVisible && !showingZoomDial && pinchZoom == nil && !camera.isRecording &&
+            !camera.isFinishingRecording && !camera.isCapturing && countdown == 0
+    }
+
     private func openGallery(entryProgress: CGFloat = 0) {
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
@@ -1962,7 +1959,7 @@ struct CameraScreen: View {
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
             guard !Task.isCancelled else { return }
             suppressZoomPresetTap = false
-            withAnimation(.easeIn(duration: 0.22)) { showingZoomDial = false }
+            withAnimation(reduceMotion ? nil : .easeIn(duration: 0.22)) { showingZoomDial = false }
         }
     }
 
@@ -1973,7 +1970,7 @@ struct CameraScreen: View {
             suppressZoomPresetTap = true
             zoomEditingChanged(true)
             if !showingZoomDial {
-                withAnimation(.easeOut(duration: 0.2)) { showingZoomDial = true }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { showingZoomDial = true }
             }
             zoomMotionTask = Task { @MainActor in
                 let clock = ContinuousClock()
@@ -2015,7 +2012,7 @@ struct CameraScreen: View {
         zoomDismissTask?.cancel()
         suppressZoomPresetTap = false
         if showingZoomDial {
-            withAnimation(.easeIn(duration: 0.22)) { showingZoomDial = false }
+            withAnimation(reduceMotion ? nil : .easeIn(duration: 0.22)) { showingZoomDial = false }
         }
     }
 
@@ -2560,24 +2557,5 @@ private struct LiveStampView: View {
         .padding(10)
         .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 12))
         .accessibilityElement(children: .contain)
-    }
-}
-
-
-private struct CameraProfilePressStyle: PrimitiveButtonStyle {
-    let openMenu: () -> Void
-    @Environment(\.isEnabled) private var enabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture())
-                .onEnded { result in
-                    guard enabled else { return }
-                    switch result {
-                    case .first: openMenu()
-                    case .second: configuration.trigger()
-                    }
-                })
-            .accessibilityAction { if enabled { configuration.trigger() } }
     }
 }

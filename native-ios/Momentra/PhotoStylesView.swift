@@ -96,6 +96,7 @@ struct PhotoStyleOrderOverlay: View {
 
 /// Camera tray editor; changes are stored immediately and frozen for each capture.
 struct CameraPhotoStylesView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var selected: String
     @Binding var tone: Double
     @Binding var color: Double
@@ -111,7 +112,7 @@ struct CameraPhotoStylesView: View {
             HStack {
                 Button {
                     FotomarcoHaptics.play(.buttons)
-                    if customizing { withAnimation { customizing = false } } else { dismiss() }
+                    if customizing { withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0)) { customizing = false } } else { dismiss() }
                 } label: {
                     Image(systemName: "chevron.left").font(PhotomarkControlMetrics.backSymbolFont).frame(width: PhotomarkControlMetrics.controlHeight, height: PhotomarkControlMetrics.controlHeight)
                         .modifier(GalleryControlSurface(rounded: true, tint: .white))
@@ -142,7 +143,12 @@ struct CameraPhotoStylesView: View {
                         color = max(-100, min(100, Double(value.location.x / side) * 200 - 100)).rounded()
                         tone = max(-100, min(100, 100 - Double(value.location.y / side) * 200)).rounded()
                     })
-                    .accessibilityLabel("Ajustar tom e cor")
+                    .accessibilityRepresentation {
+                        Slider(value: $tone, in: -100...100, step: 1) { Text("Tom") }
+                            .accessibilityValue("\(Int(tone))")
+                        Slider(value: $color, in: -100...100, step: 1) { Text("Cor") }
+                            .accessibilityValue("\(Int(color))")
+                    }
                 }.frame(width: 94, height: 94)
                 HStack {
                     Image(systemName: "minus")
@@ -158,7 +164,7 @@ struct CameraPhotoStylesView: View {
                     reordering = true
                 }
                 if selected != MomentraPhotoStyle.disabled.rawValue {
-                    Button("Personalizar") { withAnimation { customizing = true } }
+                    Button("Personalizar") { withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0)) { customizing = true } }
                         .accessibilityIdentifier("camera.styles.customize")
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 18).padding(.vertical, 6)

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct PhotoAspectPanel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var selection: String
     let close: () -> Void
 
@@ -35,7 +36,7 @@ struct PhotoAspectPanel: View {
                 ForEach(PhotoAspect.allCases, id: \.rawValue) { aspect in
                     Button {
                         FotomarcoHaptics.play(.buttons)
-                        withAnimation(.easeInOut(duration: 0.2)) { selection = aspect.rawValue }
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { selection = aspect.rawValue }
                     } label: {
                         ZStack {
                             Image(systemName: "viewfinder").font(.system(size: 30, weight: .medium))
@@ -59,9 +60,13 @@ struct PhotoAspectPanel: View {
 }
 
 private struct AspectPanelSurface: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 32, style: .continuous)
-        if #available(iOS 26, *) {
+        if reduceTransparency || contrast == .increased {
+            content.background(Color(white: 0.09), in: shape)
+        } else if #available(iOS 26, *) {
             content.glassEffect(.regular, in: shape)
         } else {
             content.background(.ultraThinMaterial, in: shape)

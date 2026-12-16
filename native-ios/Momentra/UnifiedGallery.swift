@@ -76,11 +76,13 @@ struct OriginalsView: View {
     @State private var loadedLocalVersion: Int?
     @State private var scrollRequest = 0
     @State private var galleryVisible = false
-    @State private var galleryDrag = CGSize.zero
+    @GestureState(resetTransaction: Transaction(animation: .interactiveSpring(response: 0.30, dampingFraction: 1)))
+    private var headerDrag = CGSize.zero
+    @State private var gridDrag: CGFloat = 0
     @State private var galleryExit: ExitDirection?
     @State private var galleryFooterHeight: CGFloat = 74
 
-    private enum ExitDirection { case right, down }
+    private typealias ExitDirection = GalleryPull.Direction
 
     private enum Tab: String, CaseIterable {
         case captures = "Capturas", favorites = "Favoritos", map = "Mapa", trash = "Lixeira"
@@ -304,6 +306,8 @@ struct OriginalsView: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let galleryDrag: CGSize = reduceMotion || busy || selecting ? .zero :
+                (gridDrag > 0 ? CGSize(width: gridDrag, height: 0) : headerDrag)
             let distance = max(abs(galleryDrag.width), abs(galleryDrag.height))
             let dragOpacity = 1 - min(0.22, Double(distance) / 650)
             galleryContent
@@ -321,7 +325,7 @@ struct OriginalsView: View {
             guard !galleryVisible else { return }
             await Task.yield()
             guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.26)) { galleryVisible = true }
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0)) { galleryVisible = true }
         }
     }
 
@@ -590,7 +594,7 @@ struct OriginalsView: View {
                                 dragItems: { makeDragItems($0.compactMap(\.ordinaryItem)) },
                                 reachedStart: tab == .captures && projection.hasOlderItems ? showOlderCaptures : nil,
                                 reachedEnd: tab == .captures ? refreshFromEnd : nil,
-                                dragToCamera: { distance, ended in trackSwipe(distance, toward: .right, ended: ended) },
+                                dragToCamera: trackGridSwipe,
                                 userStartedScrolling: { openedAtNewest = false },
                                 visibleItems: { ids in if ids != visibleIDs { visibleIDs = ids } })
                         .accessibilityIdentifier("momentra-gallery-grid")
@@ -896,33 +900,40 @@ struct OriginalsView: View {
 
     private func gallerySwipe(toward direction: ExitDirection) -> some Gesture {
         DragGesture(minimumDistance: 14, coordinateSpace: .global)
-            .onChanged { trackSwipe(swipeDistance($0.translation, toward: direction), toward: direction, ended: false) }
-            .onEnded { trackSwipe(swipeDistance($0.translation, toward: direction), toward: direction, ended: true) }
+            .updating($headerDrag) { value, state, _ in
+                guard !busy, !selecting, galleryExit == nil, !reduceMotion else { return }
+                let delta = GalleryPull.distance(value.translation, toward: direction)
+                state = direction == .right ? CGSize(width: delta, height: 0) : CGSize(width: 0, height: delta)
+            }
+            .onEnded { value in
+                guard !busy, !selecting,
+                      GalleryPull.commits(value.translation, predicted: value.predictedEndTranslation, toward: direction)
+                else { return }
+                closeGallery(toward: direction)
+            }
     }
 
-    private func swipeDistance(_ translation: CGSize, toward direction: ExitDirection) -> CGFloat {
-        let primary = direction == .right ? translation.width : translation.height
-        let cross = direction == .right ? translation.height : translation.width
-        return primary > abs(cross) * 1.35 ? primary : 0
-    }
-
-    private func trackSwipe(_ distance: CGFloat, toward direction: ExitDirection, ended: Bool) {
-        guard !busy, !selecting, galleryExit == nil else { return }
-        if ended {
-            if distance >= 82 { closeGallery(toward: direction) }
-            else { withAnimation(.easeOut(duration: 0.19)) { galleryDrag = .zero } }
+    private func trackGridSwipe(_ translation: CGSize, predicted: CGSize?) {
+        guard !busy, !selecting, galleryExit == nil else { gridDrag = 0; return }
+        if let predicted {
+            if GalleryPull.commits(translation, predicted: predicted, toward: .right) {
+                closeGallery(toward: .right)
+            } else {
+                withAnimation(reduceMotion ? nil : .interactiveSpring(response: 0.30, dampingFraction: 1)) {
+                    gridDrag = 0
+                }
+            }
         } else if !reduceMotion {
-            let movement = min(220, max(0, distance) * 0.76)
-            galleryDrag = direction == .right ? CGSize(width: movement, height: 0) : CGSize(width: 0, height: movement)
+            gridDrag = GalleryPull.distance(translation, toward: .right)
         }
     }
 
     private func closeGallery(toward direction: ExitDirection) {
         guard galleryExit == nil else { return }
         if reduceMotion { dismissWithoutAnimation(); return }
-        withAnimation(.easeInOut(duration: 0.24), completionCriteria: .logicallyComplete) {
+        withAnimation(.spring(duration: 0.32, bounce: 0), completionCriteria: .logicallyComplete) {
             galleryExit = direction
-            galleryDrag = .zero
+            gridDrag = 0
         } completion: {
             dismissWithoutAnimation()
         }
