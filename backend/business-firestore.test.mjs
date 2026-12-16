@@ -66,6 +66,30 @@ test('a consistent pair of foreign records cannot authorize the requested organi
   await assert.rejects(read(), /forbidden/);
 });
 
+test('reselecting Drive verifies the owner and folder without rewriting the organization', async () => {
+  const { docs, calls, transaction } = destinationFixture();
+  const service = new BusinessService({ transaction, verifyToken: async token => token });
+  const owner = { uid: 'owner', emailVerified: true };
+  const select = () => service.selectOrganizationStorage(owner, 'company', 'googleDrive');
+  docs[''].storageProvider = 'googleDrive';
+  assert.deepEqual(await select(), { storageProvider: 'googleDrive' });
+  assert.deepEqual(calls.at(-1).body.writes, []);
+  assert.deepEqual(calls.map(c => c.action), ['beginTransaction', 'batchGet', 'commit']);
+  const member = docs['/members/owner'];
+  member.revocationState = 'pending';
+  await assert.rejects(select(), /forbidden/);
+  delete member.revocationState;
+  docs['/state/google-drive-hierarchy'].ownerPermissionId = 'different';
+  await assert.rejects(select(), /storage-unavailable/);
+  docs['/state/google-drive-hierarchy'].ownerPermissionId = 'permission';
+  docs[''].storageProvider = 'oneDrive';
+  await select();
+  const writes = calls.at(-1).body.writes;
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].updateMask.fieldPaths, ['storageProvider']);
+  assert.deepEqual(writes[0].update.fields, encoded({ storageProvider: 'googleDrive' }));
+});
+
 test('transaction reads trusted state and atomically writes member, counter and invitation', async () => {
   const calls = [];
   const mock = async (url, options) => {

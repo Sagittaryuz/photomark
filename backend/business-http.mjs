@@ -1,5 +1,5 @@
 /** HTTP boundary for the business service. All dependencies are supplied by trusted server code. */
-export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, readArchive, copyPrivate, serviceForIdentity }) {
+export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, readArchive, readGoogleOwnerStatus, copyPrivate, serviceForIdentity }) {
   const reply = (status, body) => new Response(JSON.stringify(body), { status,
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
   return async (request, ctx) => {
@@ -14,7 +14,7 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, r
       const connectGoogleDrive = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/storage\/google-drive\/connect$/.exec(new URL(request.url).pathname);
       const selectStorage = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/storage\/select$/.exec(new URL(request.url).pathname);
       const provisionOwnerFolder = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/storage\/onedrive\/provision-owner$/.exec(new URL(request.url).pathname);
-      const provisionGoogleOwner = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/storage\/google-drive\/provision-owner$/.exec(new URL(request.url).pathname);
+      const provisionGoogleOwner = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/storage\/google-drive\/(provision-owner|status)$/.exec(new URL(request.url).pathname);
       const bindMicrosoftMember = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/storage\/onedrive\/bind-member$/.exec(new URL(request.url).pathname);
       const bindGoogleDriveMember = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/storage\/google-drive\/bind-member$/.exec(new URL(request.url).pathname);
       const provisionGoogleMember = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/storage\/google-drive\/provision-member$/.exec(new URL(request.url).pathname);
@@ -145,6 +145,7 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, r
         }
         if (provisionGoogleOwner) {
           if (Object.keys(payload).length) return reply(400, { error: 'invalid-body' });
+          if (provisionGoogleOwner[2] === 'status') return reply(200, await readGoogleOwnerStatus(identity, provisionGoogleOwner[1]));
           return reply(200, await service.provisionGoogleOwnerHierarchy(null, provisionGoogleOwner[1]));
         }
         if (reconcileCapture) {
@@ -259,6 +260,8 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, r
           'provider-permission-missing', 'provider-identity-mismatch', 'invalid-microsoft-client'].includes(error?.message)) {
           return reply(503, { error: error.message });
         }
+        if (provisionGoogleOwner?.[2] === 'status' && error?.message === 'google-folder-restricted')
+          return reply(403, { error: 'google-folder-restricted' });
         if (error?.message === 'storage-account-change-requires-migration') return reply(409, { error: 'storage-account-change-requires-migration' });
         if (googleReserve && error?.message === 'storage-configuration-changed')
           return reply(403, { error: 'operation-not-allowed' });

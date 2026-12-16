@@ -9,6 +9,71 @@ import { generateKeyPair, SignJWT } from 'jose';
 import { createBusinessWorker } from './business-worker.mjs';
 import { storageFingerprint } from './business-storage-identity.mjs';
 
+test('owner Drive reconnect with simultaneous gallery reads confirms the same destination without rewriting it', { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
+  const emulatorOrigin = 'http://' + process.env.FIRESTORE_EMULATOR_HOST, projectId = 'demo-photomark-business';
+  const accessToken = async () => 'owner';
+  const transaction = firestoreTransactions({ projectId, accessToken, emulatorOrigin });
+  const org = randomUUID(), uid = 'owner-' + randomUUID();
+  const identity = { uid, emailVerified: true, email: 'owner@example.com' };
+  const hierarchy = { status: 'ready', ownerId: uid, providerAccountId: 'google-owner', ownerPermissionId: 'owner-permission',
+    rootId: 'root', imagesId: 'images', photomarkId: 'photomark', parentId: 'company', folderId: 'private', organizationMarker: randomUUID() };
+  await transaction(async tx => {
+    await tx.initializeOrganization({ id: org, ownerId: uid, name: 'Test', storageProvider: 'googleDrive' }, identity.email);
+    await tx.setGoogleDriveHierarchy(org, hierarchy);
+    await tx.setOneDriveCredential(org, { version: 1, providerAccountId: 'ms', driveId: 'drive', iv: 'ms-iv', ciphertext: 'sealed' });
+  });
+  const limit = { limit: async () => ({ success: true }) };
+  const writes = [], driveReads = [];
+  const worker = createBusinessWorker({ PHOTOMARK_FIREBASE_PROJECT_ID: projectId, BUSINESS_OWNER_EMAIL: identity.email,
+    BUSINESS_GOOGLE_CLIENT_ID: '123456-example.apps.googleusercontent.com', BUSINESS_CREDENTIAL_KEY: Buffer.alloc(32, 10).toString('base64'),
+    BUSINESS_IP_LIMIT: limit, BUSINESS_UID_LIMIT: limit }, {
+    authenticate: async () => identity, emulatorOrigin, serverAccessToken: accessToken,
+    fetchImpl: async (url, opts) => {
+      if (url.startsWith(emulatorOrigin + '/')) {
+        if (url.endsWith(':commit')) writes.push(...JSON.parse(opts.body).writes);
+        return fetch(url, opts);
+      }
+      if (url === 'https://oauth2.googleapis.com/token') return Response.json({ access_token: 'synthetic',
+        scope: 'https://www.googleapis.com/auth/drive.file' });
+      if (url === 'https://openidconnect.googleapis.com/v1/userinfo')
+        return Response.json({ email_verified: true, sub: 'google-owner', email: identity.email });
+      const { hostname, pathname } = new URL(url);
+      assert.equal(hostname, 'www.googleapis.com');
+      assert.equal(opts.method ?? 'GET', 'GET');
+      if (pathname === '/drive/v3/about') return Response.json({ user: { permissionId: 'owner-permission', me: true, emailAddress: identity.email } });
+      driveReads.push(pathname);
+      if (pathname === '/drive/v3/files/private') return Response.json({ id: 'private', parents: ['company'], trashed: false,
+        mimeType: 'application/vnd.google-apps.folder', capabilities: { canAddChildren: true, canListChildren: true } });
+      assert.equal(pathname, '/drive/v3/files/private/permissions');
+      return Response.json({ permissions: [{ id: 'owner-permission', type: 'user', role: 'owner' }] });
+    }
+  });
+  const request = async (path, data = {}) => {
+    const body = JSON.stringify(data);
+    const response = await worker(new Request('https://example.test/v1/organizations/' + path, {
+      method: 'POST', body, headers: { authorization: 'Bearer synthetic', 'content-type': 'application/json',
+        'content-length': String(body.length), 'cf-connecting-ip': '127.0.0.1' } }));
+    assert.equal(response.status, 200, path);
+    return response.json();
+  };
+  const drive = org + '/storage/google-drive/';
+  assert.deepEqual(await request(drive + 'connect', { refreshToken: 'synthetic' }), { connected: true });
+  assert.equal(writes.length, 1);
+  assert.ok(writes[0].update.name.endsWith('/private/google-drive'));
+  writes.length = 0;
+  assert.deepEqual(await request(drive + 'provision-owner'), { ready: true });
+  const select = () => request(org + '/storage/select', { storageProvider: 'googleDrive' });
+  const [first, second, menu, status] = await Promise.all([select(), select(), request('mine'), request(drive + 'status')]);
+  assert.deepEqual(first, { storageProvider: 'googleDrive' });
+  assert.deepEqual(second, first);
+  assert.equal(menu.organizations[0].captureReady, true);
+  assert.deepEqual(status, { state: 'active' });
+  assert.deepEqual(driveReads, ['/drive/v3/files/private', '/drive/v3/files/private/permissions']);
+  assert.deepEqual(writes, []);
+  assert.deepEqual(await transaction(tx => tx.googleDriveHierarchy(org)), hierarchy);
+  assert.equal((await transaction(tx => tx.oneDriveCredential(org))).providerAccountId, 'ms');
+});
+
 test('owner Microsoft mailbox binding and sender selection commit atomically', { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
   const origin = `http://${process.env.FIRESTORE_EMULATOR_HOST}`, projectId = 'demo-photomark-business';
   const transaction = firestoreTransactions({ projectId, accessToken: async () => 'owner', emulatorOrigin: origin });

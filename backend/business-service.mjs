@@ -2,7 +2,7 @@ import { mayAcceptInvitation, mayInvite, mayManage, mayReadPublishedProfile, may
 import { validBusinessPhotoName } from './business-onedrive-upload.mjs';
 import { storageFingerprint } from './business-storage-identity.mjs';
 import { reviewedOwnerReadScope } from './business-owner-archive.mjs';
-import { googleCaptureDestination } from './business-google-capture-context.mjs';
+import { googleCaptureDestination, googleOwnerStorageContext, validateGoogleHierarchyIDs } from './business-google-capture-context.mjs';
 import { googleCaptureMarker } from './business-google-capture-marker.mjs';
 
 /**
@@ -403,9 +403,7 @@ export class BusinessService {
       if (saved && (saved.providerAccountId !== current.storage.providerAccountId ||
           saved.ownerPermissionId !== current.storage.ownerPermissionId || saved.ownerId !== identity.uid)) throw new Error('storage-configuration-changed');
       if (saved?.status === 'ready') {
-        const id = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value);
-        const keys = ['rootId', 'imagesId', 'parentId', 'folderId', ...(saved.organizationMarker ? ['photomarkId'] : [])];
-        if (!keys.every(key => id(saved[key])) || new Set(keys.map(key => saved[key])).size !== keys.length) throw new Error('invalid-storage-configuration');
+        validateGoogleHierarchyIDs(saved);
         return { ready: true };
       }
       if (saved && saved.status !== 'provisioning') throw new Error('invalid-storage-configuration');
@@ -454,13 +452,16 @@ export class BusinessService {
     if (!identity?.uid || identity.emailVerified !== true || typeof organizationId !== 'string' || !organizationId ||
         !['oneDrive', 'googleDrive'].includes(provider)) throw new Error('invalid-request');
     return this.transaction(async tx => {
-      const org = await tx.organization(organizationId);
-      const member = await tx.membership(organizationId, identity.uid);
-      if (!mayManage(identity, org, member) || member.role !== 'owner' || org.ownerId !== identity.uid) throw new Error('forbidden');
       if (provider === 'googleDrive') {
-        const destination = await googleCaptureDestination(tx, identity, organizationId);
+        const destination = await googleOwnerStorageContext(tx, identity, organizationId);
         if (!destination.folderId) throw new Error('storage-unavailable');
+        // An owner reconnect is not a provider change. Avoid upgrading a read
+        // lock to a write lock while the gallery is authorizing the same folder.
+        if (destination.org.storageProvider === provider) return { storageProvider: provider };
       } else {
+        const org = await tx.organization(organizationId);
+        const member = await tx.membership(organizationId, identity.uid);
+        if (!mayManage(identity, org, member) || member.role !== 'owner' || org.ownerId !== identity.uid) throw new Error('forbidden');
         const storage = await tx.oneDriveCredential(organizationId);
         if (!storage?.providerAccountId || !storage?.driveId || member.storageStatus !== 'granted' ||
             !member.oneDriveFolderId || !member.oneDriveParentId || !member.oneDriveMemberIdentityId) throw new Error('storage-unavailable');
