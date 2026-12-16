@@ -1,4 +1,6 @@
-// Momentra OAuth bridge with separately gated personal Photos consent. No dependencies, storage, refresh or uploads.
+import { landingStyle, landingPolicy } from './landing-style.mjs';
+
+// Momentra OAuth bridge with separately gated personal Photos consent. No external dependencies, storage, refresh or uploads.
 // Never log requests, authorization codes, secrets, or token responses.
 const ORIGIN = 'https://momentra-auth.mrpires72.workers.dev';
 const CALLBACK = ORIGIN + '/callback';
@@ -82,11 +84,11 @@ function escapeHTML(value) { return value.replace(/[&<>"']/g,c=>({'&':'&amp;','<
 function callbackLanding(target) {
   // Explicit user gesture, no scripts/resources, and never embed a raw Google code/token.
   const href=escapeHTML(target.toString());
-  const html='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Voltar ao Momentra</title></head><body><main><h1>Voltar ao Momentra</h1><p>Continue no iPhone com o Momentra aberto no Scripting. O retorno exige o aplicativo e a sessão que iniciaram o login.</p><p><a href="'+href+'" rel="noreferrer">Voltar ao Momentra</a></p><p>Este retorno expira em até 2 minutos. Se não funcionar ou tiver expirado, volte ao Momentra e inicie o login novamente. Nenhuma foto foi enviada.</p></main></body></html>';
-  return new Response(html,{status:200,headers:{...SAFE,'Content-Type':'text/html; charset=utf-8','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}});
+  const html='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Voltar ao Momentra</title>'+landingStyle+'</head><body><main class="handoff"><h1>Voltar ao Momentra</h1><p>Continue no iPhone com o Momentra aberto no Scripting. O retorno exige o aplicativo e a sessão que iniciaram o login.</p><p><a href="'+href+'" rel="noreferrer">Voltar ao Momentra</a></p><p>Este retorno expira em até 2 minutos. Se não funcionar ou tiver expirado, volte ao Momentra e inicie o login novamente. Nenhuma foto foi enviada.</p></main></body></html>';
+  return new Response(html,{status:200,headers:{...SAFE,'Content-Type':'text/html; charset=utf-8','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':landingPolicy}});
 }
 function privacyPage() {
-  const html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Privacidade — Momentra</title></head><body><main>
+  const html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Privacidade — Momentra</title>${landingStyle}</head><body><main>
 <h1>Privacidade do Momentra</h1><p>Atualizado em 16 de novembro de 2026. Esta página descreve o funcionamento atual, não cria novos termos de contratação. Integração Google em fase de testes (Testing).</p>
 <h2>Uso pessoal e opcional</h2><p>A câmera pode ser usada sem conta Google. O login de identidade solicita nome, endereço de e-mail e identificador da conta. Google Fotos é opcional e, quando habilitado no serviço, exige consentimento separado para adicionar fotos e ler somente itens criados pelo Momentra. Não concede acesso a toda a biblioteca. Não use essa integração para fotos profissionais, empresariais ou de obras.</p>
 <h2>O que é enviado</h2><p>Não há upload automático. Uma foto pessoal JPEG final só é enviada após seleção e confirmação explícita. O carimbo da foto pode incluir data, hora, localização GPS, endereço, mapa, logotipo e texto que você escolheu. Esses elementos fazem parte do arquivo enviado ao Google Fotos. Vídeos não são enviados por essa integração. Consultas à lista e abertura de itens criados pelo aplicativo são iniciadas pelo usuário.</p>
@@ -95,7 +97,7 @@ function privacyPage() {
 <h2>Controle da conta</h2><p>Desconectar remove as sessões Google locais do Momentra, mas não apaga fotos nem revoga a autorização no Google. Para revisar ou remover o acesso do aplicativo, use as <a href="https://myaccount.google.com/connections" rel="noreferrer">conexões da sua Conta Google</a>. Após revogar ou expirar a sessão, será necessário conectar novamente para usar a integração.</p>
 <h2>Finalidade e provedores</h2><p>O Momentra usa esses dados para identificar a conta e executar os envios e consultas pessoais escolhidos. Esta implementação não vende dados, não incorpora anúncios e não usa fotos para publicidade. Google e Cloudflare operam sob suas próprias políticas: <a href="https://policies.google.com/privacy" rel="noreferrer">Privacidade Google</a> e <a href="https://www.cloudflare.com/privacypolicy/" rel="noreferrer">Privacidade Cloudflare</a>. Google Maps não é habilitado por este login; os mapas atuais da câmera usam os serviços Apple.</p>
 </main></body></html>`;
-  return new Response(html,{status:200,headers:{...SAFE,'Content-Type':'text/html; charset=utf-8','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}});
+  return new Response(html,{status:200,headers:{...SAFE,'Content-Type':'text/html; charset=utf-8','X-Frame-Options':'DENY','Content-Security-Policy':landingPolicy}});
 }
 async function callback(url,env) {
   const p=url.searchParams;

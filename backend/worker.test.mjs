@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker,{handle} from './worker.mjs';
+import { landingStyle, landingPolicy } from './landing-style.mjs';
 const ORIGIN='https://momentra-auth.mrpires72.workers.dev', APP='scripting://oauth_callback/Momentra';
 const env={GOOGLE_CLIENT_ID:'test-client.apps.googleusercontent.com',GOOGLE_CLIENT_SECRET:'synthetic-only-secret',BROKER_SECRET:Buffer.alloc(32,4).toString('base64url'),AUTH_RATE_LIMITER:{async limit(){return {success:true}}}};
 const state='s'.repeat(43),verifier='v'.repeat(43);
@@ -52,3 +53,21 @@ test('disabling Photos during consent fails closed before upstream exchange',asy
 test('empty token and duplicate normalized scope rejected',async()=>{const {e,target}=await issuedScope(standard.scope);for(const result of [{access_token:'',token_type:'Bearer',expires_in:3600,scope:standard.scope},{access_token:'x',token_type:'Bearer',expires_in:3600,scope:standard.scope+' https://www.googleapis.com/auth/userinfo.email'}]){const r=await handle(exchange(target.searchParams.get('code')),e,async()=>Response.json(result));assert.ok(r.status>=400)}});
 
 test('public privacy disclosure is static hardened and available without credentials',async()=>{const r=await handle(req('/privacy'),{});assert.equal(r.status,200);assert.equal(r.headers.get('Content-Type'),'text/html; charset=utf-8');assert.equal(r.headers.get('Referrer-Policy'),'no-referrer');assert.equal(r.headers.get('Cache-Control'),'no-store, max-age=0');assert.match(r.headers.get('Content-Security-Policy'),/form-action 'none'/);const html=await r.text();for(const text of ['Testing','Keychain','Não há upload automático','Somente nuvem após verificação','SHA256','dois itens','Cópias anteriores','profissionais','registros operacionais','https://myaccount.google.com/connections','https://policies.google.com/privacy','https://www.cloudflare.com/privacypolicy/'])assert.ok(html.includes(text),text);assert.ok(!/<script|<iframe|<form|onclick|synthetic-only-secret/.test(html));assert.equal((await handle(req('/privacy?secret=not-echoed'),{})).status,404)});
+
+test('callback and privacy use the audited style and keep their independent browser protections', async () => {
+  const u = await start();
+  const returned = await handle(req('/callback?' + new URLSearchParams({
+    state: u.searchParams.get('state'), code: 'synthetic-google-code'
+  })), env);
+  const privacy = await handle(req('/privacy'), {});
+  for (const page of [returned, privacy]) {
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.get('Content-Security-Policy'), landingPolicy);
+    assert.equal(page.headers.get('Referrer-Policy'), 'no-referrer');
+    assert.equal(page.headers.get('X-Frame-Options'), 'DENY');
+    const html = await page.text();
+    assert.ok(html.includes(landingStyle));
+    assert.doesNotMatch(html, /synthetic-google-code|<script|<iframe|<form|onclick/i);
+  }
+  assert.equal(returned.headers.get('X-Robots-Tag'), 'noindex, nofollow, noarchive');
+});
