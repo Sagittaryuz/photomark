@@ -27,6 +27,10 @@ private struct CameraGalleryTouchTarget: UIViewRepresentable {
         button.backgroundColor = .clear
         button.accessibilityLabel = "Abrir capturas"
         button.accessibilityHint = "Toque para abrir a galeria ou mantenha pressionado para compartilhar."
+        button.accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: "Compartilhar fotos", target: context.coordinator,
+                                        selector: #selector(Coordinator.shareFromAccessibility))
+        ]
         button.addTarget(context.coordinator, action: #selector(Coordinator.tapped), for: .touchUpInside)
         let gesture = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.held(_:)))
         gesture.minimumPressDuration = 0.3
@@ -47,6 +51,10 @@ private struct CameraGalleryTouchTarget: UIViewRepresentable {
         @objc func tapped() { tap() }
         @objc func held(_ gesture: UILongPressGestureRecognizer) {
             if gesture.state == .began { hold() }
+        }
+        @objc func shareFromAccessibility() -> Bool {
+            hold()
+            return true
         }
     }
 }
