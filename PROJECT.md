@@ -18,7 +18,15 @@ O GitHub mantém o código e a validação. A entrega assinada usa o atualizador
 - Os controles continuam acessíveis durante a navegação. O gesto da câmera para a direita traz a galeria pela esquerda. Paginação, ampliação e informações da foto usam gestos distintos.
 - Fotos e miniaturas continuam sujeitas ao titular, à organização, ao perfil e à versão do arquivo. A apresentação não concede acesso a uma captura.
 
-## Entrega web de 16/12/2026
+## Verificação do Google Drive da organização em 16/12/2026
+
+O Worker empresarial `cb28cc7b-eab6-4563-8025-0b5d06a89658`, código `95bf0d5`, recebeu 100% do tráfego, com os dez vínculos de ambiente preservados. A versão anterior para reversão é `d7886024-5c85-49c8-abcb-ea39ef95270a`. As 13 rotas privadas verificadas em produção recusaram solicitações sem autenticação. A interface pública e o Worker de retorno permanecem na revisão anterior.
+
+Ao abrir Armazenamento, o app consulta `POST /v1/organizations/{id}/storage/google-drive/status` com corpo vazio. Só o titular ativo pode consultar o estado. O serviço valida a conta, a pasta, a pasta pai, as permissões de escrita e a lista de acesso antes de confirmar o destino. O cliente não fornece um caminho. A consulta não provisiona pastas nem seleciona um provedor.
+
+Para testar reconexões, mantenha uma transação de leitura da galeria aberta e selecione o mesmo Drive em paralelo. Exija sucesso sem gravação na organização. Verifique em separado a troca de provedor, que ainda precisa de confirmação e de uma gravação. A reprodução fica em `backend/business-firestore.emulator.test.mjs`.
+
+## Entrega web anterior de 16/12/2026
 
 A interface de convite e as páginas de retorno e privacidade usam o estilo comum de `backend/landing-style.mjs`. Atualize o hash da política de conteúdo se alterar a folha de estilo e execute os testes dos dois Workers. A integração do Scripting conserva o nome Momentra e a URL de retorno registrada.
 
