@@ -17,6 +17,22 @@ final class SettingsNavigationTests: XCTestCase {
             XCTAssertTrue(gallery.waitForExistence(timeout: 10))
         }
     }
+
+    func testCameraGalleryMatchesFlipButtonSize() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.128"]
+        app.launch()
+        let gallery = app.buttons["Abrir capturas"]
+        let flip = app.buttons["Trocar câmera"]
+        XCTAssertTrue(gallery.waitForExistence(timeout: 30))
+        XCTAssertTrue(flip.waitForExistence(timeout: 10))
+        XCTAssertEqual(gallery.frame.width, flip.frame.width, accuracy: 2)
+        XCTAssertEqual(gallery.frame.height, flip.frame.height, accuracy: 2)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Botões da galeria e inversão"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
     func testStampEditorHeaderDoesNotOverlapProfileControlsAtEitherDetent() {
         let app = XCUIApplication()
         app.launchArguments += ["--test-stamp-editor-layout"]
@@ -205,7 +221,7 @@ final class SettingsNavigationTests: XCTestCase {
         }
     }
 
-    func testProfileNameIsVisibleAndCenteredAboveItsButton() {
+    func testProfileButtonHasNoVisibleNameAndRemainsAccessible() {
         let app = XCUIApplication()
         app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.89"]
         app.launch()
@@ -219,19 +235,13 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertGreaterThan(profile.frame.minX, app.frame.midX)
         XCTAssertEqual(profile.frame.midY, options.frame.midY, accuracy: 1)
         let badge = app.descendants(matching: .any).matching(identifier: "camera.profile.name").firstMatch
-        XCTAssertTrue(badge.waitForExistence(timeout: 8))
+        XCTAssertFalse(badge.exists)
         guard let name = profile.value as? String, !name.isEmpty else {
             return XCTFail("O botão do perfil deve informar o nome inteiro.")
         }
-        XCTAssertTrue(badge.label.contains(name))
-        XCTAssertEqual(badge.frame.midX, profile.frame.midX, accuracy: 2)
-        // The button is a larger hit area; its visible 54 pt ring is centered.
-        // Include the outer half of its 2 pt stroke when checking the 5 pt gap.
-        let outerRingTop = profile.frame.midY - 27 - 1
-        XCTAssertEqual(outerRingTop - badge.frame.maxY, 5, accuracy: 1)
         XCTAssertTrue(profile.isHittable)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "Nome do perfil centralizado"
+        screenshot.name = "Controles de câmera sem nome visível"
         screenshot.lifetime = .keepAlways
         add(screenshot)
     }

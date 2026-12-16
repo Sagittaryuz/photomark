@@ -588,7 +588,6 @@ struct CameraScreen: View {
         GeometryReader { geometry in
             let controlsInset = max(28, geometry.size.width * 0.08)
             let profileControlWidth: CGFloat = 70
-            let profileBadgeWidth = min(150, 2 * (controlsInset + CameraProfileBadge.circleDiameter / 2 - 8))
             let cameraProfileName = stampProfiles.selected.name.isEmpty ? "Sem nome" : stampProfiles.selected.name
             let previewFrame = (PhotoAspect(rawValue: photoAspect) ?? .standard)
                 .previewFrame(in: geometry.size, top: wordmarkBottom, bottom: shutterTop)
@@ -783,7 +782,7 @@ struct CameraScreen: View {
                         } label: {
                             Image(systemName: "circle.grid.3x3.fill").font(.title2)
                                 .frame(width: 54, height: 54)
-                                .modifier(GalleryControlSurface(rounded: true, tint: cameraOptionsActive ? .yellow : .white))
+                                .modifier(GalleryControlSurface(rounded: true, tint: .white))
                                 .overlay(Circle().stroke(cameraOptionsActive ? Color.yellow : Color.white, lineWidth: 2))
                         }
                         .disabled(camera.isRecording || camera.isFinishingRecording || camera.isCapturing || countdown > 0)
@@ -875,17 +874,6 @@ struct CameraScreen: View {
                         .accessibilityAction(named: Text("Abrir menu de perfis")) { openCameraProfileMenu() }
                         .accessibilityValue(waitingForLaunchProfile ? "Aguardando confirmação da localização" : cameraProfileName)
                         .accessibilityIdentifier("camera.profile.select")
-                        .overlay(alignment: .top) {
-                            CameraProfileBadge(
-                                name: waitingForLaunchProfile ? "Aguardando GPS" : cameraProfileName,
-                                organization: stampProfiles.isOrganizationSelected && !waitingForLaunchProfile,
-                                automatic: automaticCameraProfile,
-                                waiting: waitingForLaunchProfile
-                            )
-                            .frame(width: profileBadgeWidth)
-                            .alignmentGuide(.top) { $0[.bottom] - CameraProfileBadge.anchor(in: profileControlWidth) }
-                            .allowsHitTesting(false)
-                        }
                         .opacity(camera.isRecording ? 0 : 1)
                         .frame(width: CameraProfileBadge.circleDiameter)
                         .overlay {
@@ -916,9 +904,9 @@ struct CameraScreen: View {
                             ZStack {
                                 if sessionCaptureCount > 3 {
                                     ForEach(0..<min(sessionCaptureCount - 3, 3), id: \.self) { index in
-                                        RoundedRectangle(cornerRadius: 11)
+                                        Circle()
                                             .fill(.black.opacity(0.55))
-                                            .overlay(RoundedRectangle(cornerRadius: 11).stroke(.white.opacity(0.16), lineWidth: 1))
+                                            .overlay(Circle().stroke(.white.opacity(0.16), lineWidth: 1))
                                             .rotationEffect(.degrees(Double(index - 1) * 5))
                                             .offset(y: CGFloat(-index - 2))
                                     }
@@ -926,7 +914,7 @@ struct CameraScreen: View {
                                 ForEach(Array(sessionCaptures.enumerated()).reversed(), id: \.offset) { index, capture in
                                     Image(uiImage: capture.image).resizable().scaledToFill()
                                         .frame(width: 52, height: 52)
-                                        .clipShape(RoundedRectangle(cornerRadius: 11))
+                                        .clipShape(Circle())
                                         .rotationEffect(.degrees(index == 0 ? (sessionCaptureCount == 2 ? 7 : 0) : (index == 1 ? -10 : 10)))
                                         .offset(x: index == 0 ? 0 : (index == 1 ? -4 : 4), y: index == 0 ? 0 : -3)
                                 }
@@ -939,7 +927,7 @@ struct CameraScreen: View {
                                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                                 .background(.white.opacity(0.16))
                                         }
-                                    }.frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 11))
+                                    }.frame(width: 52, height: 52).clipShape(Circle())
                                 }
                             }.frame(width: 52, height: 52)
                                 .overlay(alignment: .topTrailing) {
@@ -951,7 +939,7 @@ struct CameraScreen: View {
                                             .offset(x: 7, y: -7).accessibilityHidden(true)
                                     }
                                 }
-                                .overlay { if cameraShareTask != nil { Color.black.opacity(0.45).clipShape(RoundedRectangle(cornerRadius: 11)); ProgressView().tint(.white) } }
+                                .overlay { if cameraShareTask != nil { Color.black.opacity(0.45).clipShape(Circle()); ProgressView().tint(.white) } }
                                 .onGeometryChange(for: CGRect.self) { proxy in
                                     proxy.frame(in: .named("MomentraCamera"))
                                 } action: { galleryThumbnailFrame = $0 }
