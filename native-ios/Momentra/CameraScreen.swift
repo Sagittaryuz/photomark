@@ -944,7 +944,7 @@ struct CameraScreen: View {
                                     proxy.frame(in: .named("MomentraCamera"))
                                 } action: { galleryThumbnailFrame = $0 }
                         }
-                        .buttonStyle(CameraHoldButtonStyle(duration: 0.3, hold: shareCameraThumbnail))
+                        .buttonStyle(CameraGalleryButtonStyle(value: sessionCaptureCount > 0 ? "\(sessionCaptureCount) capturas nesta sessão" : "", hold: shareCameraThumbnail))
                         .accessibilityLabel("Abrir capturas")
                         .accessibilityValue(sessionCaptureCount > 0 ? "\(sessionCaptureCount) capturas nesta sessão" : "")
                         .accessibilityActions {
