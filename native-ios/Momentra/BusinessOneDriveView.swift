@@ -4,6 +4,7 @@ import UIKit
 struct BusinessStorageSelectionView: View {
     let api: BusinessAPIClient
     let organizationID: String
+    let ownerID: String
     var didChange: () -> Void = {}
 
     var body: some View {
@@ -14,7 +15,7 @@ struct BusinessStorageSelectionView: View {
                 StorageProviderLabel(name: "OneDrive", asset: "OneDriveMark")
             }
             NavigationLink {
-                BusinessGoogleDriveView(api: api, organizationID: organizationID, didChange: didChange)
+                BusinessGoogleDriveView(api: api, organizationID: organizationID, ownerID: ownerID, didChange: didChange)
             } label: {
                 StorageProviderLabel(name: "Google Drive", asset: "GoogleDriveMark")
             }

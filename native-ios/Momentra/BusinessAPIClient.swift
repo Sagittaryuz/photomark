@@ -13,7 +13,7 @@ struct BusinessAPIClient {
               !raw.contains("$"), let url = URL(string: raw) else { return nil }
         return try? BusinessAPIClient(endpoint: url)
     }
-    enum Failure: Error { case notConfigured, invalidRequest, unauthorized, unavailable, invalidResponse, storageAccountChangeRequiresMigration, mailboxMismatch, mailNotConfigured, microsoftToken, microsoftDrive, microsoftPermission, microsoftIdentity, microsoftConfiguration, businessDatabase, businessConfiguration }
+    enum Failure: Error { case notConfigured, invalidRequest, unauthorized, unavailable, invalidResponse, storageAccountChangeRequiresMigration, googleFolderRestricted, mailboxMismatch, mailNotConfigured, microsoftToken, microsoftDrive, microsoftPermission, microsoftIdentity, microsoftConfiguration, businessDatabase, businessConfiguration }
     private struct SafeServerError: Decodable { let error: String }
     struct OrganizationReceipt: Decodable { let organizationId: String }
     struct InvitationReceipt: Decodable { let id: String; let expiresAt: Int64 }
@@ -40,6 +40,10 @@ struct BusinessAPIClient {
     struct OrganizationSummary: Decodable, Identifiable { let id: String; let name: String; let role: String; let photoAssetId: String; let captureReady: Bool?; let ownerArchiveReady: Bool?; let profileReady: Bool?; let storageIdentity: String?; let storageProvider: CloudDeliveryPlan.Provider? }
     struct OrganizationList: Decodable { let organizations: [OrganizationSummary] }
     struct StorageConnection: Decodable { let connected: Bool }
+    struct GoogleOwnerStatus: Decodable {
+        enum State: String, Decodable { case disconnected, linked, available, active }
+        let state: State
+    }
     struct StorageSelection: Decodable { let storageProvider: CloudDeliveryPlan.Provider }
     struct FolderProvisioning: Decodable { let ready: Bool }
     struct MemberProviderBinding: Decodable { let linked: Bool }
@@ -102,6 +106,10 @@ struct BusinessAPIClient {
 
     func provisionGoogleOwnerHierarchy(organizationID: String, token: String) async throws -> FolderProvisioning {
         try await post(path: ["v1", "organizations", try Self.id(organizationID), "storage", "google-drive", "provision-owner"], values: [:], token: token)
+    }
+
+    func googleOwnerStatus(organizationID: String, token: String) async throws -> GoogleOwnerStatus {
+        try await post(path: ["v1", "organizations", try Self.id(organizationID), "storage", "google-drive", "status"], values: [:], token: token)
     }
 
     func selectOrganizationStorage(organizationID: String, provider: CloudDeliveryPlan.Provider, token: String) async throws -> StorageSelection {
@@ -344,6 +352,10 @@ struct BusinessAPIClient {
         if http.statusCode == 409 { throw Failure.storageAccountChangeRequiresMigration }
         if http.statusCode == 412 { throw Failure.mailNotConfigured }
         if http.statusCode == 422 { throw Failure.mailboxMismatch }
+        if http.statusCode == 403, path.suffix(3).elementsEqual(["storage", "google-drive", "status"]), data.count <= 1024,
+           (try? JSONDecoder().decode(SafeServerError.self, from: data).error) == "google-folder-restricted" {
+            throw Failure.googleFolderRestricted
+        }
         if http.statusCode == 401 || http.statusCode == 403 { throw Failure.unauthorized }
         if http.statusCode == 503, path.suffix(3).elementsEqual(["storage", "onedrive", "connect"]), data.count <= 1024,
            let code = try? JSONDecoder().decode(SafeServerError.self, from: data).error {

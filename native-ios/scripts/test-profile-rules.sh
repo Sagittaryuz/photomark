@@ -25,4 +25,7 @@ cp Momentra/GalleryMotion.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/CameraGallerySwipeTests.swift "$tmp/Tests/ProfileTests/"
 sed '/^#if canImport(AVFoundation)/,$d' Momentra/PhotoResolution.swift > "$tmp/Sources/Momentra/PhotoResolution.swift"
 cp MomentraTests/PhotoResolutionTests.swift "$tmp/Tests/ProfileTests/"
+# Exercise the actual HTTP client and the owner Drive flow with a synthetic transport.
+cp Momentra/{BusinessAPIClient,BusinessGoogleDriveSetup,CloudDeliveryPlan,CloudFileFingerprint,GalleryPreviewQueue}.swift "$tmp/Sources/Momentra/"
+cp MomentraTests/{BusinessAPIClientTests,BusinessGoogleDriveSetupTests}.swift "$tmp/Tests/ProfileTests/"
 swift test --package-path "$tmp"

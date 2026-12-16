@@ -64,7 +64,8 @@ struct BusinessOrganizationsView: View {
             List {
                 if org.role == "owner" {
                     NavigationLink("Armazenamento em nuvem") {
-                        BusinessStorageSelectionView(api: client, organizationID: org.id, didChange: { Task { await load() } })
+                        BusinessStorageSelectionView(api: client, organizationID: org.id, ownerID: viewerID, didChange: { Task { await load() } })
+                            .id([org.id, viewerID])
                     }
                 }
                 NavigationLink("Fotos da organização") {
