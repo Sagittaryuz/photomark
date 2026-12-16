@@ -2,20 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Uses UIKit's control tracking for taps and cancels that tap when a hold wins.
-struct CameraGalleryButtonStyle: PrimitiveButtonStyle {
-    let value: String
-    let hold: () -> Void
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .accessibilityHidden(true)
-            .overlay {
-                CameraGalleryTouchTarget(value: value, tap: configuration.trigger, hold: hold)
-            }
-    }
-}
-
-private struct CameraGalleryTouchTarget: UIViewRepresentable {
+struct CameraGalleryTouchTarget: UIViewRepresentable {
     let value: String
     let tap: () -> Void
     let hold: () -> Void

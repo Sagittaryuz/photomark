@@ -900,7 +900,7 @@ struct CameraScreen: View {
                         Color.clear.frame(height: 190)
                     } else {
                     HStack(spacing: 10) {
-                        Button { FotomarcoHaptics.play(.buttons); openGallery() } label: {
+                        Group {
                             ZStack {
                                 if sessionCaptureCount > 3 {
                                     ForEach(0..<min(sessionCaptureCount - 3, 3), id: \.self) { index in
@@ -944,13 +944,13 @@ struct CameraScreen: View {
                                     proxy.frame(in: .named("MomentraCamera"))
                                 } action: { galleryThumbnailFrame = $0 }
                         }
-                        .buttonStyle(CameraGalleryButtonStyle(value: sessionCaptureCount > 0 ? "\(sessionCaptureCount) capturas nesta sessão" : "", hold: shareCameraThumbnail))
-                        .accessibilityLabel("Abrir capturas")
-                        .accessibilityValue(sessionCaptureCount > 0 ? "\(sessionCaptureCount) capturas nesta sessão" : "")
-                        .accessibilityActions {
-                            if galleryThumbnail != nil {
-                                Button(sessionCaptureCount > 0 ? "Compartilhar capturas da sessão" : "Compartilhar foto exibida", action: shareCameraThumbnail)
-                            }
+                        .accessibilityHidden(true)
+                        .overlay {
+                            CameraGalleryTouchTarget(
+                                value: sessionCaptureCount > 0 ? "\(sessionCaptureCount) capturas nesta sessão" : "",
+                                tap: { FotomarcoHaptics.play(.buttons); openGallery() },
+                                hold: shareCameraThumbnail
+                            )
                         }
                         Spacer(minLength: 0)
                         captureModePicker
