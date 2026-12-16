@@ -194,7 +194,7 @@ struct CameraScreen: View {
     @State private var sessionStartedCount = 0
     @State private var cameraShareTask: Task<Void, Never>?
     @State private var cameraShareProgress: GalleryShareProgress?
-    @State private var cameraShare: GalleryShareBatch?
+    @State private var cameraShare: GalleryShareReview?
     @State private var cameraShareFailed = false
     @State private var galleryThumbnailRevision = UUID()
     @State private var galleryThumbnailFrame: CGRect = .zero
@@ -1425,8 +1425,15 @@ struct CameraScreen: View {
         }
         .fullScreenCover(isPresented: $showOriginals) { OriginalsView(stampProfiles: stampProfiles, entryProgress: galleryEntryProgress) }
         .overlay { if let cameraShareProgress { GalleryShareProgressOverlay(progress: cameraShareProgress) } }
-        .sheet(item: $cameraShare) { batch in
-            batch.sheet {}
+        .sheet(item: $cameraShare) { review in
+            if let current = review.items.last {
+                GalleryShareComposer(items: review.items, current: current,
+                                     initialSelection: Set(review.items.map(\.id)),
+                                     copyWithProgress: { item, directory, progress in
+                    guard case .capture(let file) = item.source else { throw CocoaError(.fileNoSuchFile) }
+                    return try await copyCameraThumbnail(file.url, to: directory, progress: progress)
+                }, onSuccess: { cameraShare = nil }) { $0.thumbnail() }
+            }
         }
         .alert("Carimbo da organização", isPresented: $showOrganizationReadOnly) {
             Button("OK", role: .cancel) {}
@@ -1526,21 +1533,12 @@ struct CameraScreen: View {
               !camera.isRecording, !camera.isFinishingRecording, !camera.isCapturing, countdown == 0 else { return }
         let files = sessionCaptureFiles.isEmpty ? [thumbnail.file] : sessionCaptureFiles
         FotomarcoHaptics.play(.quickShare)
-        cameraShareTask = Task {
-            defer { cameraShareTask = nil; cameraShareProgress = nil }
-            do {
-                let batch = try await GalleryShareBatch.prepareWithTransferProgress(files, progress: { value in
-                    cameraShareProgress = value
-                }) { file, directory, progress in
-                    try await copyCameraThumbnail(file, to: directory, progress: progress)
-                }
-                cameraShareProgress = nil
-                try Task.checkCancellation()
-                cameraShare = batch
-            } catch {
-                if !Task.isCancelled { cameraShareFailed = true }
-            }
+        let items = files.map { file in
+            GalleryItem(source: .capture(OriginalFile(url: file, isVideo: false,
+                isProcessed: file.deletingLastPathComponent().lastPathComponent == "Processed", date: nil)),
+                date: nil, profile: nil)
         }
+        cameraShare = GalleryShareReview(items: items)
     }
 
     private func copyCameraThumbnail(_ file: URL, to directory: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {

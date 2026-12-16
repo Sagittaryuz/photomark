@@ -305,6 +305,11 @@ struct GalleryShareProgressOverlay: View {
     }
 }
 
+struct GalleryShareReview: Identifiable {
+    let id = UUID()
+    let items: [GalleryItem]
+}
+
 struct GalleryShareComposer<Item: Identifiable, Tile: View>: View {
     let items: [Item]
     let current: Item
@@ -329,7 +334,7 @@ struct GalleryShareComposer<Item: Identifiable, Tile: View>: View {
         _selected = State(initialValue: [current.id])
     }
 
-    init(items: [Item], current: Item,
+    init(items: [Item], current: Item, initialSelection: Set<Item.ID>? = nil,
          copyWithProgress: @escaping (Item, URL, @escaping @Sendable (Double) -> Void) async throws -> URL,
          onSuccess: @escaping () -> Void, @ViewBuilder tile: @escaping (Item) -> Tile) {
         self.items = items
@@ -337,7 +342,7 @@ struct GalleryShareComposer<Item: Identifiable, Tile: View>: View {
         self.copy = copyWithProgress
         self.tile = tile
         self.onSuccess = onSuccess
-        _selected = State(initialValue: [current.id])
+        _selected = State(initialValue: initialSelection ?? [current.id])
     }
 
     var body: some View {

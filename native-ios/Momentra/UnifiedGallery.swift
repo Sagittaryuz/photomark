@@ -59,7 +59,7 @@ struct OriginalsView: View {
     @State private var pane: Pane?
     @State private var detail: GalleryItem?
     @State private var trashItem: GalleryItem?
-    @State private var shared: GalleryShareBatch?
+    @State private var shared: GalleryShareReview?
     @State private var shareProgress: GalleryShareProgress?
     @State private var confirmBatch = false
     @State private var migrationPlan: GalleryMigrationPlan?
@@ -340,7 +340,15 @@ struct OriginalsView: View {
         }
         .fullScreenCover(item: $ownerDetail) { row in viewer(projection.items, initialID: row.id) }
         .sheet(item: $trashItem) { item in trashDetail(item) }
-        .sheet(item: $shared) { $0.sheet(onSuccess: resetSelection) }
+        .sheet(item: $shared) { review in
+            if let current = review.items.first {
+                GalleryShareComposer(items: review.items, current: current,
+                                     initialSelection: Set(review.items.map(\.id)),
+                                     copyWithProgress: { item, directory, progress in
+                    try await item.copy(to: directory, progress: progress)
+                }, onSuccess: { shared = nil; resetSelection() }) { $0.thumbnail() }
+            }
+        }
         .sheet(item: $storageBatch) { GalleryStorageSheet(batch: $0) }
         .sheet(item: $migrationPlan) { plan in
             GalleryMigrationSheet(plan: plan) { route in
@@ -1272,19 +1280,7 @@ struct OriginalsView: View {
     private func shareItems(_ chosen: [GalleryItem]) {
         guard !busy, !chosen.isEmpty else { return }
         FotomarcoHaptics.play(.quickShare)
-        busy = true
-        Task {
-            defer { busy = false; shareProgress = nil }
-            do {
-                let batch = try await GalleryShareBatch.prepareWithTransferProgress(chosen, progress: { value in
-                    shareProgress = value
-                }) { item, directory, report in
-                    try await item.copy(to: directory, progress: report)
-                }
-                shareProgress = nil
-                shared = batch
-            } catch { message = "Não foi possível preparar os itens selecionados." }
-        }
+        shared = GalleryShareReview(items: chosen)
     }
 
     private func trashSelection(_ items: [GalleryItem]) {
