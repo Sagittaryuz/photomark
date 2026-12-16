@@ -1,6 +1,22 @@
 import XCTest
 
 final class SettingsNavigationTests: XCTestCase {
+    func testCameraGalleryTapOpensAndReopens() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.128"]
+        app.launch()
+        let gallery = app.buttons["Abrir capturas"]
+        XCTAssertTrue(gallery.waitForExistence(timeout: 30))
+        for _ in 0..<2 {
+            XCTAssertTrue(gallery.isHittable)
+            gallery.tap()
+            let close = app.buttons["Fechar galeria"]
+            XCTAssertTrue(close.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Capturas"].exists)
+            close.tap()
+            XCTAssertTrue(gallery.waitForExistence(timeout: 10))
+        }
+    }
     func testStampEditorHeaderDoesNotOverlapProfileControlsAtEitherDetent() {
         let app = XCUIApplication()
         app.launchArguments += ["--test-stamp-editor-layout"]
