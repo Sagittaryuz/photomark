@@ -15,7 +15,9 @@ struct MomentraApp: App {
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--test-map-overlap") {
+            if ProcessInfo.processInfo.arguments.contains("--test-profile-cycle") {
+                CameraProfileCycleFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--test-map-overlap") {
                 GalleryMapOverlapFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--test-style-preview") {
                 CameraStylePreviewFixture()

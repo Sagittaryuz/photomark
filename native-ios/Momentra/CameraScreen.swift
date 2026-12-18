@@ -93,7 +93,7 @@ struct CameraScreen: View {
     @StateObject private var weather = ForecastService()
     @StateObject private var updates = UpdateService()
     @StateObject private var directUpdate = DirectUpdateAccess.shared
-    @StateObject private var stampProfiles = StampProfilesStore()
+    @StateObject private var stampProfiles: StampProfilesStore
     @ObservedObject private var profileLocations = ProfileLocationRules.shared
     @State private var locationProfile: StampProfile?
     @State private var locationProfileScope: StampProfilesStore.Scope = .local
@@ -232,6 +232,16 @@ struct CameraScreen: View {
     @State private var showLaunchMark = true
     @State private var launchProfile = CameraStartupProfileState.waiting
     @State private var launchMinimumElapsed = false
+
+    init() {
+        _stampProfiles = StateObject(wrappedValue: StampProfilesStore())
+    }
+
+    #if DEBUG
+    init(testProfiles: StampProfilesStore) {
+        _stampProfiles = StateObject(wrappedValue: testProfiles)
+    }
+    #endif
     private var waitingForLaunchProfile: Bool {
         launchProfile == .waiting
     }

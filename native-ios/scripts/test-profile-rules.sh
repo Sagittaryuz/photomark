@@ -15,9 +15,6 @@ SWIFT
 {
     echo 'import SwiftUI'
     echo 'import CoreLocation'
-    echo 'enum StampProfilesStore {'
-    sed -n '/^    enum Scope:/,/^    struct ScopedProfile:/{ /struct ScopedProfile:/!p; }' Momentra/StampProfilesStore.swift
-    echo '}'
     sed -n '/^struct ProfileArea:/,/^struct ProfileLocationScopeRepairView:/{ /struct ProfileLocationScopeRepairView:/!p; }' Momentra/ProfileLocationRules.swift
 } > "$tmp/Sources/Momentra/ProfileLocationRules.swift"
 cp MomentraTests/ProfileLocationRulesTests.swift "$tmp/Tests/ProfileTests/"
@@ -28,4 +25,7 @@ cp MomentraTests/PhotoResolutionTests.swift "$tmp/Tests/ProfileTests/"
 # Exercise the actual HTTP client and the owner Drive flow with a synthetic transport.
 cp Momentra/{BusinessAPIClient,BusinessGoogleDriveSetup,CloudDeliveryPlan,CloudFileFingerprint,GalleryPreviewQueue}.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/{BusinessAPIClientTests,BusinessGoogleDriveSetupTests}.swift "$tmp/Tests/ProfileTests/"
+# Exercise the real scoped profile store with isolated UserDefaults suites.
+cp Momentra/{StampLayout,StampProfilesStore,CloudStorageIdentity}.swift "$tmp/Sources/Momentra/"
+cp MomentraTests/CameraProfileCycleTests.swift "$tmp/Tests/ProfileTests/"
 swift test --package-path "$tmp"

@@ -1,6 +1,31 @@
 import XCTest
 
 final class SettingsNavigationTests: XCTestCase {
+    func testCameraProfileTapCyclesAndHoldKeepsSelection() {
+        let app = XCUIApplication()
+        app.launchArguments += ["--test-profile-cycle"]
+        addUIInterruptionMonitor(withDescription: "Câmera do simulador") { alert in
+            for title in ["Permitir", "Permitir ao Usar o App", "OK", "Allow", "Allow While Using App"] {
+                if alert.buttons[title].exists { alert.buttons[title].tap(); return true }
+            }
+            return false
+        }
+        app.launch()
+        let button = app.buttons["camera.profile.select"]
+        XCTAssertTrue(button.waitForExistence(timeout: 30))
+        if app.alerts.buttons["OK"].waitForExistence(timeout: 3) { app.alerts.buttons["OK"].tap() }
+        let defaultValue = NSPredicate(format: "value == %@", "Padrão")
+        expectation(for: defaultValue, evaluatedWith: button)
+        waitForExpectations(timeout: 20)
+        for name in ["Teste A", "Teste B", "Padrão"] {
+            button.tap()
+            expectation(for: NSPredicate(format: "value == %@", name), evaluatedWith: button)
+            waitForExpectations(timeout: 8)
+        }
+        button.press(forDuration: 0.7)
+        XCTAssertTrue(app.buttons["camera.profile.location"].waitForExistence(timeout: 8))
+        XCTAssertEqual(button.value as? String, "Padrão")
+    }
     func testCameraGalleryTapOpensAndReopens() {
         let app = XCUIApplication()
         app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.128"]
