@@ -860,11 +860,7 @@ struct CameraScreen: View {
                                 }
                         )
                         Spacer(minLength: 0)
-                        Button {
-                            if let next = stampProfiles.nextProfileReference {
-                                selectCameraProfile(next)
-                            }
-                        } label: {
+                        Group {
                             ProfileLayoutIcon()
                                 .frame(width: 29, height: 29)
                                 .frame(width: CameraProfileBadge.circleDiameter, height: CameraProfileBadge.circleDiameter)
@@ -873,17 +869,30 @@ struct CameraScreen: View {
                                 .frame(width: profileControlWidth, height: profileControlWidth)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(CameraHoldButtonStyle(duration: 0.45, hold: openCameraProfileMenu))
+                        .accessibilityHidden(true)
+                        .overlay {
+                            CameraTouchTarget(
+                                value: waitingForLaunchProfile ? "Aguardando confirmação da localização" : cameraProfileName,
+                                tap: {
+                                    if let next = stampProfiles.nextProfileReference {
+                                        selectCameraProfile(next)
+                                    }
+                                },
+                                hold: openCameraProfileMenu,
+                                label: "Trocar perfil",
+                                hint: "Toque para alternar o perfil ou mantenha pressionado para abrir o menu.",
+                                holdActionName: "Abrir menu de perfis",
+                                holdDuration: 0.45,
+                                identifier: "camera.profile.select",
+                                enabled: !camera.isRecording && !camera.isFinishingRecording &&
+                                    !camera.isCapturing && countdown == 0
+                            )
+                        }
                         .popover(isPresented: $showingCameraProfiles, arrowEdge: .bottom) {
                             cameraProfilesMenu
                                 .presentationCompactAdaptation(.popover)
                         }
                         .disabled(camera.isRecording || camera.isFinishingRecording || camera.isCapturing || countdown > 0)
-                        .accessibilityLabel("Trocar perfil")
-                        .accessibilityHint("Alterna para o próximo perfil")
-                        .accessibilityAction(named: Text("Abrir menu de perfis")) { openCameraProfileMenu() }
-                        .accessibilityValue(waitingForLaunchProfile ? "Aguardando confirmação da localização" : cameraProfileName)
-                        .accessibilityIdentifier("camera.profile.select")
                         .opacity(camera.isRecording ? 0 : 1)
                         .frame(width: CameraProfileBadge.circleDiameter)
                         .overlay {
@@ -956,7 +965,7 @@ struct CameraScreen: View {
                         }
                         .accessibilityHidden(true)
                         .overlay {
-                            CameraGalleryTouchTarget(
+                            CameraTouchTarget(
                                 value: sessionCaptureCount > 0 ? "\(sessionCaptureCount) capturas nesta sessão" : "",
                                 tap: { FotomarcoHaptics.play(.buttons); openGallery() },
                                 hold: shareCameraThumbnail
