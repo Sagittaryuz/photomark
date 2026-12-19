@@ -1,7 +1,7 @@
 name: Validate native iOS draft
 on:
   push:
-    branches: [feat/native-ios, feat/native-camera-control, feat/native-direct-updates, feat/native-icons, feat/native-camera-redesign, feat/native-address-zoom, feat/native-one-tap-update, feat/stamp-models]
+    branches: [qa/gallery-organization-roles-159, feat/native-ios, feat/native-camera-control, feat/native-direct-updates, feat/native-icons, feat/native-camera-redesign, feat/native-address-zoom, feat/native-one-tap-update, feat/stamp-models]
     paths: ['native-ios/**', '.github/workflows/native-ios.yml']
   workflow_dispatch:
     inputs:
@@ -70,14 +70,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - name: Configure Google iOS sign-in
-        if: inputs.signing_candidate || github.ref_name == 'feat/native-direct-updates' || (github.ref_name == 'feat/native-icons' || (github.ref_name == 'feat/native-camera-redesign' || (github.ref_name == 'feat/native-address-zoom' || github.ref_name == 'feat/native-one-tap-update')))
+        if: (inputs.signing_candidate || github.ref_name == 'qa/gallery-organization-roles-159') || github.ref_name == 'feat/native-direct-updates' || (github.ref_name == 'feat/native-icons' || (github.ref_name == 'feat/native-camera-redesign' || (github.ref_name == 'feat/native-address-zoom' || github.ref_name == 'feat/native-one-tap-update')))
         env:
           MOMENTRA_GOOGLE_IOS_CLIENT_ID: ${{ vars.MOMENTRA_GOOGLE_IOS_CLIENT_ID }}
           MOMENTRA_GOOGLE_IOS_REVERSED_ID: ${{ vars.MOMENTRA_GOOGLE_IOS_REVERSED_ID }}
         run: python3 native-ios/scripts/configure-google.py "$RUNNER_TEMP/momentra-device/Build/Products/Release-iphoneos/Momentra.app/Info.plist"
       - name: Configure Business authentication callback
         env:
-          SIGNING_CANDIDATE: ${{ inputs.signing_candidate }}
+          SIGNING_CANDIDATE: ${{ (inputs.signing_candidate || github.ref_name == 'qa/gallery-organization-roles-159') }}
         run: |
           APP="$RUNNER_TEMP/momentra-device/Build/Products/Release-iphoneos/Momentra.app"
           if [ "$SIGNING_CANDIDATE" = "true" ]; then
@@ -92,7 +92,7 @@ jobs:
       - name: Configure Business API endpoint
         env:
           PHOTOMARK_BUSINESS_API: ${{ (github.ref_name == 'feat/business-organizations-foundation' || github.ref_name == 'release/onedrive-diagnostics-067') && vars.PHOTOMARK_BUSINESS_STAGING_API || vars.PHOTOMARK_BUSINESS_API }}
-          SIGNING_CANDIDATE: ${{ inputs.signing_candidate }}
+          SIGNING_CANDIDATE: ${{ (inputs.signing_candidate || github.ref_name == 'qa/gallery-organization-roles-159') }}
         run: |
           python3 -m unittest discover -s native-ios/scripts -p test_configure_business_api.py
           INFO="$RUNNER_TEMP/momentra-device/Build/Products/Release-iphoneos/Momentra.app/Info.plist"
@@ -104,7 +104,7 @@ jobs:
       - name: Check unsigned IPA structure
         if: ${{ !inputs.device_only }}
         env:
-          SIGNING_CANDIDATE: ${{ inputs.signing_candidate }}
+          SIGNING_CANDIDATE: ${{ (inputs.signing_candidate || github.ref_name == 'qa/gallery-organization-roles-159') }}
         run: |
           APP="$RUNNER_TEMP/momentra-device/Build/Products/Release-iphoneos/Momentra.app"
           test -f "$APP/Info.plist"
@@ -146,7 +146,7 @@ jobs:
           lipo -archs "$APP/Momentra"
           shasum -a 256 "$RUNNER_TEMP/Momentra-unsigned-draft.ipa"
       - name: Preserve unsigned candidate for signing
-        if: inputs.signing_candidate || github.ref_name == 'feat/native-camera-control' || github.ref_name == 'feat/native-direct-updates' || (github.ref_name == 'feat/native-icons' || (github.ref_name == 'feat/native-camera-redesign' || (github.ref_name == 'feat/native-address-zoom' || github.ref_name == 'feat/native-one-tap-update')))
+        if: (inputs.signing_candidate || github.ref_name == 'qa/gallery-organization-roles-159') || github.ref_name == 'feat/native-camera-control' || github.ref_name == 'feat/native-direct-updates' || (github.ref_name == 'feat/native-icons' || (github.ref_name == 'feat/native-camera-redesign' || (github.ref_name == 'feat/native-address-zoom' || github.ref_name == 'feat/native-one-tap-update')))
         uses: actions/upload-artifact@v4
         with:
           name: momentra-unsigned-camera-control-candidate
@@ -277,7 +277,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Capture camera layout on the simulator
-        if: inputs.signing_candidate
+        if: (inputs.signing_candidate || github.ref_name == 'qa/gallery-organization-roles-159')
         run: |
           APP="$RUNNER_TEMP/momentra-simulator/Build/Products/Debug-iphonesimulator/Momentra.app"
           VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")
@@ -292,7 +292,7 @@ jobs:
             xcrun simctl io "$MOMENTRA_SIM_ID" screenshot "$RUNNER_TEMP/Momentra-simulator-previews/Camera-${aspect/:/x}.png"
           done
       - uses: actions/upload-artifact@v4
-        if: inputs.signing_candidate
+        if: (inputs.signing_candidate || github.ref_name == 'qa/gallery-organization-roles-159')
         with:
           name: momentra-camera-simulator
           path: ${{ runner.temp }}/Momentra-simulator-previews/*.png
