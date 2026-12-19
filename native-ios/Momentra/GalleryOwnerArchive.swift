@@ -56,6 +56,24 @@ struct GalleryOwnerPhoto: Identifiable {
         return request.organizations.contains(uuid)
     }
 
+    /// Use an independently available stamped copy, not the private Drive
+    /// file or one of its grouped storage references. Scope must match by ID.
+    func localStampedCopy(in items: [GalleryItem], request: GalleryArchiveRequest?,
+                          fileExists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) }) -> GalleryItem? {
+        guard allowed(by: request), let capture = UUID(uuidString: photo.id),
+              let organizationID = UUID(uuidString: organization) else { return nil }
+        return items.first { item in
+            guard item.captureIDForUpload == capture,
+                  item.profile?.scope == "organization",
+                  item.profile?.organizationID == organizationID,
+                  case .capture(let file) = item.source,
+                  file.isProcessed, !file.isVideo, file.trashedAt == nil else { return false }
+            return fileExists(file.url)
+        }.map { copy in
+            GalleryItem(source: copy.source, date: copy.date, profile: copy.profile)
+        }
+    }
+
     /// Same capture in different profiles is never evidence of the same file.
     /// Reject conflicting identities instead of picking one response by order.
     static func unique(_ input: [Self]) throws -> [Self] {

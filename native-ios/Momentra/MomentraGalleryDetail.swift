@@ -10,6 +10,7 @@ struct MomentraGalleryDetail: View {
 
     let archive: [GalleryOwnerPhoto]
     let revalidatingPrivateArchive: Bool
+    let explainsReadOnlyArchive: Bool
     @StateObject private var reader = GalleryPhotoReader()
     @ObservedObject private var identity = BusinessIdentity.shared
     @ObservedObject private var accounts = CloudArchiveAccounts.shared
@@ -33,11 +34,12 @@ struct MomentraGalleryDetail: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(items: [GalleryItem], initialID: String, archive: [GalleryOwnerPhoto], revalidatingPrivateArchive: Bool = false,
-         profiles: [StampProfile], activeProfileID: UUID,
+         explainsReadOnlyArchive: Bool = false, profiles: [StampProfile], activeProfileID: UUID,
          isFavorite: @escaping (GalleryItem) -> Bool, favorite: @escaping (GalleryItem) async throws -> Void,
          onTrash: @escaping (GalleryItem) -> Void, onSavedCopy: @escaping () -> Void) {
         self.archive = archive
         self.revalidatingPrivateArchive = revalidatingPrivateArchive
+        self.explainsReadOnlyArchive = explainsReadOnlyArchive
         self.profiles = profiles
         self.activeProfileID = activeProfileID
         self.isFavorite = isFavorite
@@ -178,7 +180,15 @@ struct MomentraGalleryDetail: View {
 
     @ViewBuilder private func controls(_ item: GalleryItem?) -> some View {
         if let item { footer(item) }
-        else { informationButton.padding(6).modifier(GalleryControlSurface(rounded: true)).padding(8) }
+        else {
+            VStack(spacing: 3) {
+                informationButton.padding(6).modifier(GalleryControlSurface(rounded: true))
+                if explainsReadOnlyArchive {
+                    Text("Acervo privado · somente leitura")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+            }.padding(8)
+        }
     }
 
     private var informationButton: some View {

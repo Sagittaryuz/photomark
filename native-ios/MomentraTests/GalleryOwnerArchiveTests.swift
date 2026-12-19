@@ -96,6 +96,25 @@ final class GalleryOwnerArchiveTests: XCTestCase {
         XCTAssertEqual(GalleryProfileVisibility.organizationIcon, "building.2.fill")
     }
 
+    func testMapOnlyUsesIndependentlyAvailableStampedCopyFromTheSameOrganization() {
+        let id = UUID()
+        let archived = row(1, id: id)
+        func item(_ organization: UUID, processed: Bool = true, capture: UUID? = nil) -> GalleryItem {
+            let file = OriginalFile(url: URL(fileURLWithPath: "/Captures/\((capture ?? id).uuidString).jpg"),
+                isVideo: false, isProcessed: processed, date: archived.photo.date)
+            return GalleryItem(source: .capture(file), date: file.date,
+                profile: CaptureProfileTag(id: organization, name: "Mesmo nome",
+                                           organizationID: organization, scope: "organization"))
+        }
+        let correct = item(org)
+        let candidates = [item(other), item(org, processed: false), item(org, capture: UUID()), correct]
+        let selected = archived.localStampedCopy(in: candidates, request: request()) { _ in true }
+        XCTAssertEqual(selected?.storageID, correct.storageID)
+        XCTAssertTrue(selected?.copies.isEmpty == true)
+        XCTAssertNil(archived.localStampedCopy(in: candidates, request: request(user: "other")) { _ in true })
+        XCTAssertNil(archived.localStampedCopy(in: candidates, request: request()) { _ in false })
+    }
+
     func testConflictingAndScopedIdentities() throws {
         let id = UUID()
         let a = row(1, id: id)

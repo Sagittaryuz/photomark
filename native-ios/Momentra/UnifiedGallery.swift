@@ -257,6 +257,16 @@ struct OriginalsView: View {
         }
     }
 
+    private func openPrivateMapPhoto(_ photo: GalleryOwnerPhoto) {
+        let request = archiveRequest
+        guard request?.canRetain(loadedArchive) == true, photo.allowed(by: request) else { return }
+        if let copy = photo.localStampedCopy(in: local, request: request) {
+            open(copy)
+        } else {
+            openRow(.privatePhoto(photo))
+        }
+    }
+
     private func viewer(_ items: [GalleryItem], initialID: String) -> some View {
         let request = archiveRequest
         let archive = tab == .map ? mapOwnerPhotos : projection.rows.compactMap { row -> GalleryOwnerPhoto? in
@@ -267,7 +277,7 @@ struct OriginalsView: View {
         let revalidating = archiveScope?.sharesScope(with: loadedArchive) == true &&
             request?.canRetain(loadedArchive) != true
         return MomentraGalleryDetail(items: items, initialID: initialID, archive: archive,
-                                  revalidatingPrivateArchive: revalidating,
+                                  revalidatingPrivateArchive: revalidating, explainsReadOnlyArchive: tab == .map,
                                   profiles: stampProfiles.availableProfiles, activeProfileID: stampProfiles.selected.id,
                                   isFavorite: isFavorite, favorite: toggleFavorite,
                                   onTrash: { item in
@@ -613,7 +623,7 @@ struct OriginalsView: View {
                                       open: open, store: mapStore, bottomInset: galleryFooterHeight,
                                       privatePhotos: mapOwnerPhotos.filter { dateFilter?.includes($0.photo.date) ?? true },
                                       allPrivatePhotos: mapOwnerPhotos,
-                                      openPrivate: { openRow(.privatePhoto($0)) },
+                                      openPrivate: openPrivateMapPhoto,
                                       privateThumbnail: { AnyView(ownerImage($0, thumbnail: true)) })
                 } else if projection.total == 0 {
                     emptyState
@@ -925,6 +935,10 @@ struct OriginalsView: View {
 
     private func detailItems(fallback: GalleryItem) -> [GalleryItem] {
         let items = projection.items
+        if tab == .map {
+            return items.map { $0.id == fallback.id ? fallback : $0 }
+                + (items.contains { $0.id == fallback.id } ? [] : [fallback])
+        }
         return items.contains { $0.id == fallback.id } ? items : [fallback]
     }
 

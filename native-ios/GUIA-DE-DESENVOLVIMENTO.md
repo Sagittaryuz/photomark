@@ -422,3 +422,13 @@ Verificar no iPhone com fotos de datas diferentes no mesmo local: o mapa
 inicial só mostra Hoje; manter pressionado mostra as datas anteriores e
 tocar na miniatura abre a foto. Testar também uma região sem fotos de hoje,
 troca de perfil, retorno à Galeria e virada de meia-noite.
+
+### Photomark 0.1.132: ações de foto no mapa
+
+No Mapa, capturas normais continuam no visualizador completo. Se um item
+do acervo privado também possui uma cópia carimbada disponível no
+Photomark do iPhone, o mapa pode abrir essa cópia para compartilhar, editar
+ou acessar Mais opções. A associação exige o mesmo UUID de captura e a
+mesma organização autorizada; o arquivo privado não é adicionado como
+origem alternativa. Sem cópia válida, exibe “Acervo privado · somente
+leitura” e Informações. O app não altera as permissões da organização.
