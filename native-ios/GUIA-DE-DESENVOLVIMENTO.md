@@ -455,3 +455,15 @@ Valide proprietário, administrador, membro regular, conta revogada e
 troca de organização. Confira Mapa, Capturas, Favoritos, galeria da
 organização, detalhes, menus, seleção mista, lixeira e preservação
 das fotos pessoais. Use somente imagens sintéticas nos testes.
+
+### Photomark 0.1.134 (160): validação antes de assinar
+
+O candidato 159 compilou para aparelho, mas a validação do simulador não
+passou. As novidades ainda estavam associadas à 0.1.108 e o XCUITest do
+editor não identificou por identificador os botões reais Voltar e Salvar
+que apareceram no relatório. A revisão 160 atualiza as novidades sobre
+Hoje, histórico e permissões, exercita os botões por seus rótulos visíveis
+e evita que a apresentação de novidades cubra a câmera nos testes DEBUG
+não relacionados ao aviso. Os testes continuam verificando altura,
+toque, posição e navegação; a folha real de novidades não é modificada
+fora do conteúdo. Nenhuma alteração de permissões em relação ao 159.

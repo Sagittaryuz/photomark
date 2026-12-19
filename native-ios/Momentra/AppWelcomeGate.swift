@@ -3,10 +3,10 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.108"
+    static let version = "0.1.134"
     static let items = [
-        "A foto aberta aproveita a largura da tela, preservando suas proporções.",
-        "Carimbos removidos continuam disponíveis no filtro quando suas capturas estão na galeria."
+        "Capturas e Mapa abrem em Hoje. Mantenha pressionado um ponto no mapa para ver as fotos de outras datas naquele local.",
+        "A foto aberta no mapa mostra as opções disponíveis para o seu perfil. Na organização, membros podem ver e compartilhar; administradores podem editar e excluir cópias gerenciáveis."
     ]
 
     static func items(for version: String) -> [String] {
@@ -92,6 +92,9 @@ struct AppWelcomeGate: View {
         completed = true
         if updated {
             lastPresentedVersion = version
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--test-skip-release-news") { return }
+            #endif
             showNews = !ReleaseNews.items(for: version).isEmpty
         }
     }

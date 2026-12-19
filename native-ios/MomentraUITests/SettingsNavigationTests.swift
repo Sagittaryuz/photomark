@@ -28,7 +28,7 @@ final class SettingsNavigationTests: XCTestCase {
     }
     func testCameraGalleryTapOpensAndReopens() {
         let app = XCUIApplication()
-        app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.128"]
+        app.launchArguments += ["-welcomeCompletedV1", "YES", "--test-skip-release-news"]
         app.launch()
         let gallery = app.buttons["Abrir capturas"]
         XCTAssertTrue(gallery.waitForExistence(timeout: 30))
@@ -45,7 +45,7 @@ final class SettingsNavigationTests: XCTestCase {
 
     func testCameraGalleryMatchesFlipButtonSize() {
         let app = XCUIApplication()
-        app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.128"]
+        app.launchArguments += ["-welcomeCompletedV1", "YES", "--test-skip-release-news"]
         app.launch()
         let gallery = app.buttons["Abrir capturas"]
         let flip = app.buttons["Trocar câmera"]
@@ -61,7 +61,7 @@ final class SettingsNavigationTests: XCTestCase {
 
     func testHoldingEmptyCameraGalleryDoesNotOpenGalleryAndNextTapDoes() {
         let app = XCUIApplication()
-        app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.129"]
+        app.launchArguments += ["-welcomeCompletedV1", "YES", "--test-skip-release-news"]
         app.launch()
         let gallery = app.buttons["Abrir capturas"]
         XCTAssertTrue(gallery.waitForExistence(timeout: 30))
@@ -79,8 +79,8 @@ final class SettingsNavigationTests: XCTestCase {
             let launch = app.buttons["Carimbos \(size)"]
             XCTAssertTrue(launch.waitForExistence(timeout: 8))
             launch.tap()
-            let back = app.buttons["stamp.editor.back"]
-            let save = app.buttons["stamp.editor.save"]
+            let back = app.buttons["Voltar"]
+            let save = app.buttons["Salvar"]
             let profile = app.descendants(matching: .any).matching(identifier: "stamp.editor.profile").firstMatch
             let addProfile = app.buttons["stamp.editor.create"]
             for control in [back, save, profile, addProfile] {
@@ -195,7 +195,7 @@ final class SettingsNavigationTests: XCTestCase {
 
     func testSettingsRowsAndCameraSwitchRespond() {
         let app = XCUIApplication()
-        app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.71"]
+        app.launchArguments += ["-welcomeCompletedV1", "YES", "--test-skip-release-news"]
         addUIInterruptionMonitor(withDescription: "Permissões do iOS") { alert in
             for title in ["Permitir", "Permitir ao Usar o App", "OK", "Allow", "Allow While Using App"] {
                 let button = alert.buttons[title]
@@ -277,11 +277,12 @@ final class SettingsNavigationTests: XCTestCase {
 
     func testProfileButtonHasNoVisibleNameAndRemainsAccessible() {
         let app = XCUIApplication()
-        app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.89"]
+        app.launchArguments += ["-welcomeCompletedV1", "YES", "--test-skip-release-news"]
         app.launch()
 
         let profile = app.buttons["camera.profile.select"]
         XCTAssertTrue(profile.waitForExistence(timeout: 20))
+        if app.alerts.buttons["OK"].waitForExistence(timeout: 3) { app.alerts.buttons["OK"].tap() }
         let options = app.buttons["camera.options.open"]
         XCTAssertTrue(options.waitForExistence(timeout: 8))
         XCTAssertTrue(options.isHittable)
@@ -302,7 +303,7 @@ final class SettingsNavigationTests: XCTestCase {
 
     func testHoldingProfileOpensMenuWithoutChangingProfile() {
         let app = XCUIApplication()
-        app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.95"]
+        app.launchArguments += ["-welcomeCompletedV1", "YES", "--test-skip-release-news"]
         app.launch()
 
         let button = app.buttons["camera.profile.select"]
@@ -319,7 +320,7 @@ final class SettingsNavigationTests: XCTestCase {
 
     func testCameraOptionsTrayAndMap() {
         let app = XCUIApplication()
-        app.launchArguments += ["-welcomeCompletedV1", "YES", "-lastPresentedVersion", "0.1.71"]
+        app.launchArguments += ["-welcomeCompletedV1", "YES", "--test-skip-release-news"]
         addUIInterruptionMonitor(withDescription: "Permissões do iOS") { alert in
             for title in ["Permitir", "Permitir ao Usar o App", "OK", "Allow", "Allow While Using App"] {
                 let button = alert.buttons[title]
