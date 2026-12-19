@@ -3,8 +3,12 @@ import SwiftUI
 struct GalleryDateFilter: Equatable {
     let start: Date
     let end: Date
-    static func today(now: Date = Date()) -> GalleryDateFilter {
-        GalleryDateFilter(start: now, end: now)
+    static func today(now: Date = Date(), calendar: Calendar = .current) -> GalleryDateFilter {
+        let day = calendar.startOfDay(for: now)
+        return GalleryDateFilter(start: day, end: day)
+    }
+    func isToday(now: Date = Date(), calendar: Calendar = .current) -> Bool {
+        calendar.isDate(start, inSameDayAs: now) && calendar.isDate(end, inSameDayAs: now)
     }
     func includes(_ date: Date?, calendar: Calendar = .current) -> Bool {
         guard let date else { return false }

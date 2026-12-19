@@ -128,6 +128,23 @@ final class SettingsNavigationTests: XCTestCase {
         photo.tap()
         XCTAssertTrue(app.staticTexts["Selecionada \(captureID.uuidString)"].waitForExistence(timeout: 8))
     }
+    func testMapTodayMarkerOpensOlderPhotosOnlyInLocalHistory() {
+        let app = XCUIApplication()
+        app.launchArguments += ["--test-map-today-history"]
+        app.launch()
+        let todayID = "00000000-0000-4000-8000-000000000001"
+        let oldID = "00000000-0000-4000-8000-000000000002"
+        let marker = app.buttons["gallery.map.marker.\(todayID)"]
+        XCTAssertTrue(marker.waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["gallery.map.marker.\(oldID)"].exists)
+        marker.press(forDuration: 1.4)
+        let older = app.descendants(matching: .any)["gallery.map.nearby.photo.\(oldID)"]
+        XCTAssertTrue(older.waitForExistence(timeout: 8))
+        older.tap()
+        XCTAssertTrue(app.staticTexts["Selecionada \(oldID)"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["gallery.map.marker.\(oldID)"].exists)
+    }
+
     func testLiveStyleRendersSyntheticFrameOnGPU() {
         let app = XCUIApplication()
         app.launchArguments += ["--test-style-preview"]

@@ -6,10 +6,23 @@ final class GalleryDateFilterTests: XCTestCase {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Sao_Paulo"))
         let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 11, day: 20, hour: 12)))
-        let filter = GalleryDateFilter.today(now: now)
+        let filter = GalleryDateFilter.today(now: now, calendar: calendar)
         XCTAssertTrue(filter.includes(now, calendar: calendar))
         let nextDay = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: now))
         XCTAssertFalse(filter.includes(nextDay, calendar: calendar))
+    }
+    func testTodayIsStableWithinTheLocalDayAndRollsOverAtMidnight() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Sao_Paulo"))
+        let late = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-20T02:59:00Z"))
+        let nextDay = late.addingTimeInterval(120)
+        let today = GalleryDateFilter.today(now: late, calendar: calendar)
+        XCTAssertEqual(today, GalleryDateFilter.today(now: late.addingTimeInterval(-3600), calendar: calendar))
+        XCTAssertTrue(today.isToday(now: late, calendar: calendar))
+        XCTAssertFalse(today.isToday(now: nextDay, calendar: calendar))
+        let refreshed = GalleryDateFilter.today(now: nextDay, calendar: calendar)
+        XCTAssertTrue(refreshed.includes(nextDay, calendar: calendar))
+        XCTAssertFalse(refreshed.includes(late, calendar: calendar))
     }
     func testCalendarUsesBrazilianPortugueseWithoutChangingTimeZone() throws {
         var source = Calendar(identifier: .gregorian)

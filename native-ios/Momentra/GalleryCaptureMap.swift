@@ -82,6 +82,7 @@ struct GalleryCaptureMap: View {
     var bottomInset: CGFloat = 0
     var locatesUser = true
     var privatePhotos: [GalleryOwnerPhoto] = []
+    var allPrivatePhotos: [GalleryOwnerPhoto]? = nil
     var openPrivate: (GalleryOwnerPhoto) -> Void = { _ in }
     var privateThumbnail: (GalleryOwnerPhoto) -> AnyView = { _ in AnyView(Color.black) }
     @StateObject private var currentLocation = LocationService()
@@ -94,7 +95,7 @@ struct GalleryCaptureMap: View {
     @State private var searchedLocation = false
     @State private var coincidentPhotos: GalleryMapCoincidentPhotos?
     @State private var pendingPhoto: GalleryCaptureRow?
-    @State private var nearbyPhotos: [GalleryCaptureRow]?
+    @State private var nearbyRegion: HistoryRegion?
     @State private var nearbySelection: GalleryItem.ID = ""
     @State private var pressPoint: CGPoint?
     @State private var pressTask: Task<Void, Never>?
@@ -112,8 +113,13 @@ struct GalleryCaptureMap: View {
         }
     }
 
-    private var privatePins: [GalleryMapPin] {
-        privatePhotos.compactMap { photo in
+    private struct HistoryRegion {
+        var center: CLLocationCoordinate2D
+        var radius: CLLocationDistance
+    }
+
+    private func privatePins(for photos: [GalleryOwnerPhoto]) -> [GalleryMapPin] {
+        photos.compactMap { photo in
             guard let location = photo.photo.location else { return nil }
             let coordinate = CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude)
             guard CLLocationCoordinate2DIsValid(coordinate) else { return nil }
@@ -124,14 +130,38 @@ struct GalleryCaptureMap: View {
     private var clusters: [GalleryMapPin] {
         GalleryMapMarker.project(photos, records: store.index.records).map {
             GalleryMapPin(id: $0.id, coordinate: $0.coordinate, row: .ordinary($0.item))
-        } + privatePins
+        } + privatePins(for: privatePhotos)
+    }
+
+    private func showHistory(at center: CLLocationCoordinate2D, edge: CLLocationCoordinate2D) {
+        let radius = CLLocation(latitude: center.latitude, longitude: center.longitude)
+            .distance(from: CLLocation(latitude: edge.latitude, longitude: edge.longitude))
+        guard radius.isFinite, radius > 0 else { return }
+        FotomarcoHaptics.play(.galleryHold)
+        nearbySelection = ""
+        nearbyRegion = HistoryRegion(center: center, radius: radius)
+    }
+
+    private func historyRows(in region: HistoryRegion) -> [GalleryCaptureRow] {
+        let available = (allItems ?? items).filter { !$0.isVideo }
+        let candidates = GalleryMapMarker.project(available, records: store.index.records)
+        let center = CLLocation(latitude: region.center.latitude, longitude: region.center.longitude)
+        let privateRows = privatePins(for: allPrivatePhotos ?? privatePhotos).filter { pin in
+            center.distance(from: CLLocation(latitude: pin.coordinate.latitude,
+                                             longitude: pin.coordinate.longitude)) <= region.radius
+        }
+        return (Self.photos(in: candidates, center: region.center, radius: region.radius).map(GalleryCaptureRow.ordinary)
+                + privateRows.map(\.row)).sorted {
+            if $0.date == $1.date { return $0.id < $1.id }
+            return ($0.date ?? .distantPast) < ($1.date ?? .distantPast)
+        }
     }
 
     private func openRow(_ row: GalleryCaptureRow) {
         switch row {
         case .ordinary(let item): open(item)
         case .privatePhoto(let photo):
-            if privatePhotos.contains(where: { $0.id == photo.id }) { openPrivate(photo) }
+            if (allPrivatePhotos ?? privatePhotos).contains(where: { $0.id == photo.id }) { openPrivate(photo) }
         }
     }
 
@@ -139,7 +169,7 @@ struct GalleryCaptureMap: View {
         switch row {
         case .ordinary(let item): item.mapThumbnail()
         case .privatePhoto(let photo):
-            if privatePhotos.contains(where: { $0.id == photo.id }) { privateThumbnail(photo) }
+            if (allPrivatePhotos ?? privatePhotos).contains(where: { $0.id == photo.id }) { privateThumbnail(photo) }
         }
     }
 
@@ -166,6 +196,13 @@ struct GalleryCaptureMap: View {
                         } label: {
                             mapMarker(cluster)
                         }.buttonStyle(.plain)
+                            .highPriorityGesture(LongPressGesture(minimumDuration: 1.1, maximumDistance: 12)
+                                .onEnded { _ in
+                                    guard let point = proxy.convert(cluster.coordinate, to: .local),
+                                          let edge = proxy.convert(CGPoint(x: point.x + 105, y: point.y), from: .local)
+                                    else { return }
+                                    showHistory(at: cluster.coordinate, edge: edge)
+                                })
                             .accessibilityIdentifier("gallery.map.marker.\(cluster.id)")
                     }.annotationTitles(.hidden)
                 }
@@ -194,16 +231,7 @@ struct GalleryCaptureMap: View {
                     pressTask = Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(1100))
                         guard !Task.isCancelled, let center, let edge else { return }
-                        FotomarcoHaptics.play(.galleryHold)
-                        let radius = CLLocation(latitude: center.latitude, longitude: center.longitude)
-                            .distance(from: CLLocation(latitude: edge.latitude, longitude: edge.longitude))
-                        let candidates = GalleryMapMarker.project(allItems ?? items, records: store.index.records)
-                        let regionalPrivate = privatePins.filter { pin in
-                            CLLocation(latitude: pin.coordinate.latitude, longitude: pin.coordinate.longitude)
-                                .distance(from: CLLocation(latitude: center.latitude, longitude: center.longitude)) <= radius
-                        }
-                        nearbyPhotos = (Self.photos(in: candidates, center: center, radius: radius).map(GalleryCaptureRow.ordinary)
-                            + regionalPrivate.map(\.row)).sorted { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }
+                        showHistory(at: center, edge: edge)
                     }
                 } else if hypot(value.translation.width, value.translation.height) > 12 {
                     pressTask?.cancel(); pressTask = nil
@@ -265,8 +293,8 @@ struct GalleryCaptureMap: View {
             PhotomarkMapSearchButton(haptic: .gallery) { searching = true }.padding(12)
         }
         .overlay(alignment: .bottom) {
-            if let nearbyPhotos {
-                nearbyStrip(nearbyPhotos).padding(.horizontal, 12).padding(.bottom, bottomInset + 8)
+            if let nearbyRegion {
+                nearbyStrip(historyRows(in: nearbyRegion)).padding(.horizontal, 12).padding(.bottom, bottomInset + 8)
             }
         }
         .onAppear {
@@ -278,6 +306,7 @@ struct GalleryCaptureMap: View {
             if locatesUser { currentLocation.setEnabled(true) }
         }
         .onChange(of: items.map(\.id)) { _, _ in
+            nearbyRegion = nil
             // A new filter explicitly replaces any previous search or manual framing.
             searchedLocation = false
             centeredOnCurrentLocation = false
@@ -288,7 +317,6 @@ struct GalleryCaptureMap: View {
             } else { fit(clusters) }
         }
         .onChange(of: privatePhotos.map(\.id)) { _, _ in
-            nearbyPhotos = nil
             coincidentPhotos = nil
             pendingPhoto = nil
         }
@@ -371,7 +399,7 @@ struct GalleryCaptureMap: View {
                                          ?? "gallery.map.nearby.item"
                                  }) { thumbnail(for: $0) }
             }
-            Button { nearbyPhotos = nil } label: {
+            Button { nearbyRegion = nil } label: {
                 Image(systemName: "xmark").frame(width: 36, height: 44)
             }.accessibilityLabel("Fechar fotos da região")
         }
@@ -402,11 +430,14 @@ struct GalleryCaptureMap: View {
 struct GalleryMapOverlapFixture: View {
     static let ids = (1...8).map { UUID(uuidString: String(format: "00000000-0000-4000-8000-%012d", $0))! }
     private let items: [GalleryItem]
+    private let usesToday: Bool
     @StateObject private var store: GalleryMapStore
     @State private var selected = ""
 
-    init() {
-        let date = Date(timeIntervalSince1970: 1_700_000_000)
+    init(usesToday: Bool = false) {
+        self.usesToday = usesToday
+        let date = Date()
+        let historicalDate = Calendar.current.date(byAdding: .year, value: -2, to: date)!
         // Some points coincide and others are merely close enough to overlap on screen.
         let records = Self.ids.enumerated().map { index, id in
             GalleryMapRecord(id: id.uuidString, latitude: -17.88 + Double(index / 2) * 0.000005, longitude: -51.71)
@@ -421,13 +452,17 @@ struct GalleryMapOverlapFixture: View {
                 context.fill(CGRect(x: 0, y: 0, width: 80, height: 80))
             }
             try? image.jpegData(compressionQuality: 0.8)?.write(to: url, options: .atomic)
-            return GalleryItem(source: .capture(.init(url: url, isVideo: false, isProcessed: true, date: date)), date: date, profile: nil)
+            let capturedAt = usesToday && index > 0 ? historicalDate : date
+            return GalleryItem(source: .capture(.init(url: url, isVideo: false, isProcessed: true, date: capturedAt)),
+                               date: capturedAt, profile: nil)
         }
     }
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            GalleryCaptureMap(items: items, open: { selected = $0.captureIDForUpload?.uuidString ?? "" },
+            let visible = usesToday ? items.filter { GalleryDateFilter.today().includes($0.date) } : items
+            GalleryCaptureMap(items: visible, allItems: items,
+                              open: { selected = $0.captureIDForUpload?.uuidString ?? "" },
                               store: store, bottomInset: 72, locatesUser: false)
             Text(selected.isEmpty ? "Mapa de teste" : "Selecionada \(selected)")
                 .accessibilityIdentifier("gallery.map.test.selection")

@@ -48,7 +48,8 @@ struct OriginalsView: View {
     @State private var profile: UUID?
     @State private var profileScope: StampProfilesStore.Scope?
     @State private var historicalScope: String?
-    @State private var dateFilter: GalleryDateFilter?
+    @State private var dateFilter: GalleryDateFilter? = .today()
+    @State private var followsToday = true
     @State private var visibleHistoryCount = 90
     @State private var manualRefreshGeneration = 0
     @State private var showsManualRefresh = false
@@ -104,6 +105,7 @@ struct OriginalsView: View {
 
     private struct GalleryProjection {
         var items: [GalleryItem] = []
+        var mapHistory: [GalleryItem] = []
         var sections: [GalleryGroup<GalleryCaptureRow>] = []
         var rows: [GalleryCaptureRow] = []
         var total = 0
@@ -244,7 +246,7 @@ struct OriginalsView: View {
     private var mapOwnerPhotos: [GalleryOwnerPhoto] {
         let request = archiveRequest
         guard request?.canRetain(loadedArchive) == true else { return [] }
-        return ownerPhotos.filter { $0.allowed(by: request) && (dateFilter?.includes($0.photo.date) ?? true) }
+        return ownerPhotos.filter { $0.allowed(by: request) }
     }
 
     private func openRow(_ row: GalleryCaptureRow) {
@@ -257,7 +259,7 @@ struct OriginalsView: View {
 
     private func viewer(_ items: [GalleryItem], initialID: String) -> some View {
         let request = archiveRequest
-        let archive = projection.rows.compactMap { row -> GalleryOwnerPhoto? in
+        let archive = tab == .map ? mapOwnerPhotos : projection.rows.compactMap { row -> GalleryOwnerPhoto? in
             guard case .privatePhoto(let entry) = row, entry.allowed(by: request),
                   request?.canRetain(loadedArchive) == true else { return nil }
             return entry
@@ -283,25 +285,43 @@ struct OriginalsView: View {
         let captures = tab == .favorites ? Self.decode(captureFavorites) : []
         let cloud = tab == .favorites ? Self.decode(cloudFavorites) : []
         let ambiguous = profile.map { id in stampProfiles.profiles.contains { $0.id == id } && stampProfiles.organizationProfiles.contains { $0.id == id } } ?? false
-        let request = archiveRequest
-        let privateRows = request?.canRetain(loadedArchive) == true ? ownerPhotos.filter {
-            $0.allowed(by: request) && (dateFilter?.includes($0.photo.date) ?? true)
-        } : []
-        let ordinary = GalleryCaptureRow.excludingVerifiedFiles(source, archive: privateRows)
-        let items = GalleryItem.grouped(ordinary, origin: origin, profile: profile, destination: destination,
-                                        profileScope: historicalScope ?? profileScope?.rawValue ?? (ambiguous ? "unknown" : nil),
-                                        requiresKnownScope: ambiguous || historicalScope != nil).filter {
+        let permittedArchive = mapOwnerPhotos
+        let privateRows = permittedArchive.filter { dateFilter?.includes($0.photo.date) ?? true }
+        let ordinary = GalleryCaptureRow.excludingVerifiedFiles(source, archive: permittedArchive)
+        let history = GalleryItem.grouped(ordinary, origin: origin, profile: profile, destination: destination,
+                                          profileScope: historicalScope ?? profileScope?.rawValue ?? (ambiguous ? "unknown" : nil),
+                                          requiresKnownScope: ambiguous || historicalScope != nil).filter {
             (tab != .favorites || $0.isFavorite(in: captures, cloud: cloud, device: deviceFavorites)) &&
-            (dateFilter?.includes($0.date) ?? true) && uploadFilter.includes($0, pendingIDs: pendingUploadIDs)
+            uploadFilter.includes($0, pendingIDs: pendingUploadIDs)
         }
+        let items = history.filter { dateFilter?.includes($0.date) ?? true }
         let rows = GalleryCaptureRow.merge(items, archive: privateRows)
         let shown = tab == .captures ? GalleryCaptureRow.visible(rows, limit: visibleHistoryCount) : rows
         let sections = GalleryGrouping.groups(shown, date: \.date, profile: { _ in nil }).reversed().map {
             GalleryGroup(date: $0.date, profile: nil, items: $0.items, showsProfile: false)
         }
-        projection = GalleryProjection(items: rows.compactMap(\.ordinaryItem), sections: sections, rows: rows,
+        projection = GalleryProjection(items: rows.compactMap(\.ordinaryItem), mapHistory: tab == .map ? history : [],
+            sections: sections, rows: rows,
             total: rows.count, latest: rows.last?.date, hasOlderItems: shown.count < rows.count)
         projectionVersion += 1
+    }
+
+    private func resetDateToToday() {
+        followsToday = true
+        dateFilter = .today()
+    }
+
+    private func refreshToday() {
+        guard followsToday else { return }
+        let today = GalleryDateFilter.today()
+        if dateFilter != today { dateFilter = today }
+    }
+
+    private var editableDateFilter: Binding<GalleryDateFilter?> {
+        Binding(get: { dateFilter }, set: { value in
+            followsToday = value?.isToday() == true
+            dateFilter = followsToday ? .today() : value
+        })
     }
 
     var body: some View {
@@ -323,6 +343,8 @@ struct OriginalsView: View {
         .presentationBackground(.clear)
         .task {
             guard !galleryVisible else { return }
+            resetDateToToday()
+            updateProjection()
             await Task.yield()
             guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0)) { galleryVisible = true }
@@ -332,7 +354,7 @@ struct OriginalsView: View {
     private var galleryContent: some View {
         let items = projection.items
         return galleryObserved(items: items)
-        .sheet(isPresented: $showDateFilter) { GalleryDateFilterView(filter: $dateFilter) }
+        .sheet(isPresented: $showDateFilter) { GalleryDateFilterView(filter: editableDateFilter) }
         .onChange(of: captureFavorites) { _, _ in if tab == .favorites { updateProjection() } }
         .onChange(of: cloudFavorites) { _, _ in if tab == .favorites { updateProjection() } }
         .fullScreenCover(item: $detail) { item in
@@ -501,8 +523,13 @@ struct OriginalsView: View {
         }
         .onChange(of: scenePhase) { previous, phase in
             if previous == .active && phase != .active { ownerActivation += 1 }
-            if phase == .active { reloadVersion += 1; cloudActivation += 1 }
+            if phase == .active {
+                refreshToday()
+                reloadVersion += 1
+                cloudActivation += 1
+            }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in refreshToday() }
         .onReceive(NotificationCenter.default.publisher(for: CloudGalleryCatalog.deliveryChanged)) { _ in
             catalogLoaded = false
             reloadVersion += 1
@@ -515,7 +542,13 @@ struct OriginalsView: View {
 
     private func galleryObserved(items: [GalleryItem]) -> some View {
         galleryCatalog(items: items)
-        .onChange(of: tab) { _, _ in
+        .onChange(of: tab) { _, next in
+            if next == .captures || next == .map {
+                resetDateToToday()
+            } else {
+                followsToday = false
+                dateFilter = nil
+            }
             resetSelection()
             openedAtNewest = true
             scrollRequest += 1
@@ -576,9 +609,11 @@ struct OriginalsView: View {
             ZStack(alignment: .bottom) {
                 if tab == .map {
                     GalleryCaptureMap(items: items,
-                                      allItems: GalleryItem.grouped(local + trackedPhotos + remote, origin: nil, profile: nil),
+                                      allItems: projection.mapHistory,
                                       open: open, store: mapStore, bottomInset: galleryFooterHeight,
-                                      privatePhotos: mapOwnerPhotos, openPrivate: { openRow(.privatePhoto($0)) },
+                                      privatePhotos: mapOwnerPhotos.filter { dateFilter?.includes($0.photo.date) ?? true },
+                                      allPrivatePhotos: mapOwnerPhotos,
+                                      openPrivate: { openRow(.privatePhoto($0)) },
                                       privateThumbnail: { AnyView(ownerImage($0, thumbnail: true)) })
                 } else if projection.total == 0 {
                     emptyState
@@ -689,6 +724,7 @@ struct OriginalsView: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("gallery.date")
         .accessibilityLabel(dateFilter == nil ? "Filtrar por data" : "Alterar filtro de data")
+        .accessibilityValue(dateFilterLabel)
     }
 
     private var dateFilterLabel: String {

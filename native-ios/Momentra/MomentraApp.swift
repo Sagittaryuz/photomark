@@ -17,6 +17,8 @@ struct MomentraApp: App {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--test-profile-cycle") {
                 CameraProfileCycleFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--test-map-today-history") {
+                GalleryMapOverlapFixture(usesToday: true)
             } else if ProcessInfo.processInfo.arguments.contains("--test-map-overlap") {
                 GalleryMapOverlapFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--test-style-preview") {

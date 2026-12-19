@@ -407,3 +407,18 @@ No teste com perfis fictícios, o botão da versão 155 permaneceu em Padrão ap
 O [CI para iPhone](https://github.com/Sagittaryuz/photomark/actions/runs/50376074722) compilou o aplicativo e aprovou 57 testes, incluindo os cenários de perfil único, colisão de identificadores entre origens e revogação de perfil empresarial. No [teste de interface](https://github.com/Sagittaryuz/photomark/actions/runs/50376199265), passaram os três casos focados de alternância, pressão longa e abertura/reabertura da galeria. A suíte geral nesse mesmo teste teve 442 aprovações e uma falha preexistente: `ReleaseNewsTests.testNewsBelongsToCurrentVersionOnly` ainda espera a versão 0.1.108; a mesma falha apareceu na comparação com a versão 155. Código `be902c31519269f0b79b5541c5cc310b2838466d`, empacotamento `3e981158480797aa4fc0861e629c39d56c4002d7`.
 
 A [release privada](https://github.com/Sagittaryuz/momentra-distribution/releases/tag/native-ios-v0.1.130-build156) contém o IPA de 72.078.222 bytes com SHA-256 `bce6a8956b8fd6836410caaeaf881e3ce28045ca792d8fdfe4f88f55bec37fa0`. O aplicativo e as duas extensões tiveram código e assinaturas conferidos contra o candidato, mantendo perfis e direitos da versão 155. O instalador executado localmente com a release privada confirmou versão, manifesto e hash integral; a rota pública recusou acesso anônimo. A instalação, os gestos físicos e a consulta autenticada ao atualizador no iPhone não foram verificados.
+
+### Photomark 0.1.131: Hoje e histórico no mapa
+
+Capturas abre em Hoje; ao entrar no Mapa ou voltar às Capturas, a data volta
+para o dia local atual. O calendário continua aceitando outros dias e
+intervalos durante a visita; a virada do dia só atualiza o filtro automático.
+No mapa, pressione um ponto ou foto para ver na faixa inferior o histórico
+com coordenadas naquela área, sem limite de data ou mudança dos marcadores
+do mapa. Os filtros de perfil, origem, conta e status de envio continuam
+valendo e as permissões do acervo privado permanecem necessárias.
+
+Verificar no iPhone com fotos de datas diferentes no mesmo local: o mapa
+inicial só mostra Hoje; manter pressionado mostra as datas anteriores e
+tocar na miniatura abre a foto. Testar também uma região sem fotos de hoje,
+troca de perfil, retorno à Galeria e virada de meia-noite.
