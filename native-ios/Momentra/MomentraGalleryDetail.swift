@@ -12,6 +12,7 @@ struct MomentraGalleryDetail: View {
     let revalidatingPrivateArchive: Bool
     let explainsReadOnlyArchive: Bool
     @StateObject private var reader = GalleryPhotoReader()
+    @ObservedObject private var organizationActions = GalleryOrganizationActions.shared
     @ObservedObject private var identity = BusinessIdentity.shared
     @ObservedObject private var accounts = CloudArchiveAccounts.shared
     @Environment(\.scenePhase) private var phase
@@ -98,13 +99,27 @@ struct MomentraGalleryDetail: View {
             }
             if !fullscreen {
                 strip(rows)
-                if isPhoto { controls(current) }
+                if case .privatePhoto(let entry)? = row, let api = BusinessAPIClient.configured() {
+                    let tag = UUID(uuidString: entry.organization).map { id in
+                        CaptureProfileTag(id: id, name: "Organização", organizationID: id, scope: "organization")
+                    }
+                    HStack(spacing: 4) {
+                        OrganizationPhotoTools(organizationID: entry.organization, expectedUser: entry.owner,
+                                               photoID: entry.id, date: entry.photo.date, profile: tag) {
+                            try await entry.bytes(api: api, priority: .original)
+                        }.id(entry.id)
+                        informationButton
+                    }.modifier(GalleryControlSurface(rounded: true, interactive: false)).padding(8)
+                } else if isPhoto { controls(current) }
                 else if let current { footer(current) }
             }
         }
         .background(.black)
         .preferredColorScheme(.dark)
         .onChange(of: selection) { _, _ in zoomed = false }
+        .task(id: identity.userID) {
+            if items.contains(where: \.hasOrganizationScope) { await organizationActions.refresh() }
+        }
         .task(id: request) {
             await reader.load(request) {
                 guard let row else { throw CancellationError() }
@@ -125,7 +140,13 @@ struct MomentraGalleryDetail: View {
                 GalleryPhotoInformation(photo: loaded, date: row.date, origin: current?.displaySource ?? "Google Drive • Acervo privado",
                     profile: current?.profile, allowsExternalSearch: current?.personalPinKey != nil,
                     failed: failed, retry: { reader.retry += 1 }) { controls(current) }
-            } else if let current { sheet(route, item: current) }
+            } else if let current {
+                if (route == .edit || route == .stamp) && !organizationActions.canModify(current) {
+                    ContentUnavailableView("Ação não autorizada", systemImage: "lock")
+                } else {
+                    sheet(route, item: current)
+                }
+            }
         }
         .alert("Photomark", isPresented: Binding(get: { message != nil && panel == nil },
                                                 set: { if !$0, panel == nil { message = nil } })) {
@@ -173,9 +194,25 @@ struct MomentraGalleryDetail: View {
             .environment(\.layoutDirection, .leftToRight)
     }
 
-    private func present(_ next: Panel) {
-        if panel == .information { afterInfo = next; panel = nil }
-        else { panel = next }
+    private func present(_ next: Panel, for item: GalleryItem? = nil) {
+        func show() {
+            if panel == .information { afterInfo = next; panel = nil }
+            else { panel = next }
+        }
+        guard let item, item.hasOrganizationScope, next == .edit || next == .stamp else { show(); return }
+        guard !busy, organizationActions.canModify(item) else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await GalleryOrganizationActions.requireModification(of: item)
+                guard selection == item.id, phase == .active else { return }
+                show()
+            } catch {
+                message = "Somente proprietários e administradores podem editar fotos da organização."
+                await organizationActions.refresh()
+            }
+        }
     }
 
     @ViewBuilder private func controls(_ item: GalleryItem?) -> some View {
@@ -207,11 +244,13 @@ struct MomentraGalleryDetail: View {
             if !item.isVideo {
                 Button { panel = .text } label: { Label("Ler texto da foto", systemImage: "text.viewfinder") }
             }
-            Button { present(.edit) } label: {
-                Label(item.isVideo ? "Editar vídeo" : "Editar foto", systemImage: "slider.horizontal.3")
-            }
-            if !item.isVideo {
-                Button { panel = .stamp } label: { Label("Adicionar carimbo", systemImage: "seal") }
+            if organizationActions.canModify(item) {
+                Button { present(.edit, for: item) } label: {
+                    Label(item.isVideo ? "Editar vídeo" : "Editar foto", systemImage: "slider.horizontal.3")
+                }
+                if !item.isVideo && !item.hasOrganizationScope {
+                    Button { present(.stamp, for: item) } label: { Label("Adicionar carimbo", systemImage: "seal") }
+                }
             }
         } label: { icon("ellipsis").modifier(GalleryControlSurface(rounded: true)) }
             .accessibilityLabel("Mais opções")
@@ -224,16 +263,21 @@ struct MomentraGalleryDetail: View {
             button("square.and.arrow.up", label: "Compartilhar") { present(.share) }
             Spacer(minLength: 1)
             HStack(spacing: 4) {
-                grouped(starred ? "heart.fill" : "heart", label: starred ? "Remover dos favoritos" : "Favoritar",
-                        tint: starred ? .yellow : .primary) { markFavorite(item, starred: starred) }
-                    .disabled(!item.canFavorite)
+                if organizationActions.canModify(item) {
+                    grouped(starred ? "heart.fill" : "heart", label: starred ? "Remover dos favoritos" : "Favoritar",
+                            tint: starred ? .yellow : .primary) { markFavorite(item, starred: starred) }
+                        .disabled(!item.canFavorite)
+                }
                 informationButton
-                grouped("slider.horizontal.3", label: item.isVideo ? "Editar vídeo" : "Editar foto") { present(.edit) }
+                if organizationActions.canModify(item) {
+                    grouped("slider.horizontal.3", label: item.isVideo ? "Editar vídeo" : "Editar foto") { present(.edit, for: item) }
+                }
             }
             .padding(.horizontal, 4).modifier(GalleryControlSurface(rounded: true, interactive: false))
             Spacer(minLength: 1)
-            GalleryTrashButton(label: "Excluir captura", message: item.trashMessage) { trash(item) }
-                .disabled(!item.canTrash)
+            if organizationActions.canModify(item), item.canTrash {
+                GalleryTrashButton(label: "Excluir captura", message: item.trashMessage) { trash(item) }
+            }
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 14).padding(.vertical, 7)
@@ -272,9 +316,10 @@ struct MomentraGalleryDetail: View {
             }
         case .edit:
             if item.isVideo {
-                GalleryVideoStampEditor(item: item, profiles: profiles, activeProfileID: activeProfileID) { url, profile in
+                GalleryVideoStampEditor(item: item, profiles: item.hasOrganizationScope ? profiles.filter { $0.id == item.profile?.id } : profiles,
+                                        activeProfileID: activeProfileID) { url, profile in
                     let file = OriginalFile(url: url, isVideo: true, isProcessed: true, date: item.date)
-                    let tag = CaptureProfileTag(id: profile.id, name: profile.name)
+                    let tag = item.hasOrganizationScope ? item.profile : CaptureProfileTag(id: profile.id, name: profile.name)
                     let copy = GalleryItem(source: .capture(file), date: item.date, profile: tag)
                     items.append(copy)
                     selection = copy.id
@@ -282,8 +327,12 @@ struct MomentraGalleryDetail: View {
                     onSavedCopy()
                 }
             } else {
-                MomentraPhotoEditor(load: { try await item.input() }, date: item.date,
-                                    profile: item.profile, stampProfiles: profiles) { url in
+                MomentraPhotoEditor(load: {
+                    try await GalleryOrganizationActions.requireModification(of: item)
+                    return try await item.input()
+                }, date: item.date, profile: item.profile,
+                    stampProfiles: item.hasOrganizationScope ? [] : profiles,
+                    authorizeSave: { try await GalleryOrganizationActions.requireModification(of: item) }) { url in
                     let file = OriginalFile(url: url, isVideo: false, isProcessed: true, date: item.date)
                     let copy = GalleryItem(source: .capture(file), date: item.date, profile: item.profile)
                     items.append(copy)

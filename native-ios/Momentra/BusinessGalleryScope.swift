@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// Only a business organization can create this scope. The service validates the
 /// persistent profile, folder and owner binding again on every private read.
@@ -57,5 +58,61 @@ struct BusinessGalleryScope: Hashable {
             if $0.id.author != $1.id.author { return $0.id.author < $1.id.author }
             return $0.id.capture < $1.id.capture
         }
+    }
+}
+
+/// Controls may use a recent server response, but an operation that writes
+/// must recheck the signed-in role; cached profiles and labels grant nothing.
+@MainActor final class GalleryOrganizationActions: ObservableObject {
+    static let shared = GalleryOrganizationActions()
+    @Published private var roles: [UUID: String] = [:]
+    @Published private var verifiedOwner: String?
+    private var revision = UUID()
+
+    static func canManage(_ role: String?) -> Bool {
+        role == "owner" || role == "administrator"
+    }
+
+    func canModify(_ item: GalleryItem) -> Bool {
+        guard item.hasOrganizationScope else { return true }
+        guard let org = item.profile?.organizationID, let user = BusinessIdentity.shared.userID,
+              BusinessIdentity.shared.emailVerified, user == verifiedOwner else { return false }
+        return Self.canManage(roles[org])
+    }
+
+    static func currentRole(organizationID: UUID, expectedUser: String) async throws -> String? {
+        guard let api = BusinessAPIClient.configured() else { throw BusinessAPIClient.Failure.notConfigured }
+        let identity = BusinessIdentity.shared
+        let token = try await identity.verifiedToken(expectedUserID: expectedUser)
+        let response = try await api.myOrganizations(token: token)
+        guard !Task.isCancelled, identity.emailVerified, identity.userID == expectedUser else {
+            throw BusinessAPIClient.Failure.unauthorized
+        }
+        return response.organizations.first { UUID(uuidString: $0.id) == organizationID }?.role
+    }
+
+    func refresh() async {
+        let attempt = UUID()
+        revision = attempt
+        roles = [:]
+        verifiedOwner = nil
+        let identity = BusinessIdentity.shared
+        guard identity.emailVerified, let user = identity.userID, let api = BusinessAPIClient.configured() else { return }
+        do {
+            let token = try await identity.verifiedToken(expectedUserID: user)
+            let response = try await api.myOrganizations(token: token)
+            guard revision == attempt, !Task.isCancelled, identity.emailVerified, identity.userID == user else { return }
+            roles = Dictionary(response.organizations.compactMap { org in
+                UUID(uuidString: org.id).map { ($0, org.role) }
+            }, uniquingKeysWith: { first, second in first == second ? first : "conflict" })
+            verifiedOwner = user
+        } catch { /* an unavailable or expired session grants no organization action */ }
+    }
+
+    static func requireModification(of item: GalleryItem) async throws {
+        guard item.hasOrganizationScope else { return }
+        guard let org = item.profile?.organizationID, let user = BusinessIdentity.shared.userID,
+              let role = try await currentRole(organizationID: org, expectedUser: user), canManage(role)
+        else { throw BusinessAPIClient.Failure.unauthorized }
     }
 }

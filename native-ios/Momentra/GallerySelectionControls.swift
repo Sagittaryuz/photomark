@@ -10,6 +10,7 @@ struct GallerySelectionBar<Share: View>: View {
     var storage: ((Bool) -> Void)? = nil
     var shareAction: (() -> Void)? = nil
     var protectedSelection = false
+    var allowsDelete = true
     var migrate: (() -> Void)? = nil
     var deleteAll: (() -> Void)? = nil
     @ViewBuilder let share: () -> Share
@@ -60,9 +61,11 @@ struct GallerySelectionBar<Share: View>: View {
                         if let migrate, !protectedSelection {
                             Button(action: migrate) { Label("Migrar", systemImage: "arrow.left.arrow.right") }
                         }
-                        Button(role: .destructive, action: delete) {
-                            Label("Excluir seleção", systemImage: "trash")
-                        }.disabled(count == 0 || protectedSelection)
+                        if allowsDelete && !protectedSelection {
+                            Button(role: .destructive, action: delete) {
+                                Label("Excluir seleção", systemImage: "trash")
+                            }.disabled(count == 0)
+                        }
                         if let deleteAll, !protectedSelection {
                             Section {
                                 Button(role: .destructive, action: deleteAll) {
@@ -77,7 +80,7 @@ struct GallerySelectionBar<Share: View>: View {
                     .accessibilityLabel("Ações da galeria")
                     .accessibilityIdentifier("gallery.batch.actions")
                     .disabled(count == 0 && deleteAll == nil && selectAll == nil)
-                } else {
+                } else if allowsDelete && !protectedSelection {
                     Button(role: .destructive, action: { FotomarcoHaptics.play(.gallery); delete() }) {
                         Image(systemName: "trash").frame(width: PhotomarkControlMetrics.controlHeight, height: PhotomarkControlMetrics.controlHeight)
                             .modifier(GalleryControlSurface(rounded: true, tint: .red))

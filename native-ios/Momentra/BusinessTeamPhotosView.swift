@@ -77,6 +77,7 @@ struct BusinessTeamPhotosView: View {
     @State private var loading = true
     @State private var error: String?
     @State private var selected: BusinessGalleryScope.Item?
+    @State private var showPhotoInfo = false
     @State private var loadID = UUID()
     @ObservedObject private var identity = BusinessIdentity.shared
     @Environment(\.scenePhase) private var phase
@@ -131,13 +132,65 @@ struct BusinessTeamPhotosView: View {
             ZStack(alignment: .topLeading) {
                 Color.black.ignoresSafeArea()
                 if authorized {
-                    picture(photo, thumbnail: false)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack {
+                        picture(photo, thumbnail: false)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        HStack(spacing: 4) {
+                            let tag = UUID(uuidString: scope.organizationID).map { id in
+                                CaptureProfileTag(id: id, name: title, organizationID: id, scope: "organization")
+                            }
+                            OrganizationPhotoTools(organizationID: scope.organizationID, expectedUser: scope.viewerID,
+                                                  photoID: photo.id.capture, date: photoDate(photo), profile: tag) {
+                                try await originalBytes(photo)
+                            }.id(photo.id.capture)
+                            Button { showPhotoInfo = true } label: {
+                                Image(systemName: "info.circle").frame(width: 44, height: 44)
+                            }.accessibilityLabel("Informações")
+                        }.modifier(GalleryControlSurface(rounded: true, interactive: false)).padding(8)
+                    }
                 }
                 Button { selected = nil } label: {
                     Image(systemName: "xmark").font(.headline).padding(16).background(.ultraThinMaterial, in: Circle())
                 }.accessibilityLabel("Fechar").padding()
             }
+            .sheet(isPresented: $showPhotoInfo) {
+                NavigationStack {
+                    Form {
+                        if authorized {
+                            LabeledContent("Data", value: photoDate(photo).formatted())
+                            if case .team(let item) = photo.source {
+                                LabeledContent("Arquivo", value: item.filename)
+                                LabeledContent("Tamanho", value: ByteCountFormatter.string(fromByteCount: item.byteCount, countStyle: .file))
+                            } else {
+                                LabeledContent("Origem", value: "Acervo privado da organização")
+                            }
+                        }
+                    }
+                    .navigationTitle("Informações")
+                    .toolbar { Button("Concluído") { showPhotoInfo = false } }
+                }
+            }
+        }
+    }
+
+    private func photoDate(_ item: BusinessGalleryScope.Item) -> Date {
+        Date(timeIntervalSince1970: Double(item.createdAt) / 1000)
+    }
+
+    @MainActor private func originalBytes(_ item: BusinessGalleryScope.Item) async throws -> Data {
+        guard authorized, item.id.organization == scope.organizationID else { throw BusinessAPIClient.Failure.unauthorized }
+        switch item.source {
+        case .team(let photo):
+            let token = try await identity.verifiedToken(expectedUserID: scope.viewerID)
+            let data = try await api.teamPhotoData(organizationID: scope.organizationID, captureID: photo.id,
+                                                  thumbnail: false, token: token)
+            guard authorized, !Task.isCancelled else { throw CancellationError() }
+            return data
+        case .owner(let photo):
+            guard item.id.author == scope.viewerID, scope.allowsPrivate(currentUser: identity.userID, author: authorID)
+            else { throw BusinessAPIClient.Failure.unauthorized }
+            return try await GalleryOwnerPhoto(organization: scope.organizationID, owner: scope.viewerID, photo: photo)
+                .bytes(api: api, priority: .original)
         }
     }
 
@@ -193,6 +246,97 @@ struct BusinessTeamPhotosView: View {
                 TeamPhotoCache.shared.images.removeAllObjects()
             }
             self.error = "Não foi possível carregar as fotos. Confira sua conexão e seu acesso."
+        }
+    }
+}
+
+
+/// Uses a protected temporary copy only after the server revalidates access.
+@MainActor
+struct OrganizationPhotoTools: View {
+    let organizationID: String
+    let expectedUser: String
+    let photoID: String
+    let date: Date
+    let profile: CaptureProfileTag?
+    let original: () async throws -> Data
+    @ObservedObject private var identity = BusinessIdentity.shared
+    @Environment(\.scenePhase) private var phase
+    @State private var canEdit = false
+    @State private var share: GalleryShareBatch?
+    @State private var editing = false
+    @State private var work: Task<Void, Never>?
+    @State private var failure = false
+
+    private var active: Bool {
+        phase == .active && identity.emailVerified && identity.userID == expectedUser
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(action: prepareShare) {
+                Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+            }.accessibilityLabel("Compartilhar")
+            if canEdit && active {
+                Button { editing = true } label: {
+                    Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
+                }.accessibilityLabel("Editar foto")
+            }
+        }
+        .disabled(!active || work != nil)
+        .task(id: "\(photoID)/\(active)") {
+            canEdit = false
+            guard active, profile != nil else { return }
+            canEdit = (try? await requireManager()) != nil && !Task.isCancelled
+        }
+        .onChange(of: active) { _, now in
+            if !now { work?.cancel(); work = nil; share = nil; editing = false; canEdit = false }
+        }
+        .onDisappear { work?.cancel(); work = nil }
+        .sheet(item: $share) { batch in
+            if active { batch.sheet { share = nil } }
+        }
+        .sheet(isPresented: $editing) {
+            if active, let profile {
+                MomentraPhotoEditor(load: {
+                    try await requireManager()
+                    let data = try await original()
+                    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                        .appendingPathExtension("jpg")
+                    try data.write(to: url, options: [.atomic, .completeFileProtection])
+                    return PhotoEditorInput(url: url, temporary: true)
+                }, date: date, profile: profile, authorizeSave: { try await requireManager() }) { _ in
+                    NotificationCenter.default.post(name: .momentraLocalCaptureChanged, object: nil)
+                }
+            }
+        }
+        .alert("Ação indisponível", isPresented: $failure) {
+            Button("OK", role: .cancel) {}
+        } message: { Text("Não foi possível confirmar o acesso à foto da organização.") }
+    }
+
+    private func requireManager() async throws {
+        guard active, let id = UUID(uuidString: organizationID),
+              let role = try await GalleryOrganizationActions.currentRole(organizationID: id, expectedUser: expectedUser),
+              GalleryOrganizationActions.canManage(role), active else { throw BusinessAPIClient.Failure.unauthorized }
+    }
+
+    private func prepareShare() {
+        guard active, work == nil else { return }
+        work = Task {
+            defer { work = nil }
+            do {
+                let batch = try await GalleryShareBatch.prepare([photoID]) { _, folder in
+                    let data = try await original()
+                    guard active else { throw CancellationError() }
+                    let caption = "Photomark-" + UUID().uuidString + ".jpg"
+                    let url = folder.appendingPathComponent(caption)
+                    try data.write(to: url, options: [.atomic, .completeFileProtection])
+                    return url
+                }
+                guard active, !Task.isCancelled else { return }
+                share = batch
+            } catch { if active && !Task.isCancelled { failure = true } }
         }
     }
 }

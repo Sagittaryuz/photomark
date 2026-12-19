@@ -11,6 +11,7 @@ struct OriginalsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption2) private var storageBandHeight = 44.0
     @StateObject private var archive = CloudArchiveAccounts.shared
+    @ObservedObject private var organizationActions = GalleryOrganizationActions.shared
     @StateObject private var mapStore = GalleryMapStore()
     @AppStorage("native.gallery.favoriteCaptureKeys") private var captureFavorites = Data()
     @AppStorage("native.gallery.favoriteCloudKeys") private var cloudFavorites = Data()
@@ -501,6 +502,13 @@ struct OriginalsView: View {
             if let request { await prefetch(request) }
         }
         .task(id: archiveRequest) { [request = archiveRequest] in await loadOwnerArchive(request) }
+        .task(id: organizationRoleSession) {
+            if scenePhase == .active { await organizationActions.refresh() }
+        }
+    }
+
+    private var organizationRoleSession: String {
+        "\(business.userID ?? "")/\(business.emailVerified)/\(scenePhase == .active)"
     }
 
     private func galleryCatalog(items: [GalleryItem]) -> some View {
@@ -662,6 +670,8 @@ struct OriginalsView: View {
                                         selectAll: tab == .captures ? selectAllRows : nil,
                                         storage: tab == .captures ? prepareStorage : nil,
                                         shareAction: { shareSelection(items) }, protectedSelection: protectedSelection,
+                                        allowsDelete: !protectedSelection && items.filter { selected.contains($0.id) }
+                                            .allSatisfy { organizationActions.canModify($0) && $0.canTrash },
                                         migrate: migrationAction(items),
                                         deleteAll: bulkAction(items)) {
                         Button { FotomarcoHaptics.play(.gallery); shareSelection(items) } label: { GalleryShareIcon() }
@@ -914,7 +924,7 @@ struct OriginalsView: View {
                     Text(days == 1 ? "1 dia para exclusão definitiva" : "\(days) dias para exclusão definitiva")
                         .font(.footnote)
                 } else { Text("Consulte o prazo na lixeira do provedor.").font(.footnote) }
-                if item.canRestore {
+                if item.canRestore, organizationActions.canModify(item) {
                     Button("Restaurar") { FotomarcoHaptics.play(.gallery); restore(item) }.buttonStyle(.borderedProminent)
                         .tint(.yellow).foregroundStyle(.black).disabled(busy)
                 }
@@ -1335,18 +1345,28 @@ struct OriginalsView: View {
 
     private func trashSelection(_ items: [GalleryItem]) {
         let chosen = items.filter { selected.contains($0.id) }
-        guard !busy, !chosen.isEmpty else { return }
+        guard !busy, !protectedSelection, !chosen.isEmpty,
+              chosen.allSatisfy({ organizationActions.canModify($0) && $0.canTrash }) else { return }
         busy = true
         Task {
             defer { busy = false }
+            do {
+                for item in chosen where item.hasOrganizationScope {
+                    try await GalleryOrganizationActions.requireModification(of: item)
+                }
+            } catch {
+                message = "Nenhuma foto foi movida. Não foi possível validar a permissão da organização."
+                await organizationActions.refresh()
+                return
+            }
             var failed = false
             var deleted = Set<String>()
             for item in chosen {
-                if case .device = item.source { continue }
+                if case .device = item.source, !item.hasOrganizationScope { continue }
                 do { try await item.moveToTrash(); deleted.insert(item.storageID) } catch { failed = true }
             }
             let assets = chosen.compactMap { item -> PHAsset? in
-                if case .device(let asset) = item.source { return asset }
+                if case .device(let asset) = item.source, !item.hasOrganizationScope { return asset }
                 return nil
             }
             if !assets.isEmpty {

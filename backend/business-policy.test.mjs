@@ -38,3 +38,18 @@ test('invitations are limited and require the verified recipient before expiry',
   assert.equal(mayAcceptInvitation({ ...identity, email: 'b@example.com' }, invite, 100), false);
   assert.equal(mayAcceptInvitation(identity, { ...invite, state: 'revoked' }, 100), false);
 });
+
+test('photo mutations require owner or administrator; download never grants a new viewer', () => {
+  const own = { organizationId: 'team', authorId: 'member' };
+  const other = { ...own, authorId: 'other' };
+  for (const action of ['edit', 'delete', 'move']) {
+    assert.equal(mayAccessPhoto(person('owner'), org, member('owner', 'owner'), other, action), true);
+    assert.equal(mayAccessPhoto(person('admin'), org, member('admin', 'administrator'), other, action), true);
+    assert.equal(mayAccessPhoto(person('member'), org, member('member'), own, action, { [action]: 'all' }), false);
+    assert.equal(mayAccessPhoto(person('admin'), org, {...member('admin', 'administrator'), revocationState: 'pending'}, other, action), false);
+  }
+  assert.equal(mayAccessPhoto(person('member'), org, member('member'), own, 'download'), true);
+  assert.equal(mayAccessPhoto(person('member'), org, member('member'), other, 'download', { download: 'all' }), false);
+  assert.equal(mayAccessPhoto(person('member'), org, member('member'), other, 'download', { view: 'all' }), true);
+  assert.equal(mayAccessPhoto(person('member'), org, member('member'), own, 'download', { download: 'none' }), false);
+});

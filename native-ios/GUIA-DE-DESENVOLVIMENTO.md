@@ -432,3 +432,26 @@ ou acessar Mais opções. A associação exige o mesmo UUID de captura e a
 mesma organização autorizada; o arquivo privado não é adicionado como
 origem alternativa. Sem cópia válida, exibe “Acervo privado · somente
 leitura” e Informações. O app não altera as permissões da organização.
+
+### Photomark 0.1.133: revisão de papéis nas fotos
+
+| Superfície | Membro regular | Proprietário ou administrador verificado |
+| --- | --- | --- |
+| Capturas, Mapa, Favoritos e visores de cópias organizacionais | Ver, consultar informações e compartilhar o que já pode abrir; sem editar, recarimbar ou excluir | Pode editar e mover cópias gerenciáveis para a lixeira; edição salva cópia sem mudar de organização |
+| Seleção em lote e Lixeira | Sem excluir nem restaurar cópias organizacionais | Excluir ou restaurar cópias compatíveis; a seleção mista não apaga parcialmente por falta de permissão conhecida |
+| Organização e acervo privado exibido no mapa | Compartilhar e informações onde o servidor já autoriza leitura; nenhuma mudança no alcance do acervo | Compartilhar e editar cópia; a exclusão de arquivos vistos exclusivamente pelo catálogo privado não é oferecida sem um caminho remoto seguro |
+| Câmera e fotos pessoais | Captura, seleção do perfil pessoal e ações pessoais preservadas | Mesmos comportamentos |
+
+A aba Organizações confere a associação atual ao baixar uma foto. O acervo
+legado conserva o vínculo exclusivo de leitura do proprietário. Não
+transforme um item desse acervo em uma referência com gravação, não
+altere ACLs e não publique links ao compartilhar: a interação usa a
+folha do iOS e cópia temporária protegida. A exclusão do original remoto
+de equipe ou legado exige um endpoint e um contrato de restauração do
+provedor; o botão deve continuar oculto nesse caso. A regra não impede
+operações que o próprio provedor permita fora do Photomark.
+
+Valide proprietário, administrador, membro regular, conta revogada e
+troca de organização. Confira Mapa, Capturas, Favoritos, galeria da
+organização, detalhes, menus, seleção mista, lixeira e preservação
+das fotos pessoais. Use somente imagens sintéticas nos testes.

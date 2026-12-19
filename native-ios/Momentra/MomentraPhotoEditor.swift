@@ -22,6 +22,7 @@ struct MomentraPhotoEditor: View {
     let date: Date?
     var profile: CaptureProfileTag? = nil
     var stampProfiles: [StampProfile] = []
+    var authorizeSave: () async throws -> Void = {}
     var saved: (URL) -> Void = { _ in }
 
     private enum Section: String, CaseIterable {
@@ -492,6 +493,7 @@ struct MomentraPhotoEditor: View {
                 let data = try await Task.detached(priority: .userInitiated) {
                     try PhotoEditRenderer.export(input.url, recipe: current)
                 }.value
+                try await authorizeSave()
                 let destination: URL
                 if let stamp, let date {
                     let temporary = FileManager.default.temporaryDirectory

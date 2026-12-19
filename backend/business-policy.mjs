@@ -6,7 +6,7 @@ function membershipFor(identity, organization, membership) {
   if (!identity || typeof identity.uid !== 'string' || !identity.uid || !organization ||
       typeof organization.id !== 'string' || !organization.id || typeof organization.ownerId !== 'string' || !organization.ownerId ||
       !membership || membership.organizationId !== organization.id || membership.userId !== identity.uid ||
-      membership.active !== true || !['owner', 'administrator', 'member'].includes(membership.role)) return null;
+      membership.active !== true || membership.revocationState === 'pending' || !['owner', 'administrator', 'member'].includes(membership.role)) return null;
   if (membership.role === 'owner' && membership.userId !== organization.ownerId) return null;
   if (membership.role !== 'owner' && membership.userId === organization.ownerId) return null;
   return membership;
@@ -26,7 +26,11 @@ export function mayAccessPhoto(identity, organization, membership, photo, action
   if (!member || !photoActions.has(action) || !photo || photo.organizationId !== organization.id ||
       typeof photo.authorId !== 'string' || !photo.authorId) return false;
   if (mayManage(identity, organization, membership)) return true;
-  const scope = permissions[action] ?? 'own';
+  if (action !== 'view' && action !== 'download') return false;
+  const viewScope = permissions.view ?? 'own';
+  if (!scopes.has(viewScope) || !(viewScope === 'all' ||
+      (viewScope === 'own' && photo.authorId === identity.uid))) return false;
+  const scope = permissions[action] ?? (action === 'download' ? viewScope : 'own');
   if (!scopes.has(scope)) return false;
   return scope === 'all' || (scope === 'own' && photo.authorId === identity.uid);
 }

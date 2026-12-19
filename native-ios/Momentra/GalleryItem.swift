@@ -210,6 +210,10 @@ struct GalleryItem: Identifiable {
         return min(30, max(0, Int(ceil(remaining / 86_400))))
     }
 
+    var hasOrganizationScope: Bool {
+        profile?.organizationID != nil || profile?.scope == "organization"
+    }
+
     var canRestore: Bool {
         switch source {
         case .capture: true
@@ -402,6 +406,7 @@ struct GalleryItem: Identifiable {
     }
 
     @MainActor func moveToTrash() async throws {
+        try await GalleryOrganizationActions.requireModification(of: self)
         switch source {
         case .capture(let item):
             try await Task.detached(priority: .utility) { try OriginalStore.moveToTrash(item) }.value
@@ -414,6 +419,7 @@ struct GalleryItem: Identifiable {
     }
 
     @MainActor func restore() async throws {
+        try await GalleryOrganizationActions.requireModification(of: self)
         switch source {
         case .capture(let item):
             try await Task.detached(priority: .utility) { try OriginalStore.restore(item) }.value

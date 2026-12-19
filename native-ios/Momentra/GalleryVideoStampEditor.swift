@@ -117,14 +117,17 @@ struct GalleryVideoStampEditor: View {
         Task {
             defer { saving = false }
             do {
+                try await GalleryOrganizationActions.requireModification(of: item)
                 let id = UUID()
                 let root = try CloudArchiveJournal.documents().root
                 let file = root.appendingPathComponent("ProcessedVideos", isDirectory: true)
                     .appendingPathComponent(id.uuidString + ".mov")
                 try await VideoStampRenderer.export(source: prepared.input.url, destination: file,
                                                     snapshot: snapshot, map: nil, address: nil)
-                try? PhotoProfileIndex.register(captureID: id, profile: .init(id: profile.id, name: profile.name),
-                                                captureDate: snapshot.capturedAt)
+                let tag = item.hasOrganizationScope ? item.profile : CaptureProfileTag(id: profile.id, name: profile.name)
+                if let tag {
+                    try? PhotoProfileIndex.register(captureID: id, profile: tag, captureDate: snapshot.capturedAt)
+                }
                 saved(file, profile)
             } catch { failed = true }
         }
