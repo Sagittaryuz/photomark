@@ -72,6 +72,7 @@ final class LockedCaptureMetadataTests: XCTestCase {
             compact: false, position: "bottom", horizontal: "auto", longDate: false,
             fontStyle: "system", aspect: "4:3", saveToPhotos: true)
         context.requiresUnlockedProfileResolution = false
+        XCTAssertNil(LockedProfileResolutionPolicy.verifiedCaptureContext(context)) // older snapshot cannot prove stamp completeness
         context.requiresUnlockedStampCompletion = false
         XCTAssertEqual(LockedProfileResolutionPolicy.verifiedCaptureContext(context), context)
         context.requiresUnlockedStampCompletion = true

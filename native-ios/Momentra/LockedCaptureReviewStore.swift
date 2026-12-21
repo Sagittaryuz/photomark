@@ -122,6 +122,26 @@ enum LockedCaptureReviewStore {
         return record
     }
 
+    /// A choice may be changed only before it has produced a staged result,
+    /// an index entry or a delivery. Never undo a partially applied operation.
+    static func clearUnstartedDecision(_ id: UUID, root: URL) throws -> Record {
+        lock.lock(); defer { lock.unlock() }
+        var record = try read(id, root: root)
+        guard record.completed != true, record.result == nil,
+              PhotoProfileIndex.load(root: root).captures[id] == nil,
+              try !CloudArchiveJournal(root: root).ids().contains(id),
+              try !BusinessArchiveJournal(root: root).ids().contains(id),
+              try CloudFileFingerprint.read(originalURL(id, root: root)) == record.original,
+              try CloudFileFingerprint.read(processedURL(id, root: root)) == record.processed else {
+            throw CocoaError(.fileWriteFileExists)
+        }
+        if record.decision != nil {
+            record.decision = nil
+            try write(record, root: root)
+        }
+        return record
+    }
+
     static func originalURL(_ id: UUID, root: URL) -> URL {
         root.appendingPathComponent("Originals").appendingPathComponent(id.uuidString + ".jpg")
     }

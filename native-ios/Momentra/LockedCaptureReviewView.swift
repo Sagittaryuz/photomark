@@ -80,6 +80,7 @@ private struct LockedCaptureReviewDetail: View {
     @State private var loading = true
     @State private var saving = false
     @State private var confirmation = false
+    @State private var resetConfirmation = false
     @State private var error: String?
 
     init(record: LockedCaptureReviewStore.Record, profiles: StampProfilesStore,
@@ -124,6 +125,10 @@ private struct LockedCaptureReviewDetail: View {
                         if authorized {
                             Label(frozen.profile.name, systemImage: frozen.scope == "organization" ? "building.2.fill" : "person")
                             Text("A escolha anterior foi guardada para uma retomada segura.").font(.footnote).foregroundStyle(.secondary)
+                            if record.result == nil {
+                                Button("Escolher outro perfil") { resetConfirmation = true }
+                                    .disabled(saving)
+                            }
                         } else {
                             Text("Entre na conta que iniciou a confirmação para continuar.").foregroundStyle(.orange)
                         }
@@ -153,7 +158,7 @@ private struct LockedCaptureReviewDetail: View {
                         if let target = choice.target {
                             let provider = target.provider == .googleDrive ? "Google Drive" : "OneDrive"
                             Label("\(provider) · \(choice.profile.name)", systemImage: "building.2.fill")
-                            if let email = identity.email { LabeledContent("Conta", value: email) }
+                            if let email = identity.email { LabeledContent("Conta do Photomark", value: email) }
                             Text("A foto poderá ser vista por você, pelo responsável e pelos administradores da organização.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         } else {
@@ -183,11 +188,17 @@ private struct LockedCaptureReviewDetail: View {
                 if let choice {
                     if let target = choice.target {
                         let provider = target.provider == .googleDrive ? "Google Drive" : "OneDrive"
-                        Text("Perfil: \(choice.profile.name). Destino: \(provider) da organização. Conta: \(identity.email ?? "conta verificada"). A foto ficará visível ao responsável e aos administradores.")
+                        Text("Perfil: \(choice.profile.name). Destino: \(provider) da organização. Conta do Photomark: \(identity.email ?? "conta verificada"). A foto ficará visível ao responsável e aos administradores.")
                     } else {
                         Text("Perfil: \(choice.profile.name). A foto permanecerá no aparelho.")
                     }
                 }
+            }
+            .confirmationDialog("Escolher outro perfil?", isPresented: $resetConfirmation, titleVisibility: .visible) {
+                Button("Escolher outro perfil") { clearUnstartedChoice() }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("A foto e o original permanecem no aparelho. A confirmação ainda não preparou nenhum envio.")
             }
             .task { await load() }
             .onChange(of: identity.userID) { _, _ in
@@ -203,10 +214,12 @@ private struct LockedCaptureReviewDetail: View {
     private func load() async {
         guard authorized else { loading = false; return }
         do {
-            let url = LockedCaptureReviewStore.originalURL(record.id, root: root)
-            let expected = record.original
+            let url = LockedCaptureReviewStore.processedURL(record.id, root: root)
+            let expected = record.processed
+            let reviewed = record.result
             let thumbnail = try await Task.detached(priority: .utility) {
-                guard try CloudFileFingerprint.read(url) == expected,
+                let current = try CloudFileFingerprint.read(url)
+                guard current == expected || current == reviewed,
                       let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                       let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                         kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -239,6 +252,17 @@ private struct LockedCaptureReviewDetail: View {
                 saving = false
                 self.error = "Não foi possível concluir. A foto foi preservada; confira a conta, o destino e o espaço e tente novamente."
             }
+        }
+    }
+
+    private func clearUnstartedChoice() {
+        guard authorized, !saving else { return }
+        do {
+            record = try LockedCaptureReviewStore.clearUnstartedDecision(record.id, root: root)
+            selected = nil
+            error = nil
+        } catch {
+            self.error = "Não foi possível alterar a escolha com segurança. A foto foi preservada; retome a confirmação anterior."
         }
     }
 }

@@ -60,12 +60,32 @@ enum LockedCaptureReviewCoordinator {
         if record.result == nil {
             let bytes: Data
             if choice.stamp {
-                guard let aspect = PhotoAspect(rawValue: record.aspect) else { throw CocoaError(.fileReadCorruptFile) }
-                bytes = try await GalleryPhotoActions.renderWithStamp(
-                    url: LockedCaptureReviewStore.originalURL(id, root: root), date: record.capturedAt,
-                    profile: choice.profile, capturedLocation: capturedLocation, aspect: aspect).data
+                let profileData = try JSONEncoder().encode(choice.profile)
+                let locationData = try JSONEncoder().encode(record.location)
+                let original = LockedCaptureReviewStore.originalURL(id, root: root)
+                let date = record.capturedAt
+                let aspectValue = record.aspect
+                let render = Task.detached(priority: .userInitiated) {
+                    try Task.checkCancellation()
+                    let profile = try JSONDecoder().decode(StampProfile.self, from: profileData)
+                    let location = try JSONDecoder().decode(LockedCaptureMetadata.Location?.self, from: locationData).map {
+                        CLLocation(coordinate: CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude),
+                                   altitude: 0, horizontalAccuracy: $0.accuracy, verticalAccuracy: -1, timestamp: $0.timestamp)
+                    }
+                    guard let aspect = PhotoAspect(rawValue: aspectValue) else { throw CocoaError(.fileReadCorruptFile) }
+                    let result = try await GalleryPhotoActions.renderWithStamp(url: original, date: date, profile: profile,
+                                                                               capturedLocation: location, aspect: aspect)
+                    try Task.checkCancellation()
+                    return result.data
+                }
+                bytes = try await withTaskCancellationHandler {
+                    try await render.value
+                } onCancel: { render.cancel() }
             } else {
-                bytes = try Data(contentsOf: LockedCaptureReviewStore.processedURL(id, root: root), options: .mappedIfSafe)
+                let processed = LockedCaptureReviewStore.processedURL(id, root: root)
+                bytes = try await Task.detached(priority: .userInitiated) {
+                    try Data(contentsOf: processed, options: .mappedIfSafe)
+                }.value
             }
             try Task.checkCancellation()
             try await validate(choice)

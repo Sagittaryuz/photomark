@@ -36,4 +36,8 @@ cp MomentraTests/CameraAwakePolicyTests.swift "$tmp/Tests/ProfileTests/"
     sed -n '/^enum LockedCameraCapturePolicy {/,/^}/p' Momentra/MomentraCaptureIntent.swift
 } > "$tmp/Sources/Momentra/LockedCameraLaunchRoute.swift"
 cp MomentraTests/LockedCameraLaunchRouteTests.swift "$tmp/Tests/ProfileTests/"
+# Exercise the production review journal and scoped capture indexes on macOS;
+# these fixtures use generated JPEGs and never read the photo library.
+cp Momentra/{LockedCaptureMetadata,LockedCaptureReviewStore,PhotoProfileIndex,CloudArchiveJournal,CloudArchiveFilename,BusinessArchiveJournal}.swift "$tmp/Sources/Momentra/"
+cp scripts/LockedCaptureReviewMacTests.swift "$tmp/Tests/ProfileTests/"
 swift test --package-path "$tmp"
