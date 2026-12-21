@@ -12,8 +12,7 @@ struct BusinessGalleryScope: Hashable {
         organizationID = organization.id
         self.viewerID = viewerID
         includesPrivate = !viewerID.isEmpty && organization.role == "owner" &&
-            organization.storageProvider == .googleDrive && organization.captureReady == true &&
-            organization.ownerArchiveReady == true
+            organization.profileReady == true && organization.ownerArchiveReady == true
     }
 
     func allowsPrivate(currentUser: String?, author: String?) -> Bool {

@@ -15,6 +15,7 @@ export class BusinessService {
   constructor({ verifyToken, transaction, newId, clock, canCreateOrganization, prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareGoogleMemberStorage, grantGoogleMemberStorage, revokeGoogleMemberStorage, prepareGoogleUpload, processGoogleUploadChunk, verifyGoogleUpload, reconcileGoogleUpload, openGoogleCapture, prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture, verifyMicrosoftMember, verifyGoogleDriveMember, prepareGoogleMail, prepareMicrosoftMail, prepareMailDelivery, revokeMemberStorage, prepareUpload, processUploadChunk, verifyUpload, reconcileUpload }) {
     this.verifyToken = verifyToken;
     this.transaction = transaction;
+    this.reviewedOwnerReadScope = reviewedOwnerReadScope;
     this.newId = newId;
     this.clock = clock;
     this.canCreateOrganization = canCreateOrganization;
@@ -117,16 +118,19 @@ export class BusinessService {
           const latest = await tx.latestProfile(id);
           const storageProvider = org.storageProvider ?? 'oneDrive';
           let captureReady = false, storageIdentity = null, ownerArchiveReady = false;
-          if (storageProvider === 'googleDrive' && identity.emailVerified === true) {
+          if (identity.emailVerified === true && (storageProvider === 'googleDrive' || member.role === 'owner')) {
             try {
               const destination = await googleCaptureDestination(tx, identity, id);
-              captureReady = true;
-              ownerArchiveReady = !!await reviewedOwnerReadScope(destination, latest, identity, id);
-              storageIdentity = await storageFingerprint('googleDrive', destination.storage.providerAccountId, identity.uid);
+              if (member.role === 'owner') ownerArchiveReady = !!await this.reviewedOwnerReadScope(destination, latest, identity, id);
+              if (storageProvider === 'googleDrive') {
+                captureReady = true;
+                storageIdentity = await storageFingerprint('googleDrive', destination.storage.providerAccountId, identity.uid);
+              }
             } catch (error) {
               if (!['forbidden', 'storage-unavailable'].includes(error?.message)) throw error;
             }
-          } else if (storageProvider === 'oneDrive') {
+          }
+          if (storageProvider === 'oneDrive') {
             captureReady = member.storageStatus === 'granted' && typeof member.oneDriveFolderId === 'string' && !!member.oneDriveFolderId &&
               typeof member.oneDriveParentId === 'string' && !!member.oneDriveParentId &&
               typeof member.oneDriveMemberIdentityId === 'string' && !!member.oneDriveMemberIdentityId;

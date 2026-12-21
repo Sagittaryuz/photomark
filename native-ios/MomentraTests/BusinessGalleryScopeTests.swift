@@ -2,9 +2,10 @@ import XCTest
 @testable import Momentra
 
 final class BusinessGalleryScopeTests: XCTestCase {
-    private func scope(role: String = "owner", org: String = "org", linked: Bool = true) -> BusinessGalleryScope {
+    private func scope(role: String = "owner", org: String = "org", linked: Bool = true,
+                       provider: CloudDeliveryPlan.Provider = .googleDrive, captureReady: Bool = true) -> BusinessGalleryScope {
         let record = BusinessAPIClient.OrganizationSummary(id: org, name: "Same name", role: role, photoAssetId: "",
-            captureReady: true, ownerArchiveReady: linked, profileReady: true, storageIdentity: nil, storageProvider: .googleDrive)
+            captureReady: captureReady, ownerArchiveReady: linked, profileReady: true, storageIdentity: nil, storageProvider: provider)
         return BusinessGalleryScope(organization: record, viewerID: "owner")
     }
 
@@ -18,6 +19,9 @@ final class BusinessGalleryScopeTests: XCTestCase {
         let second = scope().items(currentUser: "owner", author: "owner", team: [], personalArchive: archive.reversed())
         XCTAssertEqual(first.count, 783)
         XCTAssertEqual(first.map(\.id), second.map(\.id))
+        let afterSwitch = scope(provider: .oneDrive, captureReady: false)
+            .items(currentUser: "owner", author: nil, team: [], personalArchive: archive)
+        XCTAssertEqual(afterSwitch.map(\.id), first.map(\.id))
         XCTAssertTrue(first.allSatisfy { if case .owner = $0.source { return true }; return false })
         for other in [scope(role: "administrator"), scope(role: "member"), scope(org: "other", linked: false)] {
             XCTAssertTrue(other.items(currentUser: "owner", author: nil, team: [], personalArchive: archive).isEmpty)

@@ -30,12 +30,20 @@ test('owner needs the entire reviewed binding even when the folder and profile n
     await assert.rejects(ownerArchiveContext(records(), who, 'org', expected));
   for (const [key, changes] of [['membership',{active:false}],['membership',{role:'administrator'}],
     ['googleDriveHierarchy',{folderId:'other'}],['googleDriveCredential',{providerAccountId:'other'}],
-    ['organization',{storageProvider:'oneDrive'}],['latestProfile',{layoutJSON:'{}'}],
+    ['latestProfile',{layoutJSON:'{}'}],
     ['latestProfile',{organizationId:'foreign'}]]) {
     const tx=records(), original=await tx[key]();
     tx[key]=async () => ({ ...original, ...changes });
     await assert.rejects(ownerArchiveContext(tx, owner, 'org', expected));
   }
+});
+
+test('the reviewed private archive remains with its owner after selecting another provider', async () => {
+  const tx = records();
+  tx.organization = async () => ({ id:'org', ownerId:'owner', storageProvider:'oneDrive' });
+  assert.deepEqual((await ownerArchiveContext(tx, owner, 'org', expected)).scope, scope);
+  tx.membership = async () => ({ organizationId:'org', userId:'owner', role:'owner', active:false });
+  await assert.rejects(ownerArchiveContext(tx, owner, 'org', expected), /forbidden/);
 });
 
 test('both reviewed formats, repeated pages, and conflicts in either order', () => {
@@ -184,6 +192,7 @@ test('only show the owner menu for the same reviewed scope as the reader', async
 
 test('783 approved files survive a layout replacement across pages without changing write access', async()=>{
   const {state,request}=await fixture(profileID);
+  state.tx.organization=async()=>({id:'org',ownerId:'owner',storageProvider:'oneDrive'});
   state.tx.latestProfile=async()=>({organizationId:'org',layoutJSON:JSON.stringify({id:captureID})});
   await assert.rejects(ownerArchiveContext(state.tx, owner, 'org', expected), /forbidden/);
   const forged=await fixture(captureID);

@@ -26,7 +26,9 @@ export async function ownerArchiveContext(tx, identity, orgID, expected = approv
 export async function reviewedOwnerScope(destination, profile, identity, orgID, expected = approvedBinding, legacyProfileID = null) {
   if (!expected || !identity?.uid || identity.emailVerified !== true) return null;
   const { org, member, storage, folderId, parentId } = destination;
-  if (org.id !== orgID || org.storageProvider !== 'googleDrive' || member.role !== 'owner' ||
+  // The reviewed archive stays in its original Google folder even if future
+  // captures use another provider. Its complete owner binding still applies.
+  if (org.id !== orgID || member.role !== 'owner' ||
       org.ownerId !== identity.uid || member.revocationState === 'pending' || profile?.organizationId !== orgID) return null;
   let layout;
   try { layout = JSON.parse(profile.layoutJSON); } catch { return null; }

@@ -93,6 +93,28 @@ test('owner can select a ready Google organization without changing its OneDrive
   assert.equal(member.captureReady, false);
 });
 
+test('organization discovery checks the reviewed Google archive even when future captures use OneDrive', async () => {
+  const { service, organization, records, seedGoogleHierarchy, seedProfile } = fixture();
+  const owner = { uid: 'owner', emailVerified: true };
+  organization.storageProvider = 'oneDrive';
+  service.prepareGoogleDrive = async () => ({ version: 1, iv: 'iv', ciphertext: 'sealed',
+    providerAccountId: 'google-owner', ownerPermissionId: 'permission-owner' });
+  await service.connectGoogleDrive(owner, 'org', 'refresh');
+  seedGoogleHierarchy({ status: 'ready', ownerId: 'owner', providerAccountId: 'google-owner',
+    ownerPermissionId: 'permission-owner', parentId: 'parent', imagesId: 'images', folderId: 'owner-folder' });
+  seedProfile({ organizationId: 'org', layoutJSON: '{}' });
+  service.reviewedOwnerReadScope = async (destination, profile, user, orgID) =>
+    destination.folderId === 'owner-folder' && profile.organizationId === orgID && user.uid === 'owner' ? {} : null;
+  const own = (await service.myOrganizations(owner)).organizations[0];
+  assert.equal(own.storageProvider, 'oneDrive');
+  assert.equal(own.ownerArchiveReady, true);
+  records.set('member', { organizationId: 'org', userId: 'member', role: 'member', active: true });
+  const other = (await service.myOrganizations({ uid: 'member', emailVerified: true })).organizations[0];
+  assert.equal(other.ownerArchiveReady, undefined);
+  seedGoogleHierarchy(undefined);
+  assert.equal((await service.myOrganizations(owner)).organizations[0].ownerArchiveReady, undefined);
+});
+
 test('Google owner provisioning retries with the same markers after an expired lease and preserves OneDrive', async () => {
   const { service, records, storedCredential, storedGoogleHierarchy } = fixture();
   const google = { version: 1, iv: 'iv', ciphertext: 'sealed', providerAccountId: 'google-id', ownerPermissionId: 'permission-id' };

@@ -491,6 +491,8 @@ Em cada organização, **Armazenamento** reúne a escolha de Google Drive ou One
 
 Ao mudar o provedor para capturas futuras, as referências já verificadas continuam ligadas ao provedor e à conta em que cada foto foi gravada. A galeria só apresenta uma referência quando o serviço confirma autor, organização, provedor, vínculo de armazenamento e versão da captura; não move arquivos nem interpreta a seleção atual como origem das fotos anteriores. A perda do vínculo anterior impede a leitura até sua recuperação.
 
+O acervo privado legado revisado do proprietário continua ligado à pasta Google verificada mesmo se a organização escolher OneDrive para novas fotos. A disponibilidade desse acervo é conferida separadamente e não amplia sua audiência: proprietário, organização, conta, pasta, perfil e manifesto aprovados continuam obrigatórios.
+
 Ao optar por não manter a cópia no Photomark, a limpeza das próximas capturas só começa depois de verificar integralmente o original e a foto carimbada na nuvem, a leitura na galeria, a identidade e o armazenamento da organização, as demais filas e a cópia no Fotos quando solicitada. Os arquivos são liberados de forma retomável; uma falha mantém o que ainda está no aparelho. A opção depende de manter o original sem carimbo na configuração geral, pois a limpeza exige comprovar as duas versões. A leitura na nuvem permanece restrita ao autor para o original e a referência privada; cache é separado de cópia offline permanente e pode ser removido pelo iOS.
 
 Matriz de aceite para cada versão candidata, distinguindo simulação de aparelho físico:
