@@ -14,7 +14,9 @@ final class GalleryPreviewQueueTests: XCTestCase {
         let reopened = GalleryOriginalStore(directory: root, byteLimit: 80, countLimit: 1, keepsExisting: true)
         let retained = await reopened.read(first)
         let isolated = await reopened.read(other)
+        let otherRevision = await reopened.read(["owner", "org", "capture", "different-revision"])
         XCTAssertEqual(retained, data)
+        XCTAssertNil(otherRevision)
         XCTAssertNil(isolated)
     }
 

@@ -1206,6 +1206,12 @@ struct CameraScreen: View {
             resumeCompleteCamera()
             mode = .video
         }
+        .onChange(of: lockedCameraGallery.settingsPending, initial: true) { _, pending in
+            guard pending else { return }
+            lockedCameraGallery.settingsPending = false
+            returnToCamera()
+            showSettings = true
+        }
         .onReceive(NotificationCenter.default.publisher(for: .momentraOpenCamera).receive(on: RunLoop.main)) { _ in
             resumeCompleteCamera()
         }

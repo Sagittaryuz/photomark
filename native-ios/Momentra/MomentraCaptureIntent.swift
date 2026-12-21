@@ -42,6 +42,7 @@ enum LockedCameraLaunchRoute {
     static let gallery = "gallery"
     static let camera = "camera"
     static let video = "video"
+    static let settings = "settings"
 
     static func opensGallery(_ userInfo: [AnyHashable: Any]?) -> Bool {
         userInfo?[destinationKey] as? String == gallery
@@ -49,6 +50,18 @@ enum LockedCameraLaunchRoute {
 
     static func opensVideo(_ userInfo: [AnyHashable: Any]?) -> Bool {
         userInfo?[destinationKey] as? String == video
+    }
+
+    static func opensSettings(_ userInfo: [AnyHashable: Any]?) -> Bool {
+        userInfo?[destinationKey] as? String == settings
+    }
+}
+
+/// Hardware and on-screen shutter requests follow the same availability rules.
+enum LockedCameraCapturePolicy {
+    static func canRequest(ready: Bool, capturing: Bool, contextLoaded: Bool,
+                           openingApplication: Bool, showingOptions: Bool) -> Bool {
+        ready && !capturing && contextLoaded && !openingApplication && !showingOptions
     }
 }
 

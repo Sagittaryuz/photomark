@@ -87,6 +87,7 @@ targets:
       - path: Momentra/MomentraCaptureIntent.swift
       - path: Momentra/CloudDeliveryPlan.swift
       - path: Momentra/LockedCaptureMetadata.swift
+      - path: Momentra/LockedCaptureThumbnail.swift
       - path: Momentra/StampRenderer.swift
       - path: Momentra/PhotoResolution.swift
       - path: Momentra/StampLayout.swift

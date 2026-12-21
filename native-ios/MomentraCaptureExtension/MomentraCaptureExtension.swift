@@ -100,8 +100,14 @@ private struct LockedCameraScreen: View {
                     .offset(y: 6)
                     HStack(spacing: 10) {
                         Button { openApplication(destination: LockedCameraLaunchRoute.gallery) } label: {
-                            // Never load any existing photo or library identifier in this extension.
-                            CameraGalleryPlaceholder()
+                            // This image is only from a capture in the current locked session.
+                            Group {
+                                if let thumbnail = camera.sessionThumbnail {
+                                    Image(uiImage: thumbnail).resizable().scaledToFill()
+                                } else {
+                                    CameraGalleryPlaceholder()
+                                }
+                            }.frame(width: 52, height: 52).clipShape(Circle())
                         }
                         .disabled(openingApplication || camera.capturing || countdown > 0)
                         .accessibilityLabel("Galeria")
@@ -183,11 +189,12 @@ private struct LockedCameraScreen: View {
             } label: {
                 Text(aspect.rawValue).font(.system(size: 17, weight: .semibold)).monospacedDigit().frame(width: 44, height: 44)
             }.disabled(camera.capturing || countdown > 0).accessibilityLabel("Proporção da foto")
-            Button { showOptions = true } label: {
+            Button { openApplication(destination: LockedCameraLaunchRoute.settings) } label: {
                 Image(systemName: "gearshape.fill").font(.title2).frame(width: 44, height: 44)
             }
             .disabled(camera.capturing || countdown > 0 || openingApplication)
-            .accessibilityLabel("Configurações da captura bloqueada")
+            .accessibilityLabel("Configurações")
+            .accessibilityHint("Desbloqueia o iPhone para abrir as configurações")
         }.padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 6)
             .frame(maxWidth: 420).frame(maxWidth: .infinity)
     }
@@ -273,13 +280,31 @@ private struct LockedCameraScreen: View {
             defer { openingApplication = false }
             let activity = NSUserActivity(activityType: NSUserActivityTypeLockedCameraCapture)
             activity.userInfo = [LockedCameraLaunchRoute.destinationKey: destination]
-            // The OS owns Face ID / passcode and does not open the app on cancellation.
-            try? await session.openApplication(for: activity)
+            // The OS owns authentication. Its API reports failed authentication
+            // without distinguishing a cancellation from a failed attempt.
+            do {
+                try await session.openApplication(for: activity)
+            } catch let failure as LockedCameraCaptureSession.ApplicationLaunchError {
+                switch failure {
+                case .authenticationFailed:
+                    camera.error = "Desbloqueie o iPhone para continuar no Photomark."
+                case .applicationNotFound:
+                    camera.error = "Não foi possível encontrar o Photomark. Abra o aplicativo novamente."
+                case .unknown:
+                    camera.error = "Não foi possível abrir o Photomark. Tente novamente."
+                @unknown default:
+                    camera.error = "Não foi possível abrir o Photomark. Tente novamente."
+                }
+            } catch {
+                camera.error = "Não foi possível abrir o Photomark. Tente novamente."
+            }
         }
     }
 
     private func requestCapture() {
-        guard camera.ready, !camera.capturing, !openingApplication else { return }
+        guard LockedCameraCapturePolicy.canRequest(ready: camera.ready, capturing: camera.capturing,
+            contextLoaded: contextLoaded, openingApplication: openingApplication,
+            showingOptions: showOptions) else { return }
         if countdown > 0 {
             countdownTask?.cancel()
             countdown = 0
@@ -329,7 +354,9 @@ private struct LockedCameraScreen: View {
     }
 
     private func takePhoto() {
-        guard contextLoaded, camera.ready, !camera.capturing else { return }
+        guard LockedCameraCapturePolicy.canRequest(ready: camera.ready, capturing: camera.capturing,
+            contextLoaded: contextLoaded, openingApplication: openingApplication,
+            showingOptions: showOptions) else { return }
         camera.capture(directory: session.sessionContentURL, context: context, location: location.location,
                        heading: location.heading, aspect: aspect, flash: flash)
     }

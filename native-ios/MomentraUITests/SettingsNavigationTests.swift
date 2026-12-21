@@ -44,6 +44,24 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertFalse(app.buttons["Parar gravação"].exists)
     }
 
+    func testLockedSettingsRouteOpensTheSameSettingsAndReturnsToCamera() {
+        let app = XCUIApplication()
+        app.launchArguments += ["--test-profile-cycle", "--test-locked-settings-route"]
+        addUIInterruptionMonitor(withDescription: "Permissão da câmera") { alert in
+            for title in ["Permitir", "Permitir ao Usar o App", "OK", "Allow", "Allow While Using App"] {
+                if alert.buttons[title].exists { alert.buttons[title].tap(); return true }
+            }
+            return false
+        }
+        app.launch()
+        if app.alerts.buttons["OK"].waitForExistence(timeout: 3) { app.alerts.buttons["OK"].tap() }
+        XCTAssertTrue(app.navigationBars["Configurações"].waitForExistence(timeout: 30))
+        let done = app.buttons["Concluído"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        done.tap()
+        XCTAssertTrue(app.buttons["camera.profile.select"].waitForExistence(timeout: 15))
+    }
+
     func testCameraProfileTapCyclesAndHoldKeepsSelection() {
         let app = XCUIApplication()
         app.launchArguments += ["--test-profile-cycle"]

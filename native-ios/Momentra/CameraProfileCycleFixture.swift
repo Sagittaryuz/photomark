@@ -17,6 +17,9 @@ struct CameraProfileCycleFixture: View {
         if ProcessInfo.processInfo.arguments.contains("--test-locked-video-route") {
             LockedCameraGalleryRouter.shared.videoPending = true
         }
+        if ProcessInfo.processInfo.arguments.contains("--test-locked-settings-route") {
+            LockedCameraGalleryRouter.shared.settingsPending = true
+        }
     }
 
     var body: some View {

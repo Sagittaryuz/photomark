@@ -84,6 +84,7 @@ struct CloudSyncOverview: View {
     let issues: [String]
     @ObservedObject private var accounts = CloudArchiveAccounts.shared
     @ObservedObject private var identity = BusinessIdentity.shared
+    @ObservedObject private var background = CloudBackgroundStatus.shared
     @State private var snapshot = CloudSyncSnapshot()
     @State private var loading = true
     @State private var refreshGeneration = 0
@@ -114,6 +115,9 @@ struct CloudSyncOverview: View {
             footer: { Text("Confirmados são envios com verificação registrada. A lista não representa todas as fotos existentes na nuvem.") }
 
             Section {
+                if snapshot.rows.contains(where: { $0.pending > 0 }), let message = backgroundMessage {
+                    Text(message).font(.footnote).foregroundStyle(.secondary)
+                }
                 if network.state == .unavailable {
                     Text("Aguardando conexão de rede. Os envios serão tentados novamente quando possível.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -130,6 +134,22 @@ struct CloudSyncOverview: View {
         .task(id: identity.userID) { await refresh() }
         .onReceive(NotificationCenter.default.publisher(for: .cloudSyncStatusChanged)) { _ in
             Task { await refresh() }
+        }
+    }
+
+    private var backgroundMessage: String? {
+        switch background.scheduling {
+        case .unknown: return nil
+        case .scheduled:
+            return "O iPhone decide quando executar os envios em segundo plano."
+        case .unavailable:
+            return "O iPhone não pôde agendar envios em segundo plano. Abra o Photomark para tentar novamente."
+        case .notPermitted:
+            return "O iPhone não autorizou o agendamento em segundo plano. Os envios continuam guardados no aparelho."
+        case .capacity:
+            return "O iPhone está com a agenda de tarefas cheia. Abra o Photomark para tentar novamente."
+        case .failed:
+            return "Não foi possível agendar os envios em segundo plano. Abra o Photomark para tentar novamente."
         }
     }
 

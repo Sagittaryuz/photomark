@@ -3,6 +3,20 @@ import Foundation
 import UIKit
 
 enum CloudBackgroundPolicy {
+    enum SchedulingStatus: Equatable {
+        case unknown, scheduled, unavailable, notPermitted, capacity, failed
+    }
+
+    static func schedulingStatus(error: NSError?) -> SchedulingStatus {
+        guard let error else { return .scheduled }
+        guard error.domain == BGTaskScheduler.Error.errorDomain else { return .failed }
+        switch error.code {
+        case BGTaskScheduler.Error.Code.unavailable.rawValue: return .unavailable
+        case BGTaskScheduler.Error.Code.notPermitted.rawValue: return .notPermitted
+        case BGTaskScheduler.Error.Code.tooManyPendingTaskRequests.rawValue: return .capacity
+        default: return .failed
+        }
+    }
     static func shouldSchedule(_ phases: [CloudCapturePhase]) -> Bool {
         phases.contains { $0 == .awaitingPhoto || $0 == .ready || $0 == .verified || $0 == .cleaning }
     }
@@ -11,6 +25,14 @@ enum CloudBackgroundPolicy {
     static func mayCancel(personalPending: Bool?, businessPending: Bool?) -> Bool {
         personalPending == false && businessPending == false
     }
+}
+
+@MainActor
+final class CloudBackgroundStatus: ObservableObject {
+    static let shared = CloudBackgroundStatus()
+    @Published private(set) var scheduling: CloudBackgroundPolicy.SchedulingStatus = .unknown
+
+    func update(_ value: CloudBackgroundPolicy.SchedulingStatus) { scheduling = value }
 }
 
 /// iOS decides when this task runs and can interrupt it. The durable journal
@@ -57,7 +79,14 @@ enum CloudBackgroundScheduler {
         request.requiresNetworkConnectivity = true
         request.requiresExternalPower = false
         request.earliestBeginDate = Date(timeIntervalSinceNow: 60)
-        try? BGTaskScheduler.shared.submit(request)
+        let status: CloudBackgroundPolicy.SchedulingStatus
+        do {
+            try BGTaskScheduler.shared.submit(request)
+            status = .scheduled
+        } catch {
+            status = CloudBackgroundPolicy.schedulingStatus(error: error as NSError)
+        }
+        Task { @MainActor in CloudBackgroundStatus.shared.update(status) }
     }
 
     static func cancelPending() {

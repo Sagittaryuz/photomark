@@ -7,6 +7,7 @@ import LockedCameraCapture
     @Published var pending = false
     @Published var cameraPending = false
     @Published var videoPending = false
+    @Published var settingsPending = false
 }
 
 @main
@@ -61,6 +62,8 @@ private struct LockedCameraReturnHandler: ViewModifier {
                     LockedCameraGalleryRouter.shared.pending = true
                 } else if LockedCameraLaunchRoute.opensVideo(activity.userInfo) {
                     LockedCameraGalleryRouter.shared.videoPending = true
+                } else if LockedCameraLaunchRoute.opensSettings(activity.userInfo) {
+                    LockedCameraGalleryRouter.shared.settingsPending = true
                 } else {
                     LockedCameraGalleryRouter.shared.cameraPending = true
                 }

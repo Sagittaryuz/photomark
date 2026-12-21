@@ -12,7 +12,7 @@ struct StorageCacheSettings: View {
                 LabeledContent("Miniaturas", value: formatted(gridBytes))
                 LabeledContent("Prévias e originais em cache", value: formatted(viewerBytes))
             } header: { Text("Cache descartável") }
-            footer: { Text("Fotos, arquivos aguardando envio e prévias necessárias ao uso offline não são apagados por esta ação. As imagens removidas podem ser carregadas novamente.") }
+            footer: { Text("Fotos, arquivos aguardando envio e cópias marcadas para uso offline não são apagados por esta ação. Imagens em cache podem ser carregadas novamente. O acervo empresarial precisa confirmar o acesso online; cópias offline não substituem um backup.") }
             Section {
                 Button("Limpar cache descartável") {
                     FotomarcoHaptics.play(.buttons)

@@ -14,13 +14,14 @@ struct GalleryOpenedPhoto {
     let availability: Availability
 
     enum Availability: Sendable {
-        case device, pendingSync, offline, cloud, photoLibrary
+        case device, pendingSync, offline, cachedPrivate, cloud, photoLibrary
 
         var label: String {
             switch self {
             case .device: return "No aparelho"
             case .pendingSync: return "No aparelho · aguardando sincronização"
             case .offline: return "Disponível offline"
+            case .cachedPrivate: return "Em cache · exige confirmação de acesso online"
             case .cloud: return "Disponível pela nuvem"
             case .photoLibrary: return "Biblioteca do Fotos"
             }
@@ -31,6 +32,7 @@ struct GalleryOpenedPhoto {
             case .device: return "iphone"
             case .pendingSync: return "arrow.clockwise"
             case .offline: return "arrow.down.circle"
+            case .cachedPrivate: return "externaldrive"
             case .cloud: return "cloud"
             case .photoLibrary: return "photo.on.rectangle"
             }
@@ -53,7 +55,17 @@ struct GalleryOpenedPhoto {
         case .privatePhoto(let owner):
             guard let api = BusinessAPIClient.configured() else { throw BusinessAPIClient.Failure.notConfigured }
             let data = try await owner.bytes(api: api, priority: .original)
-            let result = try await decode(data, name: nil, variant: "Privada", availability: .cloud)
+            // A successful network read is not proof that the bounded private
+            // cache accepted the bytes. Check the scoped file and its digest.
+            let key = owner.key(thumbnail: false)
+            let cached = await GalleryOriginalStore.ownerOriginals.read(key.originalFields,
+                expectedSHA: owner.photo.sha256, bytes: owner.photo.bytes) != nil
+            guard !Task.isCancelled, BusinessIdentity.shared.userID == owner.owner,
+                  BusinessIdentity.shared.emailVerified else { throw CancellationError() }
+            let result = try await decode(data, name: nil, variant: "Privada",
+                                          availability: cached ? .cachedPrivate : .cloud)
+            guard !Task.isCancelled, BusinessIdentity.shared.userID == owner.owner,
+                  BusinessIdentity.shared.emailVerified else { throw CancellationError() }
             await owner.rememberLocation(result.details)
             return result
         case .ordinary(let item):

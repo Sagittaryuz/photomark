@@ -1,7 +1,20 @@
 import XCTest
+import BackgroundTasks
 @testable import Momentra
 
 final class CloudBackgroundPolicyTests: XCTestCase {
+    func testSchedulingFailuresAreReportedWithoutGuessingTheCause() {
+        let domain = BGTaskScheduler.Error.errorDomain
+        func status(_ code: BGTaskScheduler.Error.Code) -> CloudBackgroundPolicy.SchedulingStatus {
+            CloudBackgroundPolicy.schedulingStatus(error: NSError(domain: domain, code: code.rawValue))
+        }
+        XCTAssertEqual(CloudBackgroundPolicy.schedulingStatus(error: nil), .scheduled)
+        XCTAssertEqual(status(.unavailable), .unavailable)
+        XCTAssertEqual(status(.notPermitted), .notPermitted)
+        XCTAssertEqual(status(.tooManyPendingTaskRequests), .capacity)
+        XCTAssertEqual(CloudBackgroundPolicy.schedulingStatus(error: NSError(domain: "other", code: 1)), .failed)
+        XCTAssertEqual(CloudBackgroundPolicy.schedulingStatus(error: NSError(domain: domain, code: 999)), .failed)
+    }
     func testCancellationRequiresBothQueuesToBeKnownEmpty() {
         XCTAssertTrue(CloudBackgroundPolicy.mayCancel(personalPending: false, businessPending: false))
         XCTAssertFalse(CloudBackgroundPolicy.mayCancel(personalPending: true, businessPending: false))

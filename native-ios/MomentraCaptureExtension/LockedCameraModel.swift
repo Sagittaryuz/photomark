@@ -26,6 +26,7 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
     @Published var ready = false
     @Published var capturing = false
     @Published var error: String?
+    @Published private(set) var sessionThumbnail: UIImage?
 
     func start() {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -253,6 +254,9 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
         } catch {
             DispatchQueue.main.async { self.error = "A foto original foi salva, mas não foi possível guardar a cópia processada." }
             return
+        }
+        if let thumbnail = LockedCaptureThumbnail.make(from: stamped) {
+            DispatchQueue.main.async { self.sessionThumbnail = thumbnail }
         }
         if canScheduleCloud {
             let request = BGProcessingTaskRequest(identifier: LockedCaptureMetadata.cloudTaskIdentifier)
