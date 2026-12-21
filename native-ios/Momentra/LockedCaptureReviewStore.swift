@@ -108,18 +108,24 @@ enum LockedCaptureReviewStore {
         var record = try read(id, root: root)
         if let existing = record.decision {
             guard existing == decision else { throw CocoaError(.fileWriteFileExists) }
+            if record.result == nil { try requireUnstarted(record, root: root) }
             return record
         }
-        guard record.completed != true, try !PhotoProfileIndex.containsRecord(captureID: id, root: root),
-              try !CloudArchiveJournal(root: root).ids().contains(id),
-              try !BusinessArchiveJournal(root: root).ids().contains(id),
-              try CloudFileFingerprint.read(originalURL(id, root: root)) == record.original,
-              try CloudFileFingerprint.read(processedURL(id, root: root)) == record.processed else {
-            throw CocoaError(.fileWriteFileExists)
-        }
+        try requireUnstarted(record, root: root)
         record.decision = decision
         try write(record, root: root)
         return record
+    }
+
+    private static func requireUnstarted(_ record: Record, root: URL) throws {
+        guard record.completed != true, record.result == nil,
+              try !PhotoProfileIndex.containsRecord(captureID: record.id, root: root),
+              try !CloudArchiveJournal(root: root).ids().contains(record.id),
+              try !BusinessArchiveJournal(root: root).ids().contains(record.id),
+              try CloudFileFingerprint.read(originalURL(record.id, root: root)) == record.original,
+              try CloudFileFingerprint.read(processedURL(record.id, root: root)) == record.processed else {
+            throw CocoaError(.fileWriteFileExists)
+        }
     }
 
     /// A choice may be changed only before it has produced a staged result,
@@ -127,14 +133,7 @@ enum LockedCaptureReviewStore {
     static func clearUnstartedDecision(_ id: UUID, root: URL) throws -> Record {
         lock.lock(); defer { lock.unlock() }
         var record = try read(id, root: root)
-        guard record.completed != true, record.result == nil,
-              try !PhotoProfileIndex.containsRecord(captureID: id, root: root),
-              try !CloudArchiveJournal(root: root).ids().contains(id),
-              try !BusinessArchiveJournal(root: root).ids().contains(id),
-              try CloudFileFingerprint.read(originalURL(id, root: root)) == record.original,
-              try CloudFileFingerprint.read(processedURL(id, root: root)) == record.processed else {
-            throw CocoaError(.fileWriteFileExists)
-        }
+        try requireUnstarted(record, root: root)
         if record.decision != nil {
             record.decision = nil
             try write(record, root: root)
@@ -225,6 +224,30 @@ enum LockedCaptureReviewStore {
         guard let result = record.result else { return false }
         return (try? CloudFileFingerprint.read(backupURL(record.id, root: root))) == record.processed &&
             (try? CloudFileFingerprint.read(processedURL(record.id, root: root))) == result
+    }
+
+    /// A retry may find its own partially prepared business journal, but it
+    /// must stop before changing the visible photo if another queue owns the ID.
+    static func checkPreparedDelivery(_ id: UUID, root: URL) throws {
+        lock.lock(); defer { lock.unlock() }
+        let record = try read(id, root: root)
+        guard let choice = record.decision, let result = record.result,
+              try !CloudArchiveJournal(root: root).ids().contains(id) else {
+            throw CocoaError(.fileWriteFileExists)
+        }
+        let journal = BusinessArchiveJournal(root: root)
+        if try journal.ids().contains(id) {
+            guard let target = choice.target else { throw CocoaError(.fileWriteFileExists) }
+            let item = try journal.read(id)
+            guard item.organizationID == target.organizationID, item.userID == target.userID,
+                  item.createdAt == record.capturedAt, item.originalExtension == "jpg",
+                  item.keepsOriginal == target.keepsOriginal, item.effectiveProvider == target.provider,
+                  item.storageIdentity == target.storageIdentity,
+                  item.stamped == nil || item.stamped == result,
+                  (target.keepsOriginal ? item.original == record.original : item.original == nil) else {
+                throw CocoaError(.fileWriteFileExists)
+            }
+        }
     }
 
     static func complete(_ id: UUID, root: URL) throws {

@@ -94,11 +94,12 @@ enum LockedCaptureReviewCoordinator {
         }
         try await validate(choice)
         try Task.checkCancellation()
-        record = try LockedCaptureReviewStore.applyStaged(id, root: root)
+        try LockedCaptureReviewStore.checkPreparedDelivery(id, root: root)
         let tag = CaptureProfileTag(id: choice.profile.id, name: String(choice.profile.name.prefix(60)),
             organizationID: choice.target?.organizationID, scope: choice.scope)
         try PhotoProfileIndex.registerReviewed(captureID: id, profile: tag, captureDate: record.capturedAt,
                                                root: root, location: capturedLocation)
+        record = try LockedCaptureReviewStore.applyStaged(id, root: root)
         if let target = choice.target {
             let journal = BusinessArchiveJournal(root: root)
             try journal.enqueue(id: id, date: record.capturedAt, originalExtension: "jpg",

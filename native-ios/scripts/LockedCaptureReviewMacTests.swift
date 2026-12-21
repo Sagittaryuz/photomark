@@ -48,9 +48,10 @@ final class LockedCaptureReviewMacTests: XCTestCase {
         let choice = LockedCaptureReviewStore.Decision(profile: profile, scope: "local", stamp: false, target: nil)
         _ = try LockedCaptureReviewStore.begin(id, decision: choice, personalID: profile.id, root: root)
         _ = try LockedCaptureReviewStore.stage(id, bytes: processed, root: root)
-        _ = try LockedCaptureReviewStore.applyStaged(id, root: root)
+        try LockedCaptureReviewStore.checkPreparedDelivery(id, root: root)
         let tag = CaptureProfileTag(id: profile.id, name: profile.name, scope: "local")
         try PhotoProfileIndex.registerReviewed(captureID: id, profile: tag, captureDate: date, root: root, location: nil)
+        _ = try LockedCaptureReviewStore.applyStaged(id, root: root)
         try LockedCaptureReviewStore.complete(id, root: root)
         try LockedCaptureReviewStore.complete(id, root: root)
         XCTAssertTrue(try LockedCaptureReviewStore.pending(root: root).isEmpty)
@@ -76,15 +77,18 @@ final class LockedCaptureReviewMacTests: XCTestCase {
         XCTAssertThrowsError(try LockedCaptureReviewStore.begin(id, decision: different, personalID: profile.id, root: root))
         let output = try jpeg(160)
         _ = try LockedCaptureReviewStore.stage(id, bytes: output, root: root)
+        try LockedCaptureReviewStore.checkPreparedDelivery(id, root: root)
+        let tag = CaptureProfileTag(id: profile.id, name: profile.name, organizationID: profile.id, scope: "organization")
+        let journal = BusinessArchiveJournal(root: root)
+        try journal.enqueue(id: id, date: date, originalExtension: "jpg", source: LockedCaptureReviewStore.originalURL(id, root: root), target: target, profile: tag)
+        try LockedCaptureReviewStore.checkPreparedDelivery(id, root: root)
+        try PhotoProfileIndex.registerReviewed(captureID: id, profile: tag, captureDate: date, root: root, location: nil)
         let staged = try LockedCaptureReviewStore.applyStaged(id, root: root)
         _ = try LockedCaptureReviewStore.applyStaged(id, root: root)
         XCTAssertTrue(LockedCaptureReviewStore.sourceProcessedIsPreserved(staged, root: root))
-        let tag = CaptureProfileTag(id: profile.id, name: profile.name, organizationID: profile.id, scope: "organization")
         try PhotoProfileIndex.registerReviewed(captureID: id, profile: tag, captureDate: date, root: root, location: nil)
-        try PhotoProfileIndex.registerReviewed(captureID: id, profile: tag, captureDate: date, root: root, location: nil)
-        let journal = BusinessArchiveJournal(root: root)
-        try journal.enqueue(id: id, date: date, originalExtension: "jpg", source: LockedCaptureReviewStore.originalURL(id, root: root), target: target, profile: tag)
         try journal.markReady(id: id, stampedSource: LockedCaptureReviewStore.processedURL(id, root: root))
+        try LockedCaptureReviewStore.checkPreparedDelivery(id, root: root)
         try LockedCaptureReviewStore.complete(id, root: root)
         XCTAssertEqual(try journal.ids(), [id])
         XCTAssertEqual(PhotoProfileIndex.load(root: root).captures[id]?.scope, "organization")
@@ -116,6 +120,16 @@ final class LockedCaptureReviewMacTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: LockedCaptureReviewStore.originalURL(id, root: root)), original)
         XCTAssertEqual(try Data(contentsOf: LockedCaptureReviewStore.processedURL(id, root: root)), processed)
         XCTAssertTrue(try BusinessArchiveJournal(root: root).ids().isEmpty)
+
+        // A record may also appear after the choice was frozen but before
+        // rendering. Retrying or changing that choice must still fail closed.
+        let (secondID, _, secondOriginal, secondProcessed) = try makeCapture(root: root)
+        _ = try LockedCaptureReviewStore.begin(secondID, decision: choice, personalID: profile.id, root: root)
+        try Data("corrupt".utf8).write(to: directory.appendingPathComponent(secondID.uuidString + ".json"))
+        XCTAssertThrowsError(try LockedCaptureReviewStore.begin(secondID, decision: choice, personalID: profile.id, root: root))
+        XCTAssertThrowsError(try LockedCaptureReviewStore.clearUnstartedDecision(secondID, root: root))
+        XCTAssertEqual(try Data(contentsOf: LockedCaptureReviewStore.originalURL(secondID, root: root)), secondOriginal)
+        XCTAssertEqual(try Data(contentsOf: LockedCaptureReviewStore.processedURL(secondID, root: root)), secondProcessed)
     }
 
     func testChoiceCanChangeOnlyBeforeAnyResultOrDelivery() throws {
@@ -137,5 +151,26 @@ final class LockedCaptureReviewMacTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: LockedCaptureReviewStore.originalURL(id, root: root)), original)
         XCTAssertEqual(try Data(contentsOf: LockedCaptureReviewStore.processedURL(id, root: root)), processed)
         XCTAssertTrue(try BusinessArchiveJournal(root: root).ids().isEmpty)
+    }
+
+    func testConflictingDeliveryBlocksBeforeChangingTheVisiblePhoto() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (id, date, original, processed) = try makeCapture(root: root)
+        let profile = StampProfile(name: "Equipe sintética")
+        let target = BusinessCaptureTarget(organizationID: profile.id, userID: "owner-a", keepsOriginal: true,
+            provider: .googleDrive, storageIdentity: String(repeating: "a", count: 64))
+        let choice = LockedCaptureReviewStore.Decision(profile: profile, scope: "organization", stamp: true, target: target)
+        _ = try LockedCaptureReviewStore.begin(id, decision: choice, personalID: UUID(), root: root)
+        _ = try LockedCaptureReviewStore.stage(id, bytes: try jpeg(160), root: root)
+        let foreign = BusinessCaptureTarget(organizationID: profile.id, userID: "owner-b", keepsOriginal: true,
+            provider: .googleDrive, storageIdentity: String(repeating: "b", count: 64))
+        let tag = CaptureProfileTag(id: profile.id, name: profile.name, organizationID: profile.id, scope: "organization")
+        let journal = BusinessArchiveJournal(root: root)
+        try journal.enqueue(id: id, date: date, originalExtension: "jpg", source: LockedCaptureReviewStore.originalURL(id, root: root), target: foreign, profile: tag)
+        XCTAssertThrowsError(try LockedCaptureReviewStore.checkPreparedDelivery(id, root: root))
+        XCTAssertEqual(try Data(contentsOf: LockedCaptureReviewStore.originalURL(id, root: root)), original)
+        XCTAssertEqual(try Data(contentsOf: LockedCaptureReviewStore.processedURL(id, root: root)), processed)
+        XCTAssertEqual(try journal.ids(), [id])
     }
 }
