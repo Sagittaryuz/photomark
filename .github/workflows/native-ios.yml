@@ -25,8 +25,8 @@ permissions:
   contents: read
 jobs:
   device-package-check:
-    runs-on: ${{ inputs.xcode27 && 'xcode-27' || 'macos-26' }}
-    timeout-minutes: 20
+    runs-on: ${{ inputs.xcode27 && 'xcode-27' || 'macos-26-intel' }}
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,7 +46,16 @@ jobs:
       - name: Check profile location rules with CoreLocation
         run: bash native-ios/scripts/test-profile-rules.sh
       - name: Install XcodeGen
-        run: command -v xcodegen || brew install xcodegen
+        run: |
+          package="$RUNNER_TEMP/xcodegen.artifactbundle.zip"
+          curl --fail --silent --show-error --location --retry 2 --output "$package" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.artifactbundle.zip
+          echo "06e03a845e559e433f7f74e44c95f40e098ce0a0b9eb55a46fccabd83ed0db18  $package" | shasum -a 256 --check --status
+          unzip -q "$package" -d "$RUNNER_TEMP/photomark-tools"
+          tool=$(find "$RUNNER_TEMP/photomark-tools" -type f -path '*/bin/xcodegen' -print -quit)
+          test -n "$tool"
+          chmod +x "$tool"
+          "$tool" --version
+          dirname "$tool" >> "$GITHUB_PATH"
       - name: Generate Xcode project
         working-directory: native-ios
         run: xcodegen generate
