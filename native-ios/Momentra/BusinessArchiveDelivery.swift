@@ -59,9 +59,13 @@ actor BusinessArchiveDelivery {
     static let chunkSize = 1280 * 1024
     private let requireUser: (String) async throws -> Void
 
-    init(requireUser: @escaping (String) async throws -> Void = { userID in
-        try await BusinessIdentity.shared.requireCurrentUser(userID)
-    }) {
+    init() {
+        self.requireUser = { userID in
+            try await BusinessIdentity.shared.requireCurrentUser(userID)
+        }
+    }
+
+    init(requireUser: @escaping (String) async throws -> Void) {
         self.requireUser = requireUser
     }
 
