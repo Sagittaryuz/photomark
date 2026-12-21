@@ -363,18 +363,7 @@ struct CameraScreen: View {
     }
 
     private func cameraOptionLabel(_ title: String, symbol: String, active: Bool = false, showActiveRing: Bool = false) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: symbol)
-                .font(.system(size: 25, weight: .medium))
-                .foregroundStyle(active ? Color.yellow : Color.white)
-                .frame(width: 66, height: 66)
-                .background(.black.opacity(0.5), in: Circle())
-                .overlay { if showActiveRing && active { Circle().stroke(.yellow, lineWidth: 2) } }
-            Text(title.uppercased()).font(.caption.weight(.medium))
-                .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity, minHeight: 105)
-        .contentShape(Rectangle())
+        CameraOptionLabel(title: title, symbol: symbol, active: active, showActiveRing: showActiveRing)
     }
 
     private var cameraOptionsTray: some View {
@@ -790,10 +779,7 @@ struct CameraScreen: View {
                             FotomarcoHaptics.play(.buttons)
                             showCameraOptions = true
                         } label: {
-                            Image(systemName: "circle.grid.3x3.fill").font(.title2)
-                                .frame(width: 54, height: 54)
-                                .modifier(GalleryControlSurface(rounded: true, tint: .white))
-                                .overlay(Circle().stroke(cameraOptionsActive ? Color.yellow : Color.white, lineWidth: 2))
+                            CameraOptionsControlLabel(active: cameraOptionsActive)
                         }
                         .disabled(camera.isRecording || camera.isFinishingRecording || camera.isCapturing || countdown > 0)
                         .accessibilityLabel("Opções da câmera")
@@ -861,11 +847,7 @@ struct CameraScreen: View {
                         )
                         Spacer(minLength: 0)
                         Group {
-                            ProfileLayoutIcon()
-                                .frame(width: 29, height: 29)
-                                .frame(width: CameraProfileBadge.circleDiameter, height: CameraProfileBadge.circleDiameter)
-                                .modifier(GalleryControlSurface(rounded: true, tint: .white))
-                                .overlay(Circle().stroke(Color.yellow, lineWidth: 2))
+                            CameraProfileControlLabel()
                                 .frame(width: profileControlWidth, height: profileControlWidth)
                                 .contentShape(Rectangle())
                         }
@@ -942,9 +924,7 @@ struct CameraScreen: View {
                                         if let galleryThumbnail {
                                             Image(uiImage: galleryThumbnail.image).resizable().scaledToFill()
                                         } else {
-                                            Image(systemName: "photo.on.rectangle").font(.title2)
-                                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                                .background(.white.opacity(0.16))
+                                            CameraGalleryPlaceholder()
                                         }
                                     }.frame(width: 52, height: 52).clipShape(Circle())
                                 }
@@ -1151,7 +1131,11 @@ struct CameraScreen: View {
             refreshAddress()
             publishCaptureContext()
         }
-        .onDisappear { endCaptureSession(); stampMotion.stop(); UIDevice.current.endGeneratingDeviceOrientationNotifications(); modeTransitionTask?.cancel(); modeTransitionBlur = false; finishPhotoFlight(); flashNoticeTask?.cancel(); dismissZoomDial(); cancelCountdown(); camera.setRecognition(qr: false, text: false); camera.stop(); location.setEnabled(false); pressure.setEnabled(false); weather.cancel(); addressPreview.clear() }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; endCaptureSession(); stampMotion.stop(); UIDevice.current.endGeneratingDeviceOrientationNotifications(); modeTransitionTask?.cancel(); modeTransitionBlur = false; finishPhotoFlight(); flashNoticeTask?.cancel(); dismissZoomDial(); cancelCountdown(); camera.setRecognition(qr: false, text: false); camera.stop(); location.setEnabled(false); pressure.setEnabled(false); weather.cancel(); addressPreview.clear() }
+        .onChange(of: keepsCameraDisplayAwake, initial: true) { _, keepAwake in
+            UIApplication.shared.isIdleTimerDisabled = keepAwake
+        }
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = keepsCameraDisplayAwake }
         .onChange(of: stampMotion.orientation) { _, orientation in stampDeviceOrientation = orientation }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             let orientation = UIDevice.current.orientation
@@ -1215,6 +1199,12 @@ struct CameraScreen: View {
             guard pending else { return }
             lockedCameraGallery.cameraPending = false
             resumeCompleteCamera()
+        }
+        .onChange(of: lockedCameraGallery.videoPending, initial: true) { _, pending in
+            guard pending else { return }
+            lockedCameraGallery.videoPending = false
+            resumeCompleteCamera()
+            mode = .video
         }
         .onReceive(NotificationCenter.default.publisher(for: .momentraOpenCamera).receive(on: RunLoop.main)) { _ in
             resumeCompleteCamera()
@@ -1393,6 +1383,7 @@ struct CameraScreen: View {
 
     var body: some View {
         moreTrackedCamera
+        .modifier(CameraAwakeProbe(identifier: "debug.camera.screen-awake"))
         .modifier(SharedPhotoCatalogPublisher(catalog: SharedPhotoCatalogBuilder.make(
             personal: stampProfiles.profiles, organizations: stampProfiles.organizationProfiles,
             selectedID: launchProfile.canCapture ? stampProfiles.selectedID : nil, currentUserID: businessIdentity.userID,
@@ -2381,6 +2372,14 @@ struct CameraScreen: View {
     private var cameraSurfaceVisible: Bool {
         scenePhase == .active && !showLaunchMark && !showSettings && !showCameraOptions && stampEditorSection == nil && !showOriginals && !showMap && !showSupportPanel &&
             !showAspectPanel && !showSettingsImport && selectedRecognizedText == nil && cameraShare == nil
+    }
+
+    private var keepsCameraDisplayAwake: Bool {
+        let cameraVisible = !showSettings && !showOriginals && !showMap && stampEditorSection == nil &&
+            !showSettingsImport && selectedRecognizedText == nil && cameraShare == nil &&
+            locationProfile == nil && !showingLocationScopeRepair && sharedPhotoRequest == nil
+        return CameraAwakePolicy.keepsDisplayAwake(sceneActive: scenePhase == .active,
+            cameraVisible: cameraVisible, recording: camera.isRecording || camera.isFinishingRecording)
     }
 
     private var hasLeftCaptureScreen: Bool {

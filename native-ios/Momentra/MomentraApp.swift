@@ -6,6 +6,7 @@ import LockedCameraCapture
     static let shared = LockedCameraGalleryRouter()
     @Published var pending = false
     @Published var cameraPending = false
+    @Published var videoPending = false
 }
 
 @main
@@ -58,6 +59,8 @@ private struct LockedCameraReturnHandler: ViewModifier {
             content.onContinueUserActivity(NSUserActivityTypeLockedCameraCapture) { activity in
                 if LockedCameraLaunchRoute.opensGallery(activity.userInfo) {
                     LockedCameraGalleryRouter.shared.pending = true
+                } else if LockedCameraLaunchRoute.opensVideo(activity.userInfo) {
+                    LockedCameraGalleryRouter.shared.videoPending = true
                 } else {
                     LockedCameraGalleryRouter.shared.cameraPending = true
                 }

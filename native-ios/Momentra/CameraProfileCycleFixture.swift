@@ -14,6 +14,9 @@ struct CameraProfileCycleFixture: View {
         _ = store.create(named: "Teste B")
         store.select(.init(id: store.personalID, scope: .local))
         profiles = store
+        if ProcessInfo.processInfo.arguments.contains("--test-locked-video-route") {
+            LockedCameraGalleryRouter.shared.videoPending = true
+        }
     }
 
     var body: some View {

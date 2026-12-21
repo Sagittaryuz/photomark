@@ -3,10 +3,10 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.134"
+    static let version = "0.1.135"
     static let items = [
-        "Capturas e Mapa abrem em Hoje. Mantenha pressionado um ponto no mapa para ver as fotos de outras datas naquele local.",
-        "A foto aberta no mapa mostra as opções disponíveis para o seu perfil. Na organização, membros podem ver e compartilhar; administradores podem editar e excluir cópias gerenciáveis."
+        "A câmera mantém a tela acordada enquanto você fotografa ou grava.",
+        "A câmera da tela bloqueada usa a mesma marca e os mesmos controles visuais da câmera principal."
     ]
 
     static func items(for version: String) -> [String] {

@@ -28,4 +28,11 @@ cp MomentraTests/{BusinessAPIClientTests,BusinessGoogleDriveSetupTests}.swift "$
 # Exercise the real scoped profile store with isolated UserDefaults suites.
 cp Momentra/{StampLayout,StampProfilesStore,CloudStorageIdentity}.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/CameraProfileCycleTests.swift "$tmp/Tests/ProfileTests/"
+cp Momentra/CameraAwakePolicy.swift "$tmp/Sources/Momentra/"
+cp MomentraTests/CameraAwakePolicyTests.swift "$tmp/Tests/ProfileTests/"
+{
+    echo 'import Foundation'
+    sed -n '/^enum LockedCameraLaunchRoute {/,/^}/p' Momentra/MomentraCaptureIntent.swift
+} > "$tmp/Sources/Momentra/LockedCameraLaunchRoute.swift"
+cp MomentraTests/LockedCameraLaunchRouteTests.swift "$tmp/Tests/ProfileTests/"
 swift test --package-path "$tmp"

@@ -1,6 +1,49 @@
 import XCTest
 
 final class SettingsNavigationTests: XCTestCase {
+    func testScreenAwakeWhileCameraVisibleAndRestoredInGallery() {
+        let app = XCUIApplication()
+        app.launchArguments += ["--test-profile-cycle"]
+        addUIInterruptionMonitor(withDescription: "Câmera do simulador") { alert in
+            for title in ["Permitir", "Permitir ao Usar o App", "OK", "Allow", "Allow While Using App"] {
+                if alert.buttons[title].exists { alert.buttons[title].tap(); return true }
+            }
+            return false
+        }
+        app.launch()
+        let camera = app.otherElements["debug.camera.screen-awake"]
+        XCTAssertTrue(camera.waitForExistence(timeout: 30))
+        if app.alerts.buttons["OK"].waitForExistence(timeout: 3) { app.alerts.buttons["OK"].tap() }
+        expectation(for: NSPredicate(format: "value == %@", "Ativa"), evaluatedWith: camera)
+        waitForExpectations(timeout: 20)
+
+        app.buttons["Abrir capturas"].tap()
+        let gallery = app.otherElements["debug.gallery.screen-awake"]
+        XCTAssertTrue(gallery.waitForExistence(timeout: 15))
+        expectation(for: NSPredicate(format: "value == %@", "Normal"), evaluatedWith: gallery)
+        waitForExpectations(timeout: 10)
+
+        app.buttons["Fechar galeria"].tap()
+        XCTAssertTrue(camera.waitForExistence(timeout: 15))
+        expectation(for: NSPredicate(format: "value == %@", "Ativa"), evaluatedWith: camera)
+        waitForExpectations(timeout: 10)
+    }
+
+    func testLockedVideoRouteOpensVideoWithoutStartingRecording() {
+        let app = XCUIApplication()
+        app.launchArguments += ["--test-profile-cycle", "--test-locked-video-route"]
+        addUIInterruptionMonitor(withDescription: "Câmera do simulador") { alert in
+            for title in ["Permitir", "Permitir ao Usar o App", "OK", "Allow", "Allow While Using App"] {
+                if alert.buttons[title].exists { alert.buttons[title].tap(); return true }
+            }
+            return false
+        }
+        app.launch()
+        if app.alerts.buttons["OK"].waitForExistence(timeout: 5) { app.alerts.buttons["OK"].tap() }
+        XCTAssertTrue(app.buttons["Gravar vídeo"].waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["Parar gravação"].exists)
+    }
+
     func testCameraProfileTapCyclesAndHoldKeepsSelection() {
         let app = XCUIApplication()
         app.launchArguments += ["--test-profile-cycle"]

@@ -351,6 +351,7 @@ struct OriginalsView: View {
         }
         .overlay { if let shareProgress { GalleryShareProgressOverlay(progress: shareProgress) } }
         .overlay { if let migrationProgress { GalleryMigrationProgress(progress: migrationProgress) } }
+        .modifier(CameraAwakeProbe(identifier: "debug.gallery.screen-awake"))
         .presentationBackground(.clear)
         .task {
             guard !galleryVisible else { return }

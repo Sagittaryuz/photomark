@@ -17,8 +17,8 @@ settings:
   base:
     SWIFT_VERSION: '5.0'
     TARGETED_DEVICE_FAMILY: '1'
-    MARKETING_VERSION: '0.1.134'
-    CURRENT_PROJECT_VERSION: '160'
+    MARKETING_VERSION: '0.1.135'
+    CURRENT_PROJECT_VERSION: '161'
 targets:
   Momentra:
     type: application
@@ -78,6 +78,9 @@ targets:
       - path: Momentra/MomentraWordmark.swift
       - path: Momentra/CameraZoomStrip.swift
       - path: Momentra/CameraProfileControls.swift
+      - path: Momentra/CameraChromeControls.swift
+      - path: Momentra/SlidingCapsule.swift
+      - path: Momentra/GalleryMotion.swift
       - path: Momentra/GalleryControlSurface.swift
       - path: Momentra/CameraStylePreviewRenderer.swift
       - path: Momentra/HapticSettings.swift

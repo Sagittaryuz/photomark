@@ -41,9 +41,14 @@ enum LockedCameraLaunchRoute {
     static let destinationKey = "photomark.capture.destination"
     static let gallery = "gallery"
     static let camera = "camera"
+    static let video = "video"
 
     static func opensGallery(_ userInfo: [AnyHashable: Any]?) -> Bool {
         userInfo?[destinationKey] as? String == gallery
+    }
+
+    static func opensVideo(_ userInfo: [AnyHashable: Any]?) -> Bool {
+        userInfo?[destinationKey] as? String == video
     }
 }
 

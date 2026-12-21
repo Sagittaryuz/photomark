@@ -24,6 +24,7 @@ private struct LockedCameraScreen: View {
     @State private var aspect: PhotoAspect = .standard
     @State private var openingApplication = false
     @State private var showOptions = false
+    @State private var optionsDetent: PresentationDetent = PhotomarkControlMetrics.compactTray
     @State private var timerSeconds = 0
     @State private var countdown = 0
     @State private var countdownTask: Task<Void, Never>?
@@ -32,11 +33,14 @@ private struct LockedCameraScreen: View {
     @State private var shutterTop: CGFloat = 0
     @State private var shutterCenterX: CGFloat?
 
+    private var cameraOptionsActive: Bool {
+        flash != .off || timerSeconds > 0 || aspect != .standard
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let diameter = min(94, geometry.size.width * 0.25)
             let controlsInset = max(28, geometry.size.width * 0.08)
-            let badgeWidth = min(150, 2 * (controlsInset + CameraProfileBadge.circleDiameter / 2 - 8))
             let frame = aspect.previewFrame(in: geometry.size, top: wordmarkBottom,
                 bottom: shutterTop > wordmarkBottom ? shutterTop : geometry.size.height - 150)
             ZStack {
@@ -62,11 +66,12 @@ private struct LockedCameraScreen: View {
                         .padding(.bottom, 16)
                     HStack {
                         Button { showOptions = true } label: {
-                            Image(systemName: "circle.grid.3x3.fill").font(.title2)
-                                .frame(width: 54, height: 54)
-                                .background(.white.opacity(0.10), in: Circle())
-                                .overlay(Circle().stroke(.white, lineWidth: 2))
-                        }.accessibilityLabel("Opções da câmera").frame(width: 70)
+                            CameraOptionsControlLabel(active: cameraOptionsActive)
+                        }
+                        .disabled(camera.capturing || countdown > 0 || openingApplication)
+                        .accessibilityLabel("Opções da câmera")
+                        .accessibilityValue(cameraOptionsActive ? "Ajustes ativos" : "Sem ajustes ativos")
+                        .frame(width: 70)
                         Spacer(minLength: 0)
                         Button(action: requestCapture) {
                             Circle().fill(.white).frame(width: diameter - 14, height: diameter - 14)
@@ -83,7 +88,7 @@ private struct LockedCameraScreen: View {
                         .accessibilityLabel(countdown > 0 ? "Cancelar temporizador" : "Fotografar")
                         Spacer(minLength: 0)
                         Button { openApplication(destination: LockedCameraLaunchRoute.camera) } label: {
-                            profileControl(badgeWidth: badgeWidth).frame(width: 70)
+                            CameraProfileControlLabel().accessibilityHidden(true).frame(width: 70)
                         }
                         .disabled(openingApplication || camera.capturing || countdown > 0)
                         .accessibilityLabel("Abrir câmera completa")
@@ -96,26 +101,14 @@ private struct LockedCameraScreen: View {
                     HStack(spacing: 10) {
                         Button { openApplication(destination: LockedCameraLaunchRoute.gallery) } label: {
                             // Never load any existing photo or library identifier in this extension.
-                            Image(systemName: "photo.on.rectangle.angled").font(.title2)
-                                .frame(width: 52, height: 52)
-                                .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                            CameraGalleryPlaceholder()
                         }
                         .disabled(openingApplication || camera.capturing || countdown > 0)
                         .accessibilityLabel("Galeria")
                         .accessibilityHint("Desbloqueia o iPhone para abrir suas fotos")
                         .accessibilityIdentifier("lockedCamera.gallery")
                         Spacer(minLength: 0)
-                        HStack(spacing: 0) {
-                            Text("VÍDEO").foregroundStyle(.white.opacity(0.45))
-                                .frame(maxWidth: .infinity)
-                                .accessibilityHidden(true)
-                            Text("FOTO").frame(maxWidth: .infinity).frame(height: 42)
-                                .background(.white.opacity(0.16), in: Capsule())
-                        }
-                        .font(.subheadline.weight(.medium))
-                        .padding(3)
-                        .background(.white.opacity(0.12), in: Capsule())
-                        .frame(maxWidth: 220)
+                        lockedModePicker
                         Spacer(minLength: 0)
                         Button { flash = .off; camera.flipCamera() } label: {
                             Image(systemName: "camera.rotate").font(.title2).frame(width: 52, height: 52)
@@ -123,10 +116,19 @@ private struct LockedCameraScreen: View {
                         }
                         .disabled(!camera.ready || camera.capturing || countdown > 0)
                         .accessibilityLabel("Trocar câmera")
-                    }.padding(.horizontal, 20).frame(height: 84)
+                    }
+                    .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 12)
+                    .background(Color.black)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.white)
+                if showOptions {
+                    Button { showOptions = false } label: {
+                        Color.clear.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Fechar painel")
+                }
             }.coordinateSpace(name: "MomentraCamera")
         }
         .preferredColorScheme(.dark)
@@ -142,25 +144,7 @@ private struct LockedCameraScreen: View {
             camera.start()
         }
         .onDisappear { countdownTask?.cancel(); camera.stop(); location.stop() }
-        .sheet(isPresented: $showOptions) {
-            NavigationStack {
-                Form {
-                    Picker("Proporção da foto", selection: $aspect) {
-                        ForEach(PhotoAspect.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    Picker("Temporizador", selection: $timerSeconds) {
-                        Text("Desligado").tag(0)
-                        Text("3 segundos").tag(3)
-                        Text("10 segundos").tag(10)
-                    }
-                    Section("Na tela bloqueada") {
-                        Text("Você pode tirar fotos sem desbloquear. Toque na galeria para ver suas fotos ou no botão de perfil para abrir a câmera completa. O iPhone pode pedir autenticação.")
-                    }
-                }
-                .navigationTitle("Opções da câmera")
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { showOptions = false } } }
-            }.presentationDetents([.medium])
-        }
+        .sheet(isPresented: $showOptions) { cameraOptionsTray }
         .alert("Photomark", isPresented: Binding(get: { camera.error != nil }, set: { if !$0 { camera.error = nil } })) {
             Button("OK", role: .cancel) { camera.error = nil }
         } message: { Text(camera.error ?? "") }
@@ -187,7 +171,7 @@ private struct LockedCameraScreen: View {
                 }.frame(width: 44, height: 44)
             }.disabled(countdown > 0).accessibilityLabel("Temporizador")
             Spacer(minLength: 4)
-            MomentraWordmark().fixedSize()
+            PhotomarkCameraWordmark().fixedSize()
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("MomentraCamera")).maxY }
                 action: { wordmarkBottom = $0 }
                 .frame(minHeight: 44)
@@ -201,24 +185,85 @@ private struct LockedCameraScreen: View {
             }.disabled(camera.capturing || countdown > 0).accessibilityLabel("Proporção da foto")
             Button { showOptions = true } label: {
                 Image(systemName: "gearshape.fill").font(.title2).frame(width: 44, height: 44)
-            }.accessibilityLabel("Configurações da captura bloqueada")
+            }
+            .disabled(camera.capturing || countdown > 0 || openingApplication)
+            .accessibilityLabel("Configurações da captura bloqueada")
         }.padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 6)
             .frame(maxWidth: 420).frame(maxWidth: .infinity)
     }
 
-    private func profileControl(badgeWidth: CGFloat) -> some View {
-        ProfileLayoutIcon()
-            .frame(width: 29, height: 29)
-            .frame(width: CameraProfileBadge.circleDiameter, height: CameraProfileBadge.circleDiameter)
-            .modifier(GalleryControlSurface(rounded: true, tint: .white, interactive: false))
-            .overlay(Circle().stroke(.yellow, lineWidth: 2))
-            .overlay(alignment: .top) {
-                CameraProfileBadge(name: context?.profileName ?? "Captura local", organization: false, automatic: false)
-                    .frame(width: badgeWidth)
-                    .alignmentGuide(.top) { $0[.bottom] - CameraProfileBadge.anchor(in: CameraProfileBadge.circleDiameter) }
-                    .allowsHitTesting(false)
+    private var lockedModePicker: some View {
+        let available = !openingApplication && !camera.capturing && countdown == 0
+        return SlidingCapsule(selectedRight: true, canSelectLeft: available, canSelectRight: available,
+                              selectionChanged: { if !$0 { openApplication(destination: LockedCameraLaunchRoute.video) } },
+                              height: 48) { _ in
+            HStack(spacing: 0) {
+                Button { openApplication(destination: LockedCameraLaunchRoute.video) } label: {
+                    Text("VÍDEO").foregroundStyle(.white.opacity(0.65))
+                        .frame(maxWidth: .infinity).frame(height: 48).contentShape(Rectangle())
+                }
+                .disabled(!available)
+                .accessibilityHint("Abre a câmera de vídeo após desbloquear o iPhone")
+                Text("FOTO").foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).frame(height: 48)
+                    .accessibilityAddTraits(.isSelected)
             }
-            .accessibilityHidden(true)
+            .font(.subheadline.weight(.medium))
+        }
+        .frame(maxWidth: 220)
+    }
+
+    private var cameraOptionsTray: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                HStack {
+                    Spacer(minLength: 0)
+                    Button { showOptions = false } label: {
+                        Text("Fechar")
+                            .font(PhotomarkControlMetrics.headerActionFont)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: PhotomarkControlMetrics.controlHeight)
+                            .modifier(GalleryControlSurface(rounded: true))
+                    }.buttonStyle(.plain)
+                }.padding(.horizontal, 16).padding(.top, 12)
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 20) {
+                        Button {
+                            flash = flash == .off ? .auto : flash == .auto ? .on : .off
+                        } label: {
+                            CameraOptionLabel(title: "Flash", symbol: flash == .off ? "bolt.slash.fill" : "bolt.fill", active: flash != .off)
+                        }.disabled(camera.activeDevice?.hasFlash != true || camera.capturing || countdown > 0)
+                        Menu {
+                            Button("Desligado") { timerSeconds = 0 }
+                            Button("3 segundos") { timerSeconds = 3 }
+                            Button("10 segundos") { timerSeconds = 10 }
+                        } label: { CameraOptionLabel(title: "Timer", symbol: "timer", active: timerSeconds > 0) }
+                        .disabled(camera.capturing || countdown > 0 || openingApplication)
+                        Menu {
+                            ForEach(PhotoAspect.allCases, id: \.self) { choice in
+                                Button(choice.rawValue) { aspect = choice }
+                            }
+                        } label: { CameraOptionLabel(title: "Proporção", symbol: "aspectratio", active: aspect != .standard) }
+                        .disabled(camera.capturing || countdown > 0 || openingApplication)
+                    }.padding(.horizontal, 16).padding(.top, 8)
+                    Text("Outras opções ficam disponíveis ao desbloquear o iPhone.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16).padding(.bottom, 24)
+                }
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .background(Color.clear)
+        }
+        .preferredColorScheme(.dark)
+        .presentationDetents([PhotomarkControlMetrics.compactTray, .medium, .large], selection: $optionsDetent)
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(30)
+        .presentationBackground {
+            if #available(iOS 26, *) { Color.clear.glassEffect(.regular, in: .rect(cornerRadius: 30)) }
+            else { Rectangle().fill(.ultraThinMaterial) }
+        }
+        .presentationBackgroundInteraction(.enabled)
     }
 
     private func openApplication(destination: String) {
