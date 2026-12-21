@@ -1,6 +1,6 @@
 import Foundation
 
-struct BusinessCaptureTarget: Equatable, Sendable {
+struct BusinessCaptureTarget: Codable, Equatable, Sendable {
     let organizationID: UUID
     let userID: String
     let keepsOriginal: Bool

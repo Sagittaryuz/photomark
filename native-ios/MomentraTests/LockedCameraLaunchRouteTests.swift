@@ -47,4 +47,11 @@ final class LockedCameraLaunchRouteTests: XCTestCase {
         XCTAssertFalse(allowed(true, false, true, false, true))
         XCTAssertTrue(allowed()) // closing the options restores the shutter
     }
+
+    func testMirroringOnlyAppliesToEnabledFrontCamera() {
+        XCTAssertTrue(LockedCameraCapturePolicy.shouldMirrorPhoto(frontFacing: true, enabled: true))
+        XCTAssertFalse(LockedCameraCapturePolicy.shouldMirrorPhoto(frontFacing: true, enabled: false))
+        XCTAssertFalse(LockedCameraCapturePolicy.shouldMirrorPhoto(frontFacing: false, enabled: true))
+        XCTAssertFalse(LockedCameraCapturePolicy.shouldMirrorPhoto(frontFacing: false, enabled: false))
+    }
 }

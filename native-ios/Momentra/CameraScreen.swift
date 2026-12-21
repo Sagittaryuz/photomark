@@ -1351,6 +1351,8 @@ struct CameraScreen: View {
         .onChange(of: stampProfiles.selected.layout) { _, _ in publishCaptureContext() }
         .onChange(of: stampProfiles.selected.name) { _, _ in publishCaptureContext() }
         .onChange(of: stampProfiles.selected.note) { _, _ in publishCaptureContext() }
+        .onChange(of: showGrid) { _, _ in publishCaptureContext() }
+        .onChange(of: mirrorFrontPhoto) { _, _ in publishCaptureContext() }
     }
 
     private var moreTrackedCamera: some View {
@@ -1668,6 +1670,9 @@ struct CameraScreen: View {
             } label: { settingsRowLabel("Adicionar Conta") }
         }
         Section("Armazenamento") {
+            NavigationLink {
+                LockedCaptureReviewList(profiles: stampProfiles, keepsOriginal: keepArchiveOriginal)
+            } label: { settingsRowLabel("Fotos a confirmar") }
             NavigationLink {
                 CloudSyncOverview(retry: retryCloudCaptures, network: cloudNetwork,
                                   organizationProfiles: stampProfiles.organizationProfiles,
@@ -2449,7 +2454,8 @@ struct CameraScreen: View {
             hasLogo: !stampProfiles.selected.effectiveLogoName.isEmpty || stampProfiles.selected.additionalLogoNames.contains(where: { !$0.isEmpty }),
             archivePlan: plan, hapticFocusIntensity: FotomarcoHaptics.intensity(.focus),
             requiresUnlockedProfileResolution: profileLocations.hasEnabledAreas || stampProfiles.isOrganizationSelected,
-            profileScope: stampProfiles.selectedScope.rawValue)
+            profileScope: stampProfiles.selectedScope.rawValue, showsGrid: showGrid,
+            mirrorFrontPhoto: mirrorFrontPhoto)
         let previous = captureContextTask
         let publish = Task { @MainActor in
             if let previous { _ = await previous.value }
@@ -2521,21 +2527,6 @@ struct CameraScreen: View {
         if let corner = s.mapCorner { mapCorner = corner }
         if let corner = s.logoCorner { logoCorner = corner }
         photoAspect = s.aspectRatio
-    }
-}
-
-private struct CameraGrid: View {
-    var body: some View {
-        GeometryReader { geometry in
-            Path { path in
-                for index in 1...2 {
-                    let x = geometry.size.width * CGFloat(index) / 3
-                    let y = geometry.size.height * CGFloat(index) / 3
-                    path.move(to: CGPoint(x: x, y: 0)); path.addLine(to: CGPoint(x: x, y: geometry.size.height))
-                    path.move(to: CGPoint(x: 0, y: y)); path.addLine(to: CGPoint(x: geometry.size.width, y: y))
-                }
-            }.stroke(.white.opacity(0.5), lineWidth: 0.5)
-        }
     }
 }
 

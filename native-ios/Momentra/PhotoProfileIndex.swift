@@ -57,6 +57,33 @@ enum PhotoProfileIndex {
                                       organizationName: profile.organizationID == nil ? nil : safeName), to: file)
     }
 
+    /// A reviewed locked capture can be retried, but an existing record from
+    /// another scope, organization or capture date must never be replaced.
+    static func registerReviewed(captureID: UUID, profile: CaptureProfileTag, captureDate: Date,
+                                 root: URL, location: CLLocation?) throws {
+        guard profile.organizationID == nil || profile.organizationID == profile.id,
+              (profile.scope == "local" && profile.organizationID == nil) ||
+                (profile.scope == "organization" && profile.organizationID == profile.id) else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        lock.lock(); defer { lock.unlock() }
+        let file = try indexDirectory(root: root).appendingPathComponent(captureID.uuidString + ".json")
+        if FileManager.default.fileExists(atPath: file.path) {
+            let data = try Data(contentsOf: file)
+            guard data.count <= 16384, let existing = try? JSONDecoder().decode(CaptureProfileRecord.self, from: data),
+                  existing.captureID == captureID, existing.profile == profile,
+                  existing.organizationID == profile.organizationID, existing.captureDate == captureDate else {
+                throw CocoaError(.fileWriteFileExists)
+            }
+            return
+        }
+        try save(CaptureProfileRecord(captureID: captureID, profile: profile, captureDate: captureDate,
+                                     localAssetID: nil, cloudMediaIDs: [],
+                                     latitude: location?.coordinate.latitude, longitude: location?.coordinate.longitude,
+                                     organizationID: profile.organizationID,
+                                     organizationName: profile.organizationID == nil ? nil : profile.name), to: file)
+    }
+
     static func bindLocal(captureID: UUID, assetID: String, root: URL? = nil) throws {
         guard !assetID.isEmpty, assetID.utf8.count <= 1024 else { return }
         try update(captureID: captureID, root: root) { $0.localAssetID = assetID }

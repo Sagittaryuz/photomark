@@ -494,7 +494,7 @@ struct StampLayoutEditor: View {
             let reference = StampProfilesStore.Reference(id: profile.id, scope: organizationID == nil ? .local : .organization)
             let choices = realStore.scopedProfiles.filter { $0.reference != reference } + [.init(reference: reference, profile: profile)]
             NavigationStack {
-                ProfileLocationSettingsView(profile: profile, choices: choices, scope: reference.scope, currentLocation: nil,
+                ProfileLocationSettingsView(profile: profile, choices: choices, scope: reference.scope, currentLocation: nil, rules: .shared,
                     canSave: {
                         guard let owner = organizationUserID else { return organizationID == nil }
                         return BusinessIdentity.shared.userID == owner && BusinessIdentity.shared.emailVerified && realStore.organizationIdentityUserID == owner

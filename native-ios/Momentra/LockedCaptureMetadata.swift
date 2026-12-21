@@ -2,6 +2,12 @@ import Foundation
 
 /// Small non-secret context stored with a locked capture until the app imports it.
 struct LockedCaptureMetadata: Codable {
+    struct Location: Codable, Equatable {
+        let latitude: Double
+        let longitude: Double
+        let accuracy: Double
+        let timestamp: Date
+    }
     static let cloudTaskIdentifier = "br.com.momentra.camera.cloud-processing"
     let captureID: UUID
     let capturedAt: Date
@@ -14,6 +20,7 @@ struct LockedCaptureMetadata: Codable {
     // older unscoped captures must not be reclassified by inference.
     var profileReviewRequired: Bool? = nil
     var captureAspect: String? = nil
+    var location: Location? = nil
 
     static func safeProfileName(_ name: String) -> String {
         let result = bounded(name, characters: 60, bytes: 240)
@@ -33,6 +40,13 @@ struct LockedCaptureMetadata: Codable {
               (profileID == nil) == (profileName == nil),
               profileScope == nil || (profileScope == "local" && profileID != nil) else { return false }
         if let captureAspect, !["4:3", "16:9", "1:1"].contains(captureAspect) { return false }
+        if let location {
+            guard location.latitude.isFinite, (-90...90).contains(location.latitude),
+                  location.longitude.isFinite, (-180...180).contains(location.longitude),
+                  location.accuracy.isFinite, location.accuracy >= 0,
+                  location.timestamp.timeIntervalSince1970.isFinite,
+                  abs(location.timestamp.timeIntervalSince(capturedAt)) <= 60 else { return false }
+        }
         if profileReviewRequired == true {
             guard profileID == nil, profileName == nil, cloudOwnerHash == nil,
                   archivePlan == nil, profileScope == nil, captureAspect != nil else { return false }

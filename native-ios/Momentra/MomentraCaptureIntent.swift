@@ -25,6 +25,10 @@ struct MomentraCaptureContext: Codable, Equatable, Sendable {
     var requiresUnlockedProfileResolution: Bool? = nil
     // Missing scope is a legacy context; never infer an origin for it.
     var profileScope: String? = nil
+    // Non-sensitive appearance choices may be used even when profile context
+    // cannot be trusted for attribution or cloud delivery.
+    var showsGrid: Bool? = nil
+    var mirrorFrontPhoto: Bool? = nil
 }
 
 enum LockedProfileResolutionPolicy {
@@ -62,6 +66,10 @@ enum LockedCameraCapturePolicy {
     static func canRequest(ready: Bool, capturing: Bool, contextLoaded: Bool,
                            openingApplication: Bool, showingOptions: Bool) -> Bool {
         ready && !capturing && contextLoaded && !openingApplication && !showingOptions
+    }
+
+    static func shouldMirrorPhoto(frontFacing: Bool, enabled: Bool) -> Bool {
+        frontFacing && enabled
     }
 }
 

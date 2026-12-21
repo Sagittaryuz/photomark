@@ -35,9 +35,10 @@ actor BusinessArchiveDelivery {
             }
             captures.sort { $0.createdAt < $1.createdAt }
             let idsToDisplay = pendingIDs
+            let capturesToDisplay = captures
             await MainActor.run {
                 CloudUploadProgress.shared.prepareBusinessPending(idsToDisplay)
-                CloudUploadProgress.shared.prepareBusinessDestinations(captures)
+                CloudUploadProgress.shared.prepareBusinessDestinations(capturesToDisplay)
             }
             for (index, item) in captures.enumerated() {
                 if Task.isCancelled {

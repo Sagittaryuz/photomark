@@ -50,11 +50,23 @@ enum GalleryPhotoActions {
 
     static func copyWithStamp(url: URL, date: Date, profile: StampProfile,
                               captureID: UUID = UUID(), root: URL? = nil) async throws -> URL {
+        let result = try await renderWithStamp(url: url, date: date, profile: profile)
+        let stored = try ProcessedFileStore.save(result.data, captureID: captureID, root: root)
+        try? PhotoProfileIndex.register(captureID: captureID, profile: CaptureProfileTag(id: profile.id, name: profile.name),
+                                        captureDate: date, root: root, location: result.location)
+        return stored
+    }
+
+    /// Returns the rendered bytes without publishing a file or changing a
+    /// profile. Callers can verify and commit them using their own journal.
+    static func renderWithStamp(url: URL, date: Date, profile: StampProfile,
+                                capturedLocation: CLLocation? = nil,
+                                aspect: PhotoAspect? = nil) async throws -> (data: Data, location: CLLocation?) {
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
         guard data.count <= 100 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
         let info = GalleryFileInformation(url: url)
         let layout = profile.layout
-        let location = info.location.map {
+        let location = capturedLocation ?? info.location.map {
             CLLocation(coordinate: $0.coordinate, altitude: 0, horizontalAccuracy: 0, verticalAccuracy: -1, timestamp: date)
         }
         let snapshot = StampSnapshot(capturedAt: date, gpsEnabled: location != nil, mapEnabled: layout.showsMap,
@@ -71,13 +83,10 @@ enum GalleryPhotoActions {
                 }
             }
         }
-        guard let rendered = StampRenderer.render(data, aspect: nil, snapshot: snapshot,
+        guard let rendered = StampRenderer.render(data, aspect: aspect, snapshot: snapshot,
                                                    map: metadata.0, address: metadata.1) else {
             throw CocoaError(.fileWriteUnknown)
         }
-        let stored = try ProcessedFileStore.save(rendered, captureID: captureID, root: root)
-        try? PhotoProfileIndex.register(captureID: captureID, profile: CaptureProfileTag(id: profile.id, name: profile.name),
-                                        captureDate: date, root: root, location: location)
-        return stored
+        return (rendered, location)
     }
 }

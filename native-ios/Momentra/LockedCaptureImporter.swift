@@ -149,14 +149,20 @@ enum LockedCaptureImporter {
             if metadata.profileReviewRequired == true {
                 guard let review = try? LockedCaptureReviewStore.read(id, root: root),
                       review.capturedAt == metadata.capturedAt, review.aspect == metadata.captureAspect,
-                      review.original == originalHash, review.processed == stampedHash else { return false }
+                      review.original == originalHash, review.processed == stampedHash,
+                      review.location == metadata.location,
+                      (try? CloudFileFingerprint.read(root.appendingPathComponent("Originals").appendingPathComponent(name))) == originalHash,
+                      LockedCaptureReviewStore.sourceProcessedIsPreserved(review, root: root) else { return false }
             }
             if let plan = metadata.archivePlan, !plan.deliveries.isEmpty {
                 guard let item, item.plan.deliveries.map(\.destination) == plan.deliveries.map(\.destination),
                       item.plan.keepLocal == plan.keepLocal,
                       item.plan.keepsOriginal == plan.keepsOriginal else { return false }
             }
-            if let item, item.cleanupStarted {
+            if metadata.profileReviewRequired == true {
+                // A confirmed review keeps the prior processed bytes in its
+                // journal; the original session can then be invalidated safely.
+            } else if let item, item.cleanupStarted {
                 guard item.original == originalHash, item.stamped == stampedHash else { return false }
             } else {
                 guard (try? CloudFileFingerprint.read(root.appendingPathComponent("Originals").appendingPathComponent(name))) == originalHash,

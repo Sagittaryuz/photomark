@@ -26,6 +26,8 @@ final class LockedCaptureMetadataTests: XCTestCase {
         object.removeValue(forKey: "cloudOwnerHash")
         object.removeValue(forKey: "layoutData")
         object.removeValue(forKey: "hasLogo")
+        object.removeValue(forKey: "showsGrid")
+        object.removeValue(forKey: "mirrorFrontPhoto")
         let legacy = try JSONDecoder().decode(MomentraCaptureContext.self, from: JSONSerialization.data(withJSONObject: object))
         XCTAssertNil(legacy.profileID)
         XCTAssertNil(legacy.profileName)
@@ -34,6 +36,8 @@ final class LockedCaptureMetadataTests: XCTestCase {
         XCTAssertNil(legacy.hasLogo)
         XCTAssertNil(legacy.requiresUnlockedProfileResolution)
         XCTAssertNil(legacy.profileScope)
+        XCTAssertNil(legacy.showsGrid)
+        XCTAssertNil(legacy.mirrorFrontPhoto)
         XCTAssertNil(LockedProfileResolutionPolicy.verifiedCaptureContext(legacy))
         XCTAssertNil(LockedProfileResolutionPolicy.verifiedCaptureContext(nil))
     }
@@ -48,11 +52,13 @@ final class LockedCaptureMetadataTests: XCTestCase {
             compact: false, position: "bottom", horizontal: "auto", longDate: false, fontStyle: "system",
             aspect: "4:3", saveToPhotos: false, profileID: UUID(), profileName: "Padrão",
             cloudOwnerHash: CloudCaptureQueue.ownerHash("person-a"), layoutData: layoutData,
-            requiresUnlockedProfileResolution: true)
+            requiresUnlockedProfileResolution: true, showsGrid: true, mirrorFrontPhoto: true)
         let encoded = try JSONEncoder().encode(context)
         XCTAssertLessThan(encoded.count, 4096)
         let decoded = try JSONDecoder().decode(MomentraCaptureContext.self, from: encoded)
         XCTAssertEqual(decoded.requiresUnlockedProfileResolution, true)
+        XCTAssertEqual(decoded.showsGrid, true)
+        XCTAssertEqual(decoded.mirrorFrontPhoto, true)
         XCTAssertNil(LockedProfileResolutionPolicy.verifiedCaptureContext(decoded))
         let recovered = try JSONDecoder().decode(StampLayout.self, from: XCTUnwrap(decoded.layoutData))
         XCTAssertEqual(recovered.mode, .separate)
@@ -110,7 +116,8 @@ final class LockedCaptureMetadataTests: XCTestCase {
         try original.write(to: session.appendingPathComponent(name))
         try output.write(to: processed.appendingPathComponent(name))
         let metadata = LockedCaptureMetadata(captureID: id, capturedAt: Date(timeIntervalSince1970: 1234),
-            profileID: nil, profileName: nil, cloudOwnerHash: nil, profileReviewRequired: true, captureAspect: "4:3")
+            profileID: nil, profileName: nil, cloudOwnerHash: nil, profileReviewRequired: true, captureAspect: "4:3",
+            location: .init(latitude: -17, longitude: -51, accuracy: 10, timestamp: Date(timeIntervalSince1970: 1230)))
         try JSONEncoder().encode(metadata).write(to: metadataDir.appendingPathComponent(id.uuidString + ".json"))
         LockedCaptureImporter.copyFiles(from: session, to: root.appendingPathComponent("Originals"))
         LockedCaptureImporter.copyFiles(from: processed, to: root.appendingPathComponent("Processed"))
@@ -120,6 +127,7 @@ final class LockedCaptureMetadataTests: XCTestCase {
         XCTAssertEqual(review.id, id)
         XCTAssertEqual(review.capturedAt, metadata.capturedAt)
         XCTAssertEqual(review.aspect, "4:3")
+        XCTAssertEqual(review.location, metadata.location)
         XCTAssertTrue(LockedCaptureImporter.sessionIsSafelyImported(session, root: root, allowedCloudOwnerHash: nil))
         XCTAssertNil(PhotoProfileIndex.load(root: root).captures[id])
         XCTAssertTrue(try CloudArchiveJournal(root: root).ids().isEmpty)
@@ -143,6 +151,12 @@ final class LockedCaptureMetadataTests: XCTestCase {
             profileName: "Outra origem", cloudOwnerHash: nil, profileScope: "local",
             profileReviewRequired: true, captureAspect: "4:3")
         XCTAssertFalse(attributed.isValid(for: id))
+        metadata.captureAspect = "4:3"
+        metadata.location = .init(latitude: -91, longitude: 0, accuracy: 3, timestamp: metadata.capturedAt)
+        XCTAssertFalse(metadata.isValid(for: id))
+        metadata.location = .init(latitude: -17, longitude: -51, accuracy: 3,
+                                  timestamp: metadata.capturedAt.addingTimeInterval(-61))
+        XCTAssertFalse(metadata.isValid(for: id))
     }
 
     func testMetadataRejectsInvalidAccountAndBoundsProfileName() {

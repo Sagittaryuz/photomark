@@ -3,7 +3,11 @@ import Foundation
 /// Refreshes immutable organization snapshots separately from local personal profiles.
 @MainActor
 enum BusinessProfileSync {
-    static func refresh(into store: StampProfilesStore, identity: BusinessIdentity = .shared) async {
+    static func refresh(into store: StampProfilesStore) async {
+        await refresh(into: store, identity: .shared)
+    }
+
+    static func refresh(into store: StampProfilesStore, identity: BusinessIdentity) async {
         guard let userID = identity.userID, identity.emailVerified, let api = BusinessAPIClient.configured() else { return }
         do {
             let token = try await identity.verifiedToken(expectedUserID: userID)

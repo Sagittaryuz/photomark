@@ -62,6 +62,29 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["camera.profile.select"].waitForExistence(timeout: 15))
     }
 
+    func testLockedPhotoReviewCanCancelAndConfirmPersonalWithoutAStamp() {
+        let app = XCUIApplication()
+        app.launchArguments += ["--test-locked-review"]
+        app.launch()
+        let capture = app.buttons["locked.review.item"]
+        XCTAssertTrue(capture.waitForExistence(timeout: 20))
+        capture.tap()
+        let personal = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Padrão")).firstMatch
+        XCTAssertTrue(personal.waitForExistence(timeout: 10))
+        personal.tap()
+        XCTAssertTrue(app.staticTexts["Somente neste aparelho"].waitForExistence(timeout: 5))
+        let confirm = app.buttons["Confirmar perfil e destino"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        confirm.tap()
+        app.buttons["Cancelar"].tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        let local = app.buttons["Confirmar neste aparelho"]
+        XCTAssertTrue(local.waitForExistence(timeout: 5))
+        local.tap()
+        XCTAssertTrue(app.staticTexts["Nenhuma foto aguardando confirmação."].waitForExistence(timeout: 20))
+    }
+
     func testCameraProfileTapCyclesAndHoldKeepsSelection() {
         let app = XCUIApplication()
         app.launchArguments += ["--test-profile-cycle"]

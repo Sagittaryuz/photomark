@@ -24,6 +24,8 @@ private struct LockedCameraScreen: View {
     @State private var aspect: PhotoAspect = .standard
     @State private var openingApplication = false
     @State private var showOptions = false
+    @State private var showGrid = false
+    @State private var mirrorFrontPhoto = false
     @State private var optionsDetent: PresentationDetent = PhotomarkControlMetrics.compactTray
     @State private var timerSeconds = 0
     @State private var countdown = 0
@@ -34,7 +36,7 @@ private struct LockedCameraScreen: View {
     @State private var shutterCenterX: CGFloat?
 
     private var cameraOptionsActive: Bool {
-        flash != .off || timerSeconds > 0 || aspect != .standard
+        flash != .off || timerSeconds > 0 || aspect != .standard || showGrid || mirrorFrontPhoto
     }
 
     var body: some View {
@@ -49,8 +51,18 @@ private struct LockedCameraScreen: View {
                               onCaptureRotation: camera.updateCaptureRotation, focus: camera.focus,
                               focusHapticIntensity: rawContext?.hapticFocusIntensity)
                     .frame(width: frame.width, height: frame.height).clipped()
+                    .overlay { if showGrid { CameraGrid().allowsHitTesting(false) } }
                     .overlay(alignment: context?.position == "top" ? .top : .bottom) {
                         stampPreview.allowsHitTesting(false)
+                    }
+                    .overlay(alignment: .bottom) {
+                        if contextLoaded && context == nil {
+                            Text("Sem perfil ou carimbo · confirme após desbloquear")
+                                .font(.caption.weight(.medium)).multilineTextAlignment(.center)
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(.black.opacity(0.75), in: Capsule())
+                                .padding(8).allowsHitTesting(false)
+                        }
                     }
                     .position(x: frame.midX, y: frame.midY)
                 VStack(spacing: 0) {
@@ -144,9 +156,13 @@ private struct LockedCameraScreen: View {
         .task {
             rawContext = try? await MomentraCaptureIntent.appContext
             aspect = PhotoAspect(rawValue: rawContext?.aspect ?? "") ?? .standard
+            showGrid = rawContext?.showsGrid ?? false
+            mirrorFrontPhoto = rawContext?.mirrorFrontPhoto ?? false
             context = LockedProfileResolutionPolicy.verifiedCaptureContext(rawContext)
             contextLoaded = true
-            location.startIfAuthorized(context?.gpsEnabled == true)
+            // GPS is an independent capture preference; it is never used to
+            // infer an unverified profile or choose a cloud destination.
+            location.startIfAuthorized(rawContext?.gpsEnabled == true)
             camera.start()
         }
         .onDisappear { countdownTask?.cancel(); camera.stop(); location.stop() }
@@ -252,11 +268,29 @@ private struct LockedCameraScreen: View {
                             }
                         } label: { CameraOptionLabel(title: "Proporção", symbol: "aspectratio", active: aspect != .standard) }
                         .disabled(camera.capturing || countdown > 0 || openingApplication)
+                        Button { showGrid.toggle() } label: {
+                            CameraOptionLabel(title: "Grade", symbol: "grid", active: showGrid)
+                        }
+                        .accessibilityValue(showGrid ? "Ativada" : "Desativada")
+                        Button { mirrorFrontPhoto.toggle() } label: {
+                            CameraOptionLabel(title: "Espelhar frontal", symbol: "arrow.left.and.right", active: mirrorFrontPhoto)
+                        }
+                        .disabled(camera.capturing || countdown > 0 || openingApplication)
+                        .accessibilityLabel("Espelhar câmera frontal")
+                        .accessibilityValue(mirrorFrontPhoto ? "Ativado" : "Desativado")
                     }.padding(.horizontal, 16).padding(.top, 8)
-                    Text("Outras opções ficam disponíveis ao desbloquear o iPhone.")
+                    Text("Alterações de grade e espelhamento valem nesta sessão. Outras opções ficam disponíveis ao desbloquear o iPhone.")
                         .font(.footnote).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16).padding(.bottom, 24)
+                        .padding(.horizontal, 16).padding(.top, 16)
+                    Button("Abrir câmera completa") {
+                        showOptions = false
+                        openApplication(destination: LockedCameraLaunchRoute.camera)
+                    }
+                    .accessibilityHint("Desbloqueia o iPhone para acessar todas as opções")
+                    .disabled(openingApplication || camera.capturing || countdown > 0)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.bottom, 24)
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -358,6 +392,6 @@ private struct LockedCameraScreen: View {
             contextLoaded: contextLoaded, openingApplication: openingApplication,
             showingOptions: showOptions) else { return }
         camera.capture(directory: session.sessionContentURL, context: context, location: location.location,
-                       heading: location.heading, aspect: aspect, flash: flash)
+                       heading: location.heading, aspect: aspect, flash: flash, mirrorFrontPhoto: mirrorFrontPhoto)
     }
 }

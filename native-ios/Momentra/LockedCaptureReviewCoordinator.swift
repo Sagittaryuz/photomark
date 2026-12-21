@@ -1,0 +1,83 @@
+import CoreLocation
+import Foundation
+
+/// A confirmed review uses the same renderer and business journal as ordinary
+/// captures. It never assigns an unreviewed photo or starts an RDO.
+@MainActor
+enum LockedCaptureReviewCoordinator {
+    typealias Validator = (LockedCaptureReviewStore.Decision) async throws -> Void
+
+    static func validate(_ choice: LockedCaptureReviewStore.Decision, profiles: StampProfilesStore,
+                         identity suppliedIdentity: BusinessIdentity? = nil) async throws {
+        let identity = suppliedIdentity ?? .shared
+        guard choice.valid else { throw CocoaError(.fileWriteInvalidFileName) }
+        if choice.scope == "local" {
+            guard choice.target == nil, profiles.profiles.contains(where: { $0.id == choice.profile.id }),
+                  choice.profile.id != profiles.personalID || !choice.stamp else {
+                throw CocoaError(.fileWriteNoPermission)
+            }
+            return
+        }
+        guard let target = choice.target, identity.emailVerified, identity.userID == target.userID,
+              profiles.organizationIdentityUserID == target.userID,
+              profiles.organizationProfiles.contains(where: { $0.id == target.organizationID }),
+              let api = BusinessAPIClient.configured() else { throw BusinessAPIClient.Failure.unauthorized }
+        let token = try await identity.verifiedToken(expectedUserID: target.userID)
+        let organizations = try await api.myOrganizations(token: token).organizations
+        guard !Task.isCancelled, identity.emailVerified, identity.userID == target.userID,
+              profiles.organizationIdentityUserID == target.userID,
+              let organization = organizations.first(where: { UUID(uuidString: $0.id) == target.organizationID }),
+              organization.profileReady == true, organization.captureReady == true,
+              (organization.storageProvider ?? .oneDrive) == target.provider,
+              organization.storageIdentity == target.storageIdentity else {
+            throw BusinessAPIClient.Failure.unauthorized
+        }
+    }
+
+    static func resolve(_ id: UUID, choice: LockedCaptureReviewStore.Decision, personalID: UUID,
+                        root: URL, validate: Validator) async throws {
+        try Task.checkCancellation()
+        try await validate(choice)
+        try Task.checkCancellation()
+        var record = try LockedCaptureReviewStore.begin(id, decision: choice, personalID: personalID, root: root)
+        if record.completed == true { return }
+        let capturedLocation = record.location.map {
+            CLLocation(coordinate: CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude),
+                       altitude: 0, horizontalAccuracy: $0.accuracy, verticalAccuracy: -1, timestamp: $0.timestamp)
+        }
+        if record.result == nil {
+            let bytes: Data
+            if choice.stamp {
+                guard let aspect = PhotoAspect(rawValue: record.aspect) else { throw CocoaError(.fileReadCorruptFile) }
+                bytes = try await GalleryPhotoActions.renderWithStamp(
+                    url: LockedCaptureReviewStore.originalURL(id, root: root), date: record.capturedAt,
+                    profile: choice.profile, capturedLocation: capturedLocation, aspect: aspect).data
+            } else {
+                bytes = try Data(contentsOf: LockedCaptureReviewStore.processedURL(id, root: root), options: .mappedIfSafe)
+            }
+            try Task.checkCancellation()
+            try await validate(choice)
+            try Task.checkCancellation()
+            record = try LockedCaptureReviewStore.stage(id, bytes: bytes, root: root)
+        }
+        try await validate(choice)
+        try Task.checkCancellation()
+        record = try LockedCaptureReviewStore.applyStaged(id, root: root)
+        let tag = CaptureProfileTag(id: choice.profile.id, name: String(choice.profile.name.prefix(60)),
+            organizationID: choice.target?.organizationID, scope: choice.scope)
+        try PhotoProfileIndex.registerReviewed(captureID: id, profile: tag, captureDate: record.capturedAt,
+                                               root: root, location: capturedLocation)
+        if let target = choice.target {
+            let journal = BusinessArchiveJournal(root: root)
+            try journal.enqueue(id: id, date: record.capturedAt, originalExtension: "jpg",
+                source: LockedCaptureReviewStore.originalURL(id, root: root), target: target, profile: tag)
+            try journal.markReady(id: id, stampedSource: LockedCaptureReviewStore.processedURL(id, root: root))
+        }
+        try LockedCaptureReviewStore.complete(id, root: root)
+        NotificationCenter.default.post(name: .momentraLocalCaptureChanged, object: nil)
+        if choice.target != nil {
+            CloudBackgroundScheduler.scheduleIfNeeded()
+            NotificationCenter.default.post(name: .momentraCloudCaptureStaged, object: nil)
+        }
+    }
+}

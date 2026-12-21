@@ -20,6 +20,8 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
     private var capturedAt = Date()
     private var captureAspect: PhotoAspect = .standard
     private var captureRotation: CGFloat = 0
+    private var sessionGeneration = UUID()
+    private var capturedGeneration = UUID()
     @Published var activeDevice: AVCaptureDevice?
     @Published var zoomOptions: [CGFloat] = []
     @Published var selectedZoom: CGFloat = 1
@@ -86,6 +88,8 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
 
     func stop() {
         ready = false
+        sessionGeneration = UUID()
+        sessionThumbnail = nil
         queue.async { if self.session.isRunning { self.session.stopRunning() } }
     }
 
@@ -164,19 +168,26 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
     }
 
     func capture(directory: URL, context: MomentraCaptureContext?, location: CLLocation?, heading: CLHeading?,
-                 aspect: PhotoAspect, flash: AVCaptureDevice.FlashMode) {
+                 aspect: PhotoAspect, flash: AVCaptureDevice.FlashMode, mirrorFrontPhoto: Bool) {
         guard ready, !capturing else { return }
         capturing = true
         let requestedAt = Date()
+        let generation = sessionGeneration
         queue.async {
             self.destination = directory
             self.stampContext = context
             self.capturedLocation = location
             self.capturedHeading = heading
             self.capturedAt = requestedAt
+            self.capturedGeneration = generation
             self.captureAspect = aspect
             if let connection = self.output.connection(with: .video), connection.isVideoRotationAngleSupported(self.captureRotation) {
                 connection.videoRotationAngle = self.captureRotation
+            }
+            if let connection = self.output.connection(with: .video), connection.isVideoMirroringSupported {
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = LockedCameraCapturePolicy.shouldMirrorPhoto(
+                    frontFacing: self.device?.position == .front, enabled: mirrorFrontPhoto)
             }
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
             if self.output.supportedFlashModes.contains(flash) { settings.flashMode = flash }
@@ -199,6 +210,7 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
             let location = self.capturedLocation
             let heading = self.capturedHeading
             let date = self.capturedAt
+            let generation = self.capturedGeneration
             let aspect = self.captureAspect
             DispatchQueue.main.async { self.capturing = false }
             self.processing.async {
@@ -207,13 +219,14 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
                     return
                 }
                 self.processPhoto(jpeg, in: directory, context: context, location: location,
-                                  heading: heading, capturedAt: date, aspect: aspect)
+                                  heading: heading, capturedAt: date, aspect: aspect, generation: generation)
             }
         }
     }
 
     private func processPhoto(_ jpeg: Data, in directory: URL, context: MomentraCaptureContext?,
-                              location: CLLocation?, heading: CLHeading?, capturedAt: Date, aspect: PhotoAspect) {
+                              location: CLLocation?, heading: CLHeading?, capturedAt: Date, aspect: PhotoAspect,
+                              generation: UUID) {
         let captureID = UUID()
         let id = captureID.uuidString
         do { try jpeg.write(to: directory.appendingPathComponent(id).appendingPathExtension("jpg"), options: .atomic) }
@@ -222,11 +235,18 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
         do {
             let metadataDir = directory.appendingPathComponent("Metadata", isDirectory: true)
             try FileManager.default.createDirectory(at: metadataDir, withIntermediateDirectories: true)
+            let pendingLocation: LockedCaptureMetadata.Location? = {
+                guard context == nil, let location, location.horizontalAccuracy >= 0,
+                      CLLocationCoordinate2DIsValid(location.coordinate),
+                      abs(location.timestamp.timeIntervalSince(capturedAt)) <= 60 else { return nil }
+                return .init(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude,
+                             accuracy: location.horizontalAccuracy, timestamp: location.timestamp)
+            }()
             let metadata = LockedCaptureMetadata(captureID: captureID, capturedAt: capturedAt,
                 profileID: context?.profileID, profileName: context?.profileName,
                 cloudOwnerHash: context?.cloudOwnerHash, archivePlan: context?.archivePlan,
                 profileScope: context?.profileScope, profileReviewRequired: context == nil ? true : nil,
-                captureAspect: context == nil ? aspect.rawValue : nil)
+                captureAspect: context == nil ? aspect.rawValue : nil, location: pendingLocation)
             guard metadata.isValid(for: captureID) else { throw CocoaError(.fileWriteInvalidFileName) }
             try JSONEncoder().encode(metadata).write(to: metadataDir.appendingPathComponent(id).appendingPathExtension("json"), options: .atomic)
             canScheduleCloud = metadata.archivePlan?.deliveries.isEmpty == false
@@ -257,7 +277,9 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
             return
         }
         if let thumbnail = LockedCaptureThumbnail.make(from: stamped) {
-            DispatchQueue.main.async { self.sessionThumbnail = thumbnail }
+            DispatchQueue.main.async {
+                if self.sessionGeneration == generation { self.sessionThumbnail = thumbnail }
+            }
         }
         if canScheduleCloud {
             let request = BGProcessingTaskRequest(identifier: LockedCaptureMetadata.cloudTaskIdentifier)

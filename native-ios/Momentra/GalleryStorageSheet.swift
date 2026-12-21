@@ -122,7 +122,7 @@ struct GalleryStorageSheet: View {
             progress = state
             let maintenance = GalleryStorageTransfer.Maintenance()
             for (index, row) in batch.rows.enumerated() where !done.contains(row.id) {
-                func recordIssue(_ reason: String) {
+                @MainActor func recordIssue(_ reason: String) {
                     issues.append(.init(id: row.id, position: index + 1, reason: reason))
                 }
                 do {

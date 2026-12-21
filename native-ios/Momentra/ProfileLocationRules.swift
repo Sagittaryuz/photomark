@@ -367,7 +367,7 @@ struct ProfileLocationSettingsView: View {
     @State private var hasConflict = false
 
     init(profile: StampProfile, choices: [StampProfilesStore.ScopedProfile], scope: StampProfilesStore.Scope,
-         currentLocation: CLLocation?, rules: ProfileLocationRules = .shared, canSave: @escaping () -> Bool = { true }) {
+         currentLocation: CLLocation?, rules: ProfileLocationRules, canSave: @escaping () -> Bool = { true }) {
         self.profile = profile; self.choices = choices; self.currentLocation = currentLocation; self.rules = rules
         self.canSave = canSave
         let ref = StampProfilesStore.Reference(id: profile.id, scope: scope)

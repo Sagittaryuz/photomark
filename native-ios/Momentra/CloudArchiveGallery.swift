@@ -726,9 +726,10 @@ fileprivate final class ArchiveGalleryImages: ObservableObject {
         let bytes: Data?
         if destination.provider == .googleDrive { bytes = try? await googleThumbnail(photo, token: token) }
         else { bytes = try? await OneDriveArchive().thumbnail(id: photo.id, accessToken: token) }
+        let gridPixels = Self.gridPixels
         guard let bytes,
               let bitmap = await Task.detached(priority: .utility, operation: {
-                  Self.downsample(CGImageSourceCreateWithData(bytes as CFData, nil), pixels: Self.gridPixels)
+                  Self.downsample(CGImageSourceCreateWithData(bytes as CFData, nil), pixels: gridPixels)
               }).value else { return nil }
         return bitmap
     }

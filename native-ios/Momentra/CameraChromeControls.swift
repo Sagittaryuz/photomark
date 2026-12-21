@@ -30,6 +30,21 @@ struct CameraGalleryPlaceholder: View {
     }
 }
 
+struct CameraGrid: View {
+    var body: some View {
+        GeometryReader { geometry in
+            Path { path in
+                for index in 1...2 {
+                    let x = geometry.size.width * CGFloat(index) / 3
+                    let y = geometry.size.height * CGFloat(index) / 3
+                    path.move(to: CGPoint(x: x, y: 0)); path.addLine(to: CGPoint(x: x, y: geometry.size.height))
+                    path.move(to: CGPoint(x: 0, y: y)); path.addLine(to: CGPoint(x: geometry.size.width, y: y))
+                }
+            }.stroke(.white.opacity(0.5), lineWidth: 0.5)
+        }
+    }
+}
+
 struct CameraOptionLabel: View {
     let title: String
     let symbol: String
