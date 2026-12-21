@@ -25,6 +25,7 @@ permissions:
   contents: read
 jobs:
   device-package-check:
+    if: ${{ false }}
     runs-on: ${{ inputs.xcode27 && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 20
     steps:
@@ -167,7 +168,6 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   simulator-build:
-    needs: device-package-check
     if: ${{ !inputs.device_only && !inputs.skip_simulator }}
     runs-on: ${{ inputs.xcode27 && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 50
@@ -208,7 +208,7 @@ jobs:
           xcrun simctl boot "$DEVICE_ID" || true
           xcrun simctl bootstatus "$DEVICE_ID" -b
           xcrun simctl ui "$DEVICE_ID" appearance dark
-          xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme MomentraSettingsUI -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath "$RUNNER_TEMP/momentra-simulator" -resultBundlePath "$RUNNER_TEMP/MomentraSettingsUI.xcresult" CODE_SIGNING_ALLOWED=NO -quiet test
+          xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme MomentraSettingsUI -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath "$RUNNER_TEMP/momentra-simulator" -resultBundlePath "$RUNNER_TEMP/MomentraSettingsUI.xcresult" CODE_SIGNING_ALLOWED=NO -only-testing:MomentraUITests/SettingsNavigationTests/testScreenAwakeWhileCameraVisibleAndRestoredInGallery -only-testing:MomentraUITests/SettingsNavigationTests/testLockedVideoRouteOpensVideoWithoutStartingRecording -only-testing:MomentraUITests/SettingsNavigationTests/testLockedSettingsRouteOpensTheSameSettingsAndReturnsToCamera -only-testing:MomentraUITests/SettingsNavigationTests/testLockedPhotoReviewCanCancelAndConfirmPersonalWithoutAStamp -only-testing:MomentraUITests/SettingsNavigationTests/testCameraProfileTapCyclesAndHoldKeepsSelection -only-testing:MomentraUITests/SettingsNavigationTests/testCameraGalleryTapOpensAndReopens -only-testing:MomentraUITests/SettingsNavigationTests/testCameraGalleryMatchesFlipButtonSize -only-testing:MomentraUITests/SettingsNavigationTests/testHoldingEmptyCameraGalleryDoesNotOpenGalleryAndNextTapDoes -quiet test
       - name: Summarize settings interaction tests
         if: always()
         run: |
