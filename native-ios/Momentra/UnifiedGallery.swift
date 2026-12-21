@@ -661,16 +661,17 @@ struct OriginalsView: View {
     }
 
     private func galleryGrid() -> some View {
-        GalleryGrid(groups: projection.sections, selecting: $selecting, selected: $selected, columns: $columns,
+        let older: (() -> Void)? = tab == .captures && projection.hasOlderItems ? { showOlderCaptures() } : nil
+        let refresh: (() -> Void)? = tab == .captures ? { refreshFromEnd() } : nil
+        return GalleryGrid<GalleryCaptureRow, AnyView>(groups: projection.sections, selecting: $selecting, selected: $selected, columns: $columns,
                     contentVersion: projectionVersion, newestScrollRequest: scrollRequest,
                     bottomInset: galleryFooterHeight,
-                    tile: captureTile, open: openRow, canSelect: { $0.ordinaryItem != nil || selecting },
+                    tile: { AnyView(captureTile($0)) }, open: openRow, canSelect: { $0.ordinaryItem != nil || selecting },
                     longPress: { row in
                         pane = row.ordinaryItem != nil && !protectedSelection ? .shareSelection : .selection
                     },
                     dragItems: { makeDragItems($0.compactMap(\.ordinaryItem)) },
-                    reachedStart: tab == .captures && projection.hasOlderItems ? showOlderCaptures : nil,
-                    reachedEnd: tab == .captures ? refreshFromEnd : nil,
+                    reachedStart: older, reachedEnd: refresh,
                     dragToCamera: trackGridSwipe,
                     userStartedScrolling: { openedAtNewest = false },
                     visibleItems: { ids in if ids != visibleIDs { visibleIDs = ids } })
@@ -679,24 +680,29 @@ struct OriginalsView: View {
 
     @ViewBuilder private func galleryBottomControls(items: [GalleryItem]) -> some View {
         if selecting {
-            GallerySelectionBar(count: selected.count, busy: busy,
-                                review: { pane = .selection }, delete: { confirmBatch = true },
-                                showsActionMenu: true,
-                                selectAll: tab == .captures ? selectAllRows : nil,
-                                storage: tab == .captures ? prepareStorage : nil,
-                                shareAction: { shareSelection(items) }, protectedSelection: protectedSelection,
-                                allowsDelete: !protectedSelection && items.filter { selected.contains($0.id) }
-                                    .allSatisfy { organizationActions.canModify($0) && $0.canTrash },
-                                migrate: migrationAction(items),
-                                deleteAll: bulkAction(items)) {
-                Button { FotomarcoHaptics.play(.gallery); shareSelection(items) } label: { GalleryShareIcon() }
-            }
+            gallerySelectionControls(items: items)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { galleryFooterHeight = $0 }
             .zIndex(1)
         } else {
             footer
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { galleryFooterHeight = $0 }
                 .zIndex(1)
+        }
+    }
+
+    private func gallerySelectionControls(items: [GalleryItem]) -> some View {
+        let selectAll: (() -> Void)? = tab == .captures ? { selectAllRows() } : nil
+        let storage: ((Bool) -> Void)? = tab == .captures ? { offline in prepareStorage(offline) } : nil
+        let allowsDelete = !protectedSelection && items.filter { selected.contains($0.id) }
+            .allSatisfy { organizationActions.canModify($0) && $0.canTrash }
+        let migrate: (() -> Void)? = migrationAction(items)
+        let deleteAll: (() -> Void)? = bulkAction(items)
+        return GallerySelectionBar(count: selected.count, busy: busy,
+                                   review: { pane = .selection }, delete: { confirmBatch = true },
+                                   showsActionMenu: true, selectAll: selectAll, storage: storage,
+                                   shareAction: { shareSelection(items) }, protectedSelection: protectedSelection,
+                                   allowsDelete: allowsDelete, migrate: migrate, deleteAll: deleteAll) {
+            Button { FotomarcoHaptics.play(.gallery); shareSelection(items) } label: { GalleryShareIcon() }
         }
     }
 
