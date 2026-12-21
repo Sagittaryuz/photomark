@@ -106,6 +106,8 @@ jobs:
     steps:
       - name: Check existing Business endpoint without authentication
         run: |
-          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' https://photomark-business-staging.mrpires72.workers.dev/v1/organizations/mine)
-          echo "Anonymous request HTTP $status"
-          test "$status" = 401
+          for route in organizations/mine organizations/synthetic/captures/list organizations/synthetic/owner-archive/list organizations/synthetic/captures/00000000-0000-4000-8000-000000000000/original organizations/synthetic/captures/00000000-0000-4000-8000-000000000000/own-image; do
+            status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "https://photomark-business-staging.mrpires72.workers.dev/v1/$route")
+            echo "Anonymous route $route: HTTP $status"
+            test "$status" = 401
+          done
