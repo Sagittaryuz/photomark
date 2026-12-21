@@ -16,6 +16,7 @@ struct CloudSyncSnapshot: Sendable {
         var verified = 0
         var pending = 0
         var uncertain = 0
+        var localReleasePending = 0
     }
 
     var rows: [Row] = []
@@ -50,6 +51,9 @@ struct CloudSyncSnapshot: Sendable {
         if !rows.contains(where: { $0.id == key }) { rows.append(Row(id: key)) }
         guard let index = rows.firstIndex(where: { $0.id == key }) else { return }
         if capture.finished { rows[index].verified += 1 } else { rows[index].pending += 1 }
+        if capture.keepDeviceCopy == false && capture.deviceCleanupCompleted != true {
+            rows[index].localReleasePending += 1
+        }
     }
 
     static func read(root: URL, userID: String?) -> Self {
@@ -86,17 +90,20 @@ struct CloudSyncOverview: View {
     @ObservedObject private var identity = BusinessIdentity.shared
     @ObservedObject private var background = CloudBackgroundStatus.shared
     @State private var snapshot = CloudSyncSnapshot()
+    @State private var snapshotScope: String?
     @State private var loading = true
     @State private var refreshGeneration = 0
+    private var identityScope: String { "\(identity.userID ?? "")/\(identity.emailVerified)" }
+    private var visibleSnapshot: CloudSyncSnapshot { snapshotScope == identityScope ? snapshot : CloudSyncSnapshot() }
 
     var body: some View {
         Form {
             Section {
-                if loading { ProgressView("Consultando envios…") }
-                else if snapshot.rows.isEmpty && !snapshot.unavailable && snapshot.unreadable == 0 {
+                if loading || snapshotScope != identityScope { ProgressView("Consultando envios…") }
+                else if visibleSnapshot.rows.isEmpty && !visibleSnapshot.unavailable && visibleSnapshot.unreadable == 0 {
                     Text("Nenhum envio registrado neste aparelho.").foregroundStyle(.secondary)
                 }
-                ForEach(snapshot.rows) { row in
+                ForEach(visibleSnapshot.rows) { row in
                     VStack(alignment: .leading, spacing: 5) {
                         Text(title(for: row.id)).font(.headline)
                         Text("\(row.verified) confirmado(s) · \(row.pending) pendente(s)")
@@ -105,9 +112,13 @@ struct CloudSyncOverview: View {
                             Text("\(row.uncertain) envio(s) precisam de conferência antes de tentar novamente.")
                                 .font(.footnote).foregroundStyle(.orange)
                         }
+                        if row.localReleasePending > 0 {
+                            Text("\(row.localReleasePending) cópia(s) interna(s) aguardam confirmação antes de liberar espaço.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
                 }
-                if snapshot.unavailable || snapshot.unreadable > 0 {
+                if visibleSnapshot.unavailable || visibleSnapshot.unreadable > 0 {
                     Text("Alguns registros não puderam ser lidos. Nenhum arquivo foi alterado pelo painel.")
                         .font(.footnote).foregroundStyle(.orange)
                 }
@@ -115,7 +126,7 @@ struct CloudSyncOverview: View {
             footer: { Text("Confirmados são envios com verificação registrada. A lista não representa todas as fotos existentes na nuvem.") }
 
             Section {
-                if snapshot.rows.contains(where: { $0.pending > 0 }), let message = backgroundMessage {
+                if visibleSnapshot.rows.contains(where: { $0.pending > 0 }), let message = backgroundMessage {
                     Text(message).font(.footnote).foregroundStyle(.secondary)
                 }
                 if network.state == .unavailable {
@@ -131,7 +142,7 @@ struct CloudSyncOverview: View {
             }
         }
         .navigationTitle("Sincronização")
-        .task(id: identity.userID) { await refresh() }
+        .task(id: identityScope) { await refresh() }
         .onReceive(NotificationCenter.default.publisher(for: .cloudSyncStatusChanged)) { _ in
             Task { await refresh() }
         }
@@ -169,12 +180,15 @@ struct CloudSyncOverview: View {
         refreshGeneration += 1
         let generation = refreshGeneration
         guard let root = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else {
-            snapshot.unavailable = true; loading = false; return
+            snapshot = CloudSyncSnapshot(); snapshot.unavailable = true; snapshotScope = identityScope; loading = false; return
         }
-        let user = identity.userID
+        let user = identity.emailVerified ? identity.userID : nil
+        let verified = identity.emailVerified
         let next = await Task.detached(priority: .utility) { CloudSyncSnapshot.read(root: root, userID: user) }.value
-        guard !Task.isCancelled, identity.userID == user, refreshGeneration == generation else { return }
+        guard !Task.isCancelled, identity.emailVerified == verified,
+              (verified ? identity.userID : nil) == user, refreshGeneration == generation else { return }
         snapshot = next
+        snapshotScope = identityScope
         loading = false
     }
 }

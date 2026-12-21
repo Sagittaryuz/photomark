@@ -154,23 +154,31 @@ export class BusinessService {
       if (!Array.isArray(records) || records.length > 200 || records.some(record => record.organizationId !== organizationId ||
           record.state !== 'verified' || typeof record.recordId !== 'string' || !record.recordId)) throw new Error('invalid-read');
       const photos = records.filter(record => record.variant === 'stamped' && mayAccessPhoto(identity, org, member, record, 'view'))
-        .map(({ captureId, authorId, filename, createdAt, byteCount }) => ({ captureId, authorId, filename, createdAt, byteCount }));
+        .map(({ captureId, authorId, filename, createdAt, byteCount, sha256 }) => ({ captureId, authorId, filename, createdAt, byteCount,
+          ...(authorId === identity.uid && /^[a-f0-9]{64}$/.test(sha256 ?? '') ? { sha256 } : {}) }));
       return { photos, nextCursor: records.length === 200 ? records[records.length - 1].recordId : '' };
     });
   }
 
-  async readCapture(token, organizationId, captureId, thumbnail) {
+  async readCapture(token, organizationId, captureId, thumbnail, variant = 'stamped', expectedSha256 = null) {
     const identity = await this.verifyToken(token);
     if (!identity?.uid || identity.emailVerified !== true || typeof organizationId !== 'string' || !organizationId ||
         typeof captureId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(captureId) ||
-        typeof thumbnail !== 'boolean') throw new Error('invalid-request');
-    const recordId = `${captureId.toLowerCase()}-stamped`;
+        typeof thumbnail !== 'boolean' || !['stamped', 'original'].includes(variant) ||
+        (variant === 'original' && thumbnail) ||
+        (expectedSha256 !== null && (variant !== 'stamped' || !/^[a-f0-9]{64}$/.test(expectedSha256)))) throw new Error('invalid-request');
+    const recordId = `${captureId.toLowerCase()}-${variant}`;
     const context = async tx => {
       const org = await tx.organization(organizationId), member = await tx.membership(organizationId, identity.uid);
       const capture = await tx.capture(organizationId, recordId);
       const google = capture?.provider === 'google-drive';
       const storage = google ? await tx.googleDriveCredential(organizationId) : await tx.oneDriveCredential(organizationId);
-      if (!mayAccessPhoto(identity, org, member, capture, 'view') || capture.state !== 'verified' || capture.variant !== 'stamped' ||
+      // A raw original is retrievable only by its author, even when an owner
+      // or administrator can view the organization's stamped copy.
+      if (!mayAccessPhoto(identity, org, member, capture, 'view') ||
+          ((variant === 'original' || expectedSha256 !== null) && capture.authorId !== identity.uid) ||
+          (expectedSha256 !== null && capture.sha256 !== expectedSha256) ||
+          capture.state !== 'verified' || capture.variant !== variant ||
           capture.recordId !== recordId || typeof capture.captureId !== 'string' || capture.captureId.toLowerCase() !== captureId.toLowerCase() || !capture.remoteItemId ||
           capture.ownerProviderId !== storage?.providerAccountId ||
           (google ? capture.ownerPermissionId !== storage?.ownerPermissionId || !capture.googleMarker : capture.driveId !== storage?.driveId)) throw new Error('forbidden');

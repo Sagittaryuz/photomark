@@ -24,6 +24,7 @@ actor BusinessArchiveDelivery {
         var visiblePending = 0
         var visibleNeedsAttention = false
         var issues = Set<Issue>()
+        var cleanupCandidates: [UUID] = []
     }
 
     nonisolated static func issue(for error: Error) -> Issue {
@@ -83,6 +84,10 @@ actor BusinessArchiveDelivery {
             for id in try journal.ids() {
                 do {
                     let capture = try journal.read(id)
+                    if capture.keepDeviceCopy == false, capture.deviceCleanupCompleted != true,
+                       Self.visibleToOwner(capture.userID, currentUser: visibleUser, verified: visibleUser != nil) {
+                        summary.cleanupCandidates.append(capture.id)
+                    }
                     if !capture.finished { captures.append(capture) }
                 } catch {
                     summary.pending += 1; summary.needsAttention = true

@@ -69,7 +69,11 @@ enum CloudBackgroundScheduler {
                 // Verify the organization copy before resolving a personal
                 // destination that may refer to the same storage account.
                 let summary = await CloudArchiveDelivery.shared.drain()
-                completion.finish(!Task.isCancelled && summary?.needsAttention == false && business?.needsAttention == false)
+                var cleanupSucceeded = true
+                if !Task.isCancelled, let business, !business.cleanupCandidates.isEmpty {
+                    cleanupSucceeded = (await BusinessCloudOnlyRelease.shared.drain(business.cleanupCandidates))?.pending == 0
+                }
+                completion.finish(!Task.isCancelled && cleanupSucceeded && summary?.needsAttention == false && business?.needsAttention == false)
             }
             processing.expirationHandler = {
                 work.cancel()
@@ -85,7 +89,10 @@ enum CloudBackgroundScheduler {
             (try? journal.ids().contains(where: { (try? journal.read($0).finished) != true })) ?? true
         } ?? true
         let businessPending = business.map { journal in
-            (try? journal.ids().contains(where: { (try? journal.read($0).finished) != true })) ?? true
+            (try? journal.ids().contains(where: { id in
+                guard let item = try? journal.read(id) else { return true }
+                return !item.finished || (item.keepDeviceCopy == false && item.deviceCleanupCompleted != true)
+            })) ?? true
         } ?? true
         guard personalPending || businessPending else { return }
         let request = BGProcessingTaskRequest(identifier: identifier)
@@ -107,7 +114,10 @@ enum CloudBackgroundScheduler {
             try? journal.ids().contains(where: { (try? journal.read($0).finished) != true })
         }
         let businessPending: Bool? = (try? BusinessArchiveJournal.documents()).flatMap { journal in
-            try? journal.ids().contains(where: { (try? journal.read($0).finished) != true })
+            try? journal.ids().contains(where: { id in
+                guard let item = try? journal.read(id) else { return true }
+                return !item.finished || (item.keepDeviceCopy == false && item.deviceCleanupCompleted != true)
+            })
         }
         guard CloudBackgroundPolicy.mayCancel(personalPending: personalPending, businessPending: businessPending) else { return }
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)

@@ -33,6 +33,7 @@ struct BusinessAPIClient {
         let filename: String
         let createdAt: Int64
         let byteCount: Int64
+        var sha256: String? = nil
         var id: String { captureId }
         var date: Date { Date(timeIntervalSince1970: Double(createdAt) / 1000) }
     }
@@ -203,7 +204,7 @@ struct BusinessAPIClient {
         provider == .googleDrive ? "google-captures" : "captures"
     }
 
-    struct ArchiveLocation: Codable, Equatable {
+    struct ArchiveLocation: Codable, Equatable, Sendable {
         let latitude: Double
         let longitude: Double
     }
@@ -268,12 +269,71 @@ struct BusinessAPIClient {
         return try await post(path: ["v1", "organizations", try Self.id(organizationID), "captures", "list"], values: ["cursor": cursor], token: token)
     }
 
+    /// Match a device reference against the authenticated organization's
+    /// current membership, storage binding and complete paginated catalog.
+    func confirmsOwnCapture(_ reference: BusinessCloudOnlyReference, token: String) async throws -> Bool {
+        guard reference.valid else { return false }
+        let organizationID = reference.organizationID.uuidString.lowercased()
+        let organizations = try await myOrganizations(token: token).organizations
+        guard let organization = organizations.first(where: { UUID(uuidString: $0.id) == reference.organizationID }),
+              organization.profileReady == true, organization.captureReady == true,
+              ["owner", "administrator", "member"].contains(organization.role),
+              organization.storageProvider == reference.provider,
+              CloudStorageIdentity.compare(organization.storageIdentity, reference.storageIdentity) == .same else { return false }
+        var cursor = "", seen = Set<String>(), matches = 0
+        repeat {
+            try Task.checkCancellation()
+            let page = try await listTeamPhotos(organizationID: organizationID, cursor: cursor, token: token)
+            guard page.photos.count <= 200 else { throw Failure.invalidResponse }
+            for photo in page.photos where UUID(uuidString: photo.captureId) == reference.id {
+                guard photo.authorId == reference.userID, photo.byteCount == reference.stamped.byteCount,
+                      photo.sha256 == reference.stamped.sha256 else { return false }
+                matches += 1
+            }
+            cursor = page.nextCursor
+            guard cursor.isEmpty || seen.insert(cursor).inserted else { throw Failure.invalidResponse }
+        } while !cursor.isEmpty
+        return matches == 1
+    }
+
     func teamPhotoData(organizationID: String, captureID: String, thumbnail: Bool, token: String) async throws -> Data {
         guard UUID(uuidString: captureID) != nil else { throw Failure.invalidRequest }
         let (data, response) = try await send(path: ["v1", "organizations", try Self.id(organizationID), "captures", captureID,
                                                     thumbnail ? "thumbnail" : "image"], body: Data("{}".utf8), token: token)
         guard response.mimeType?.lowercased() == "image/jpeg", !data.isEmpty,
               data.count <= (thumbnail ? 2_000_000 : 80_000_000) else { throw Failure.invalidResponse }
+        return data
+    }
+
+    /// Only the server-authorized author may read this variant. Callers must
+    /// compare it against the frozen capture before considering local cleanup.
+    func ownCaptureOriginal(organizationID: String, captureID: UUID, expected: CloudFileFingerprint,
+                            token: String) async throws -> Data {
+        guard (1...80_000_000).contains(expected.byteCount), expected.sha256.utf8.count == 64,
+              expected.sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+        else { throw Failure.invalidRequest }
+        let (data, response) = try await send(path: ["v1", "organizations", try Self.id(organizationID), "captures",
+                                                    captureID.uuidString.lowercased(), "original"],
+                                              body: Data("{}".utf8), token: token)
+        guard response.mimeType?.lowercased() == "application/octet-stream", Int64(data.count) == expected.byteCount,
+              SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == expected.sha256
+        else { throw Failure.invalidResponse }
+        return data
+    }
+
+    func ownStampedCapture(_ reference: BusinessCloudOnlyReference, thumbnail: Bool, token: String) async throws -> Data {
+        guard reference.valid else { throw Failure.invalidRequest }
+        let body = try JSONEncoder().encode(["sha256": reference.stamped.sha256])
+        let (data, response) = try await send(path: ["v1", "organizations", reference.organizationID.uuidString.lowercased(),
+            "captures", reference.id.uuidString.lowercased(), thumbnail ? "own-thumbnail" : "own-image"], body: body, token: token)
+        guard response.mimeType?.lowercased() == "image/jpeg", !data.isEmpty else { throw Failure.invalidResponse }
+        if thumbnail {
+            guard data.count <= 2_000_000 else { throw Failure.invalidResponse }
+        } else {
+            guard Int64(data.count) == reference.stamped.byteCount,
+                  SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == reference.stamped.sha256
+            else { throw Failure.invalidResponse }
+        }
         return data
     }
 

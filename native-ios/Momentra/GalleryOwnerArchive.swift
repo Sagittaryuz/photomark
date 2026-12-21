@@ -7,9 +7,11 @@ struct GalleryArchiveRequest: Equatable {
     let organizations: Set<UUID>
     let refresh: Int
     let activation: Int
+    let provider: CloudDeliveryPlan.Provider?
 
     init?(user: String?, verified: Bool, profileUser: String?, profiles: Set<UUID>,
-          selected: UUID?, corporate: Bool, eligible: Bool, refresh: Int, activation: Int) {
+          selected: UUID?, corporate: Bool, eligible: Bool, refresh: Int, activation: Int,
+          provider: CloudDeliveryPlan.Provider? = nil) {
         guard eligible, verified, let user, !user.isEmpty, user == profileUser,
               !profiles.isEmpty, selected == nil || corporate else { return nil }
         if let selected {
@@ -19,6 +21,7 @@ struct GalleryArchiveRequest: Equatable {
         owner = user
         self.refresh = refresh
         self.activation = activation
+        self.provider = provider
     }
 
     // Manual refresh changes only the request generation. Activation, owner
@@ -29,7 +32,7 @@ struct GalleryArchiveRequest: Equatable {
 
     func sharesScope(with previous: Self?) -> Bool {
         guard let previous else { return false }
-        return owner == previous.owner && organizations == previous.organizations
+        return owner == previous.owner && organizations == previous.organizations && provider == previous.provider
     }
 
     func accepts(_ response: Self, currentLoad: UUID, responseLoad: UUID) -> Bool {
@@ -38,9 +41,19 @@ struct GalleryArchiveRequest: Equatable {
 
     func permits(_ organization: BusinessAPIClient.OrganizationSummary) -> Bool {
         guard let id = UUID(uuidString: organization.id), organizations.contains(id),
-              organization.profileReady == true else { return false }
+              organization.profileReady == true, provider == nil || provider == .googleDrive else { return false }
         return BusinessGalleryScope(organization: organization, viewerID: owner)
             .allowsPrivate(currentUser: owner, author: owner)
+    }
+
+    func permitsBusiness(_ organization: BusinessAPIClient.OrganizationSummary) -> Bool {
+        guard let id = UUID(uuidString: organization.id), organizations.contains(id),
+              organization.profileReady == true, organization.captureReady == true,
+              ["owner", "administrator", "member"].contains(organization.role),
+              let storageProvider = organization.storageProvider,
+              provider == nil || provider == storageProvider,
+              CloudStorageIdentity.compare(organization.storageIdentity, organization.storageIdentity) == .same else { return false }
+        return true
     }
 }
 
@@ -48,12 +61,29 @@ struct GalleryOwnerPhoto: Identifiable {
     let organization: String
     let owner: String
     let photo: BusinessAPIClient.ArchivePhoto
+    var business: BusinessCloudOnlyReference? = nil
 
-    var id: String { "private/\(owner.utf8.count)/\(owner)/\(organization.lowercased())/\(photo.id.lowercased())" }
+    static func fromBusiness(_ reference: BusinessCloudOnlyReference) -> Self? {
+        guard reference.valid, reference.stamped.byteCount <= Int64(Int.max) else { return nil }
+        let photo = BusinessAPIClient.ArchivePhoto(id: reference.id.uuidString.lowercased(),
+            fileID: "team-\(reference.organizationID.uuidString.lowercased())-\(reference.id.uuidString.lowercased())",
+            bytes: Int(reference.stamped.byteCount), sha256: reference.stamped.sha256,
+            createdAt: Int64(reference.createdAt.timeIntervalSince1970 * 1000), location: reference.location)
+        return Self(organization: reference.organizationID.uuidString.lowercased(), owner: reference.userID,
+                    photo: photo, business: reference)
+    }
+
+    var id: String { "\(business == nil ? "private" : "business")/\(owner.utf8.count)/\(owner)/\(organization.lowercased())/\(photo.id.lowercased())" }
 
     func allowed(by request: GalleryArchiveRequest?) -> Bool {
         guard let request, request.owner == owner, let uuid = UUID(uuidString: organization) else { return false }
-        return request.organizations.contains(uuid)
+        guard request.organizations.contains(uuid) else { return false }
+        if let business {
+            return business.valid && business.userID == owner && business.organizationID == uuid &&
+                business.id.uuidString.lowercased() == photo.id.lowercased() &&
+                (request.provider == nil || request.provider == business.provider)
+        }
+        return request.provider == nil || request.provider == .googleDrive
     }
 
     /// Use an independently available stamped copy, not the private Drive

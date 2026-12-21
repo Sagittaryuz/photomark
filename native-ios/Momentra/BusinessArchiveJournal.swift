@@ -6,6 +6,11 @@ struct BusinessCaptureTarget: Codable, Equatable, Sendable {
     let keepsOriginal: Bool
     var provider: CloudDeliveryPlan.Provider = .oneDrive
     var storageIdentity: String? = nil
+    // Nil is the conservative legacy policy: keep the device copy.
+    var keepDeviceCopy: Bool? = nil
+    // Required when cloud-only is explicitly chosen, even if the value is false.
+    var expectsPersonalQueue: Bool? = nil
+    var expectsPhotoLibraryCopy: Bool? = nil
 }
 
 /// Separate durable copies prevent personal-gallery cleanup from deleting unsent team photos.
@@ -21,11 +26,16 @@ struct BusinessArchiveJournal {
         let keepsOriginal: Bool
         var provider: CloudDeliveryPlan.Provider? = nil
         var storageIdentity: String? = nil
+        var keepDeviceCopy: Bool? = nil
+        var expectsPersonalQueue: Bool? = nil
+        var expectsPhotoLibraryCopy: Bool? = nil
         var effectiveProvider: CloudDeliveryPlan.Provider { provider ?? .oneDrive }
         let original: CloudFileFingerprint?
         var stamped: CloudFileFingerprint?
         var originalVerified = false
         var stampedVerified = false
+        var deviceCleanupStarted: Bool? = nil
+        var deviceCleanupCompleted: Bool? = nil
         var ready: Bool { stamped != nil }
         var finished: Bool { stampedVerified && (!keepsOriginal || originalVerified) }
     }
@@ -43,7 +53,9 @@ struct BusinessArchiveJournal {
                  target: BusinessCaptureTarget, profile: CaptureProfileTag) throws {
         guard profile.id == target.organizationID, !target.userID.isEmpty, target.userID.utf8.count <= 128,
               target.userID.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil,
-              originalExtension.range(of: #"^[a-z0-9]{1,12}$"#, options: .regularExpression) != nil else {
+              originalExtension.range(of: #"^[a-z0-9]{1,12}$"#, options: .regularExpression) != nil,
+              target.keepDeviceCopy != false || (target.expectsPersonalQueue != nil && target.expectsPhotoLibraryCopy != nil && target.keepsOriginal &&
+                  CloudStorageIdentity.compare(target.storageIdentity, target.storageIdentity) == .same) else {
             throw CocoaError(.fileWriteInvalidFileName)
         }
         Self.lock.lock(); defer { Self.lock.unlock() }
@@ -55,7 +67,10 @@ struct BusinessArchiveJournal {
             guard existing.organizationID == target.organizationID, existing.userID == target.userID,
                   existing.createdAt == date, existing.originalExtension == originalExtension,
                   existing.keepsOriginal == target.keepsOriginal, existing.effectiveProvider == target.provider,
-                  existing.storageIdentity == target.storageIdentity else { throw CocoaError(.fileWriteFileExists) }
+                  existing.storageIdentity == target.storageIdentity,
+                  (existing.keepDeviceCopy ?? true) == (target.keepDeviceCopy ?? true),
+                  existing.expectsPersonalQueue == target.expectsPersonalQueue,
+                  existing.expectsPhotoLibraryCopy == target.expectsPhotoLibraryCopy else { throw CocoaError(.fileWriteFileExists) }
             return
         }
         guard let originalName = CloudArchiveFilename.renamed(CloudArchiveFilename.make(captureID: id, capturedAt: date,
@@ -73,7 +88,9 @@ struct BusinessArchiveJournal {
         }
         let capture = Capture(id: id, organizationID: target.organizationID, userID: target.userID, createdAt: date,
             originalExtension: originalExtension, originalName: originalName, stampedName: stampedName,
-            keepsOriginal: target.keepsOriginal, provider: target.provider, storageIdentity: target.storageIdentity, original: fingerprint)
+            keepsOriginal: target.keepsOriginal, provider: target.provider, storageIdentity: target.storageIdentity,
+            keepDeviceCopy: target.keepDeviceCopy, expectsPersonalQueue: target.expectsPersonalQueue,
+            expectsPhotoLibraryCopy: target.expectsPhotoLibraryCopy, original: fingerprint)
         try write(capture)
     }
 
@@ -121,6 +138,42 @@ struct BusinessArchiveJournal {
         else if variant == "stamped", capture.stamped != nil { capture.stampedVerified = true }
         else { throw CocoaError(.fileReadCorruptFile) }
         try write(capture)
+    }
+
+    /// A cleanup may resume after a crash, but only for the exact frozen
+    /// identity and fingerprints that were verified by the caller.
+    func beginDeviceCleanup(_ expected: Capture) throws -> Capture {
+        Self.lock.lock(); defer { Self.lock.unlock() }
+        var current = try read(expected.id)
+        guard sameDeviceCleanup(current, expected), current.keepDeviceCopy == false,
+              current.expectsPersonalQueue != nil, current.expectsPhotoLibraryCopy != nil, current.keepsOriginal, current.finished,
+              current.original != nil, current.stamped != nil, current.deviceCleanupCompleted != true else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        if current.deviceCleanupStarted != true {
+            current.deviceCleanupStarted = true
+            try write(current)
+        }
+        return current
+    }
+
+    func completeDeviceCleanup(_ expected: Capture) throws {
+        Self.lock.lock(); defer { Self.lock.unlock() }
+        var current = try read(expected.id)
+        guard sameDeviceCleanup(current, expected), current.keepDeviceCopy == false,
+              current.deviceCleanupStarted == true, current.finished else { throw CocoaError(.fileReadCorruptFile) }
+        current.deviceCleanupCompleted = true
+        try write(current)
+    }
+
+    private func sameDeviceCleanup(_ first: Capture, _ second: Capture) -> Bool {
+        first.id == second.id && first.organizationID == second.organizationID && first.userID == second.userID &&
+            first.createdAt == second.createdAt && first.originalExtension == second.originalExtension &&
+            first.effectiveProvider == second.effectiveProvider && first.storageIdentity == second.storageIdentity &&
+            first.keepDeviceCopy == second.keepDeviceCopy && first.expectsPersonalQueue == second.expectsPersonalQueue &&
+            first.expectsPhotoLibraryCopy == second.expectsPhotoLibraryCopy &&
+            first.keepsOriginal == second.keepsOriginal && first.original == second.original && first.stamped == second.stamped &&
+            first.originalVerified == second.originalVerified && first.stampedVerified == second.stampedVerified
     }
 
     func originalURL(_ capture: Capture) -> URL { originalURL(capture.id, ext: capture.originalExtension) }
