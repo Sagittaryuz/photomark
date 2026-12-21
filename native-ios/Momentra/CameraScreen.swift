@@ -1381,7 +1381,7 @@ struct CameraScreen: View {
 
     }
 
-    var body: some View {
+    private var galleryTrackedCamera: some View {
         moreTrackedCamera
         .modifier(CameraAwakeProbe(identifier: "debug.camera.screen-awake"))
         .modifier(SharedPhotoCatalogPublisher(catalog: SharedPhotoCatalogBuilder.make(
@@ -1420,6 +1420,10 @@ struct CameraScreen: View {
             }
         }
         .fullScreenCover(isPresented: $showOriginals) { OriginalsView(stampProfiles: stampProfiles, entryProgress: galleryEntryProgress) }
+    }
+
+    var body: some View {
+        galleryTrackedCamera
         .overlay { if let cameraShareProgress { GalleryShareProgressOverlay(progress: cameraShareProgress) } }
         .sheet(item: $cameraShare) { review in
             if let current = review.items.last {
