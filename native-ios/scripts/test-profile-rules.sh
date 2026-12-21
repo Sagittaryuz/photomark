@@ -25,6 +25,8 @@ cp MomentraTests/PhotoResolutionTests.swift "$tmp/Tests/ProfileTests/"
 # Exercise the actual HTTP client and the owner Drive flow with a synthetic transport.
 cp Momentra/{BusinessAPIClient,BusinessGoogleDriveSetup,CloudDeliveryPlan,CloudFileFingerprint,GalleryPreviewQueue}.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/{BusinessAPIClientTests,BusinessGoogleDriveSetupTests}.swift "$tmp/Tests/ProfileTests/"
+cp Momentra/{BusinessPhotoLibraryPreference,StorageProviderPresentation}.swift "$tmp/Sources/Momentra/"
+cp MomentraTests/BusinessStoragePreferenceTests.swift "$tmp/Tests/ProfileTests/"
 # Exercise the real scoped profile store with isolated UserDefaults suites.
 cp Momentra/{StampLayout,StampProfilesStore,CloudStorageIdentity}.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/CameraProfileCycleTests.swift "$tmp/Tests/ProfileTests/"

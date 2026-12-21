@@ -9,16 +9,20 @@ struct BusinessStorageSelectionView: View {
 
     var body: some View {
         StorageProviderPicker {
-            NavigationLink {
-                BusinessOneDriveView(api: api, organizationID: organizationID, didChange: didChange)
-            } label: {
-                StorageProviderLabel(name: "OneDrive", asset: "OneDriveMark")
+            ForEach(StorageProviderPresentation.providers, id: \.rawValue) { provider in
+                switch provider {
+                case .googleDrive:
+                    NavigationLink {
+                        BusinessGoogleDriveView(api: api, organizationID: organizationID, ownerID: ownerID, didChange: didChange)
+                    } label: { StorageProviderLabel(provider: provider) }
+                case .oneDrive:
+                    NavigationLink {
+                        BusinessOneDriveView(api: api, organizationID: organizationID, didChange: didChange)
+                    } label: { StorageProviderLabel(provider: provider) }
+                }
             }
-            NavigationLink {
-                BusinessGoogleDriveView(api: api, organizationID: organizationID, ownerID: ownerID, didChange: didChange)
-            } label: {
-                StorageProviderLabel(name: "Google Drive", asset: "GoogleDriveMark")
-            }
+            Text("A conexão da organização é independente das contas pessoais.")
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 }

@@ -36,17 +36,16 @@ struct StorageProviderPicker<Content: View>: View {
 
 struct StorageProviderLabel: View {
     @Environment(\.colorScheme) private var colorScheme
-    let name: String
-    let asset: String
+    let provider: CloudDeliveryPlan.Provider
 
     var body: some View {
         Label {
-            Text(name).font(.title3).foregroundStyle(colorScheme == .dark ? Color.white : Color.black)
+            Text(StorageProviderPresentation.title(provider)).font(.title3).foregroundStyle(colorScheme == .dark ? Color.white : Color.black)
         } icon: {
-            Image(asset).renderingMode(.original).resizable().scaledToFit().frame(width: 40, height: 40)
+            Image(StorageProviderPresentation.asset(provider)).renderingMode(.original).resizable().scaledToFit().frame(width: 40, height: 40)
         }
         .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
         .contentShape(Rectangle())
-        .accessibilityLabel(name)
+        .accessibilityLabel(StorageProviderPresentation.title(provider))
     }
 }
