@@ -506,3 +506,11 @@ Matriz de aceite para cada versão candidata, distinguindo simulação de aparel
 | Rede e contas | Retomada com rede intermitente, troca/revogação de conta e destino, fila idempotente e cópias preservadas. |
 
 Nenhum desses itens deve ser registrado como verificado em hardware somente por compilação ou teste sintético.
+
+### Publicação 0.1.136 (162)
+
+O código do aplicativo é `a098548f1e9c53c011e3fd8f8761f1e51101d815`. O [CI para iPhone](https://github.com/Sagittaryuz/photomark/actions/runs/50871463888) passou com 106 testes Swift e compilação para aparelho, sem simulador. O [CI do serviço](https://github.com/Sagittaryuz/photomark/actions/runs/50866155131) aprovou 217 testes de contrato, 16 transações sintéticas do Firestore e uma verificação de negação de acesso. As provas de troca de provedor incluem 783 fotos sintéticas no acervo privado e cenários de titular, organização e credencial incompatíveis. Essas provas não utilizaram fotos reais.
+
+A [release privada](https://github.com/Sagittaryuz/momentra-distribution/releases/tag/native-ios-v0.1.136-build162) contém 72.680.523 bytes e SHA-256 `be6717fc4d61df86f8165e9b8f94e0a18cc0328ce57e8bddf6c2d13cdb63150f`. Os recursos e as seções dos três executáveis assinados foram comparados ao pacote compilado; versão, perfil, direitos, certificado e páginas assinadas foram conferidos com a versão anterior. O instalador executado localmente consultou a release publicada e conferiu manifesto, tamanho, intervalos e hash integral; o serviço de produção recusou acesso anônimo. O serviço empresarial atualizado usa os mesmos bindings e runtime anteriores e recusou acessos anônimos às cinco rotas verificadas.
+
+A pasta Google e uma amostra de metadados foram verificadas diretamente no provedor. A nova leitura empresarial autenticada, a liberação de cópia local, a instalação pelo atualizador autenticado, as câmeras, gestos, aparência e acessibilidade ainda não foram verificadas no iPhone físico. A compilação com verificações estritas ainda mostra avisos de concorrência: o projeto permanece em Swift 5 e não deve ser apresentado como migrado integralmente para Swift 6.
