@@ -404,7 +404,7 @@ extension GalleryOwnerPhoto {
     private func withLocation(_ location: BusinessAPIClient.ArchiveLocation) -> Self {
         var photo = photo
         photo.location = location
-        return Self(organization: organization, owner: owner, photo: photo)
+        return Self(organization: organization, owner: owner, photo: photo, business: business)
     }
     func key(thumbnail: Bool) -> GalleryPreviewQueue.Key {
         .init(owner: owner, organization: organization, capture: photo.id, file: photo.fileID,
@@ -415,6 +415,13 @@ extension GalleryOwnerPhoto {
         let identity = BusinessIdentity.shared
         let thumbnail = priority != .original
         let key = self.key(thumbnail: thumbnail)
+        if let business {
+            guard business.valid, business.userID == owner,
+                  business.organizationID.uuidString.lowercased() == organization.lowercased(),
+                  business.id.uuidString.lowercased() == photo.id.lowercased(),
+                  business.stamped.sha256 == photo.sha256, business.stamped.byteCount == Int64(photo.bytes)
+            else { throw BusinessAPIClient.Failure.unauthorized }
+        }
         for attempt in 0...1 {
             guard identity.userID == owner, identity.emailVerified else { throw CancellationError() }
             do {
@@ -429,10 +436,18 @@ extension GalleryOwnerPhoto {
                     if !thumbnail, let cached = await cachedOriginal(for: key) {
                         // A local file is never a grant. Recheck the manifest, folder,
                         // current role, Drive owner and exact version before reuse.
-                        let valid = try await api.ownerPhotos(organizationID: organization, token: token)
-                        guard valid.contains(where: { $0.id == photo.id && $0.fileID == photo.fileID &&
-                            $0.bytes == photo.bytes && $0.sha256 == photo.sha256 }),
-                              identity.userID == owner, identity.emailVerified else {
+                        let valid: Bool
+                        if let business {
+                            valid = try await api.confirmsOwnCapture(business, token: token)
+                        } else {
+                            let manifest = try await api.ownerPhotos(organizationID: organization, token: token)
+                            valid = manifest.contains(where: { $0.id == photo.id && $0.fileID == photo.fileID &&
+                                $0.bytes == photo.bytes && $0.sha256 == photo.sha256 })
+                        }
+                        guard valid else {
+                            throw business == nil ? BusinessAPIClient.Failure.unauthorized : BusinessAPIClient.Failure.invalidResponse
+                        }
+                        guard identity.userID == owner, identity.emailVerified else {
                             throw BusinessAPIClient.Failure.unauthorized
                         }
                         if cached.fromDiscardableCache {
@@ -441,8 +456,17 @@ extension GalleryOwnerPhoto {
                         return cached.data
                     }
                     try Task.checkCancellation()
-                    let bytes = try await api.ownerImage(organizationID: organization, photo: photo,
-                                                        thumbnail: thumbnail, token: token)
+                    let bytes: Data
+                    if let business {
+                        bytes = try await api.ownStampedCapture(business, thumbnail: thumbnail, token: token)
+                        if !thumbnail {
+                            let stillAllowed = try await api.confirmsOwnCapture(business, token: token)
+                            guard stillAllowed else { throw BusinessAPIClient.Failure.invalidResponse }
+                        }
+                    } else {
+                        bytes = try await api.ownerImage(organizationID: organization, photo: photo,
+                                                         thumbnail: thumbnail, token: token)
+                    }
                     guard identity.userID == owner, identity.emailVerified else { throw CancellationError() }
                     guard UIImage(data: bytes) != nil else { throw BusinessAPIClient.Failure.invalidResponse }
                     let store = thumbnail ? GalleryOriginalStore.ownerThumbnails : GalleryOriginalStore.ownerOriginals
@@ -478,6 +502,7 @@ struct OwnerArchiveImage: View {
     let ownerID: String
     let photo: BusinessAPIClient.ArchivePhoto
     let thumbnail: Bool
+    var business: BusinessCloudOnlyReference? = nil
     @ObservedObject private var identity = BusinessIdentity.shared
     @Environment(\.scenePhase) private var phase
     @State private var loaded: (key: GalleryPreviewQueue.Key, image: UIImage)?
@@ -485,7 +510,7 @@ struct OwnerArchiveImage: View {
     @State private var retry = 0
 
     var body: some View {
-        let row = GalleryOwnerPhoto(organization: organizationID, owner: ownerID, photo: photo)
+        let row = GalleryOwnerPhoto(organization: organizationID, owner: ownerID, photo: photo, business: business)
         let key = row.key(thumbnail: thumbnail)
         let allowed = phase == .active && identity.userID == ownerID && identity.emailVerified
         ZStack {

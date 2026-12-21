@@ -105,6 +105,15 @@ struct CloudArchiveJournal {
         return try action()
     }
 
+    /// A foreground caller may defer cleanup rather than block the interface
+    /// while another capture is using the journal's file transaction.
+    func trySerializeCleanup(_ action: () throws -> Void) throws -> Bool {
+        guard Self.fileLock.try() else { return false }
+        defer { Self.fileLock.unlock() }
+        try action()
+        return true
+    }
+
     func hasPendingDelivery(id: UUID) -> Bool {
         guard FileManager.default.fileExists(atPath: path(id).path) else { return false }
         return (try? read(id).finished) != true

@@ -1660,12 +1660,11 @@ struct CameraScreen: View {
             }
             NavigationLink {
                 StorageProviderPicker {
-                    Button { FotomarcoHaptics.play(.buttons); connectArchive(.googleDrive) } label: {
-                        StorageProviderLabel(name: "Google Drive", asset: "GoogleDriveMark")
-                    }.disabled(connectingArchive)
-                    Button { FotomarcoHaptics.play(.buttons); connectArchive(.oneDrive) } label: {
-                        StorageProviderLabel(name: "OneDrive", asset: "OneDriveMark")
-                    }.disabled(connectingArchive)
+                    ForEach(StorageProviderPresentation.providers, id: \.rawValue) { provider in
+                        Button { FotomarcoHaptics.play(.buttons); connectArchive(provider) } label: {
+                            StorageProviderLabel(provider: provider)
+                        }.disabled(connectingArchive)
+                    }
                     if connectingArchive { ProgressView("Confirmando a conta…").font(.footnote) }
                     if let archiveNotice { Text(archiveNotice).font(.footnote) }
                 }
@@ -2127,6 +2126,7 @@ struct CameraScreen: View {
         guard !camera.isCapturing else { return }
         let isBusiness = stampProfiles.isOrganizationSelected
         let target: BusinessCaptureTarget?
+        let photoLibraryCopy: Bool
         if isBusiness {
             guard let userID = businessIdentity.userID, businessIdentity.emailVerified else {
                 businessCaptureNotice = "Entre novamente na sua conta para capturar pela organização."
@@ -2138,15 +2138,21 @@ struct CameraScreen: View {
                 businessCaptureNotice = "Não foi possível confirmar o armazenamento da organização. Atualize a conexão e tente novamente."
                 return
             }
+            let devicePolicy = BusinessDeviceCapturePolicy.freeze(userID: userID, organizationID: stampProfiles.selectedID,
+                keepOriginal: keepArchiveOriginal, personalDestinations: !archiveDestinations.isEmpty,
+                personalPhotosFallback: effectiveLocalStorage)
+            photoLibraryCopy = devicePolicy.saveToPhotos
             target = BusinessCaptureTarget(organizationID: stampProfiles.selectedID, userID: userID, keepsOriginal: keepArchiveOriginal,
-                                           provider: provider, storageIdentity: storageIdentity)
-        } else { target = nil }
+                provider: provider, storageIdentity: storageIdentity, keepDeviceCopy: devicePolicy.keepDeviceCopy,
+                expectsPersonalQueue: devicePolicy.expectsPersonalQueue,
+                expectsPhotoLibraryCopy: devicePolicy.expectsPhotoLibraryCopy)
+        } else { target = nil; photoLibraryCopy = effectiveLocalStorage }
         let snapshot = activeStampEnabled ? makeSnapshot(at: Date()) : nil
         let archivePlan: CloudDeliveryPlan?
         if let target { archivePlan = businessPersonalArchivePlan(target: target) }
         else { archivePlan = currentArchivePlan }
         camera.capture(snapshot: snapshot, aspect: PhotoAspect(rawValue: photoAspect) ?? .standard,
-                       saveToPhotos: effectiveLocalStorage,
+                       saveToPhotos: photoLibraryCopy,
                        style: MomentraPhotoStyle(rawValue: photoStyle) ?? .natural,
                        styleAdjustments: PhotoStyleAdjustments(tone: styleTone, color: styleColor, palette: stylePalette),
                        profile: CaptureProfileTag(id: stampProfiles.selected.id, name: stampProfiles.selected.name,
@@ -2260,6 +2266,10 @@ struct CameraScreen: View {
                 if let businessStatus { businessArchiveStatus = businessStatus }
             } else {
                 businessArchiveStatus = BusinessArchiveDelivery.Summary()
+            }
+            if !Task.isCancelled, businessIdentity.userID == businessUser, businessIdentity.emailVerified,
+               let businessStatus, !businessStatus.cleanupCandidates.isEmpty {
+                _ = await BusinessCloudOnlyRelease.shared.drain(businessStatus.cleanupCandidates)
             }
         }
     }

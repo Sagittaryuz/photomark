@@ -50,3 +50,41 @@ test('revocation while loading a photo prevents the stream from being returned',
   await assert.rejects(service.readCapture(user, 'org', captureId, false), /forbidden/);
   assert.equal(cancelled, true);
 });
+
+test('an original is readable only by its author with active organization membership', async () => {
+  const { service, photo, member } = fixture();
+  Object.assign(photo, { variant: 'original', recordId: `${captureId}-original` });
+  assert.ok(await service.readCapture(user, 'org', captureId, false, 'original') instanceof ReadableStream);
+  await assert.rejects(service.readCapture({ uid: 'owner', emailVerified: true }, 'org', captureId, false, 'original'), /forbidden/);
+  await assert.rejects(service.readCapture({ uid: 'bob', emailVerified: true }, 'org', captureId, false, 'original'), /forbidden/);
+  await assert.rejects(service.readCapture(user, 'org', captureId, true, 'original'), /invalid-request/);
+  member.active = false;
+  await assert.rejects(service.readCapture(user, 'org', captureId, false, 'original'), /forbidden/);
+});
+
+test('original read cancels its stream if membership changes before delivery', async () => {
+  const { service, photo, member } = fixture();
+  Object.assign(photo, { variant: 'original', recordId: `${captureId}-original` });
+  let cancelled = false;
+  service.openCapture = async () => { member.active = false; return new ReadableStream({ cancel() { cancelled = true; } }); };
+  await assert.rejects(service.readCapture(user, 'org', captureId, false, 'original'), /forbidden/);
+  assert.equal(cancelled, true);
+});
+
+test('a mismatched or unverified original cannot be read', async () => {
+  const { service, photo } = fixture();
+  Object.assign(photo, { variant: 'original', recordId: `${captureId}-original`, state: 'verifying' });
+  await assert.rejects(service.readCapture(user, 'org', captureId, false, 'original'), /forbidden/);
+  photo.state = 'verified';
+  photo.ownerProviderId = 'different-account';
+  await assert.rejects(service.readCapture(user, 'org', captureId, false, 'original'), /forbidden/);
+});
+
+test('own stamped reads require the author and exact frozen fingerprint', async () => {
+  const { service, photo } = fixture();
+  photo.sha256 = 'a'.repeat(64);
+  assert.ok(await service.readCapture(user, 'org', captureId, true, 'stamped', photo.sha256) instanceof ReadableStream);
+  await assert.rejects(service.readCapture(user, 'org', captureId, false, 'stamped', 'b'.repeat(64)), /forbidden/);
+  await assert.rejects(service.readCapture({ uid: 'owner', emailVerified: true }, 'org', captureId, false, 'stamped', photo.sha256), /forbidden/);
+  await assert.rejects(service.readCapture(user, 'org', captureId, false, 'stamped', 'bad'), /invalid-request/);
+});

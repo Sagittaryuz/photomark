@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 import CoreLocation
 
-struct CaptureProfileTag: Codable, Equatable {
+struct CaptureProfileTag: Codable, Equatable, Sendable {
     let id: UUID
     let name: String
     var organizationID: UUID? = nil
@@ -91,6 +91,19 @@ enum PhotoProfileIndex {
         let directory = try indexDirectory(root: root)
         return try FileManager.default.contentsOfDirectory(atPath: directory.path)
             .contains(captureID.uuidString + ".json")
+    }
+
+    /// Read just one existing capture without inferring its origin from a name
+    /// or from the identifier alone. Corrupt data remains an error.
+    static func verifiedRecord(captureID: UUID, root: URL) throws -> CaptureProfileRecord {
+        lock.lock(); defer { lock.unlock() }
+        let file = try indexDirectory(root: root).appendingPathComponent(captureID.uuidString + ".json")
+        let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true,
+              let size = values.fileSize, (1...16_384).contains(size) else { throw CocoaError(.fileReadCorruptFile) }
+        let record = try JSONDecoder().decode(CaptureProfileRecord.self, from: Data(contentsOf: file))
+        guard record.captureID == captureID else { throw CocoaError(.fileReadCorruptFile) }
+        return record
     }
 
     static func bindLocal(captureID: UUID, assetID: String, root: URL? = nil) throws {

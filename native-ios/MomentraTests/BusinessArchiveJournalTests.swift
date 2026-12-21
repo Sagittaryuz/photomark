@@ -2,6 +2,72 @@ import XCTest
 @testable import Momentra
 
 final class BusinessArchiveJournalTests: XCTestCase {
+    func testCloudOnlyPolicyIsFrozenAndLegacyRecordsKeepDeviceCopy() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("source.jpg")
+        try Data([1, 2, 3]).write(to: source)
+        let org = UUID(), date = Date(timeIntervalSince1970: 1_795_470_002), journal = BusinessArchiveJournal(root: root)
+        let profile = CaptureProfileTag(id: org, name: "Equipe")
+        let legacyID = UUID()
+        try journal.enqueue(id: legacyID, date: date, originalExtension: "jpg", source: source,
+            target: .init(organizationID: org, userID: "owner", keepsOriginal: true), profile: profile)
+        XCTAssertNil(try journal.read(legacyID).keepDeviceCopy)
+
+        let id = UUID(), identity = String(repeating: "a", count: 64)
+        let target = BusinessCaptureTarget(organizationID: org, userID: "owner", keepsOriginal: true,
+            provider: .googleDrive, storageIdentity: identity, keepDeviceCopy: false, expectsPersonalQueue: false, expectsPhotoLibraryCopy: false)
+        try journal.enqueue(id: id, date: date, originalExtension: "jpg", source: source, target: target, profile: profile)
+        try journal.enqueue(id: id, date: date, originalExtension: "jpg", source: source, target: target, profile: profile)
+        let reopened = try BusinessArchiveJournal(root: root).read(id)
+        XCTAssertEqual(reopened.keepDeviceCopy, false)
+        XCTAssertEqual(reopened.expectsPersonalQueue, false)
+        XCTAssertEqual(reopened.expectsPhotoLibraryCopy, false)
+        var different = target
+        different.expectsPersonalQueue = true
+        XCTAssertThrowsError(try journal.enqueue(id: id, date: date, originalExtension: "jpg", source: source,
+                                                  target: different, profile: profile))
+
+        var missingProof = target
+        missingProof.expectsPersonalQueue = nil
+        XCTAssertThrowsError(try journal.enqueue(id: UUID(), date: date, originalExtension: "jpg", source: source,
+                                                  target: missingProof, profile: profile))
+        missingProof = target
+        missingProof.storageIdentity = nil
+        XCTAssertThrowsError(try journal.enqueue(id: UUID(), date: date, originalExtension: "jpg", source: source,
+                                                  target: missingProof, profile: profile))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+    }
+
+    func testDeviceCleanupCannotStartBeforeBothReceiptsAndCanResumeAfterInterruption() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("source.jpg"), stamped = root.appendingPathComponent("stamped.jpg")
+        try Data([1, 2, 3]).write(to: source)
+        try Data([4, 5, 6]).write(to: stamped)
+        let org = UUID(), id = UUID(), journal = BusinessArchiveJournal(root: root)
+        let target = BusinessCaptureTarget(organizationID: org, userID: "owner", keepsOriginal: true,
+            provider: .googleDrive, storageIdentity: String(repeating: "a", count: 64),
+            keepDeviceCopy: false, expectsPersonalQueue: false, expectsPhotoLibraryCopy: false)
+        try journal.enqueue(id: id, date: Date(timeIntervalSince1970: 100), originalExtension: "jpg", source: source,
+                            target: target, profile: .init(id: org, name: "Equipe"))
+        try journal.markReady(id: id, stampedSource: stamped)
+        XCTAssertThrowsError(try journal.beginDeviceCleanup(journal.read(id)))
+        try journal.markVerified(id, variant: "original")
+        XCTAssertThrowsError(try journal.beginDeviceCleanup(journal.read(id)))
+        try journal.markVerified(id, variant: "stamped")
+        let prepared = try journal.read(id)
+        let started = try journal.beginDeviceCleanup(prepared)
+        XCTAssertEqual(started.deviceCleanupStarted, true)
+        XCTAssertEqual(try journal.beginDeviceCleanup(prepared).deviceCleanupStarted, true)
+        try journal.completeDeviceCleanup(prepared)
+        XCTAssertEqual(try BusinessArchiveJournal(root: root).read(id).deviceCleanupCompleted, true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: stamped.path))
+    }
+
     func testGoogleDestinationIsDurableAndLegacyQueuesRemainOneDrive() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

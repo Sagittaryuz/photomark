@@ -4,6 +4,7 @@ import UIKit
 struct BusinessMemberOneDriveView: View {
     let api: BusinessAPIClient
     let organizationID: String
+    let viewerID: String
     var didChange: () -> Void = {}
     @State private var oauth = CloudArchiveOAuth()
     @State private var busy = false
@@ -45,7 +46,9 @@ struct BusinessMemberOneDriveView: View {
         defer { busy = false }
         do {
             let configuration = try CloudArchiveOAuth.Configuration(provider: .oneDrive, identityOnly: true)
-            pendingAccount = try await oauth.connect(configuration, presenting: window, knownDestinations: [])
+            let account = try await oauth.connect(configuration, presenting: window, knownDestinations: [])
+            try BusinessIdentity.shared.requireCurrentUser(viewerID)
+            pendingAccount = account
             confirmAccount = true
         } catch {
             message = "Não foi possível confirmar a conta Microsoft. Tente novamente."
@@ -57,12 +60,15 @@ struct BusinessMemberOneDriveView: View {
         busy = true
         defer { busy = false; pendingAccount = nil }
         do {
-            let token = try await BusinessIdentity.shared.verifiedToken()
+            let identity = BusinessIdentity.shared
+            let token = try await identity.verifiedToken(expectedUserID: viewerID)
             let result = try await api.bindMemberOneDrive(organizationID: organizationID,
                 accessToken: account.credential.accessToken, token: token)
+            try identity.requireCurrentUser(viewerID)
             if result.linked {
                 let folder = try await api.provisionMemberOneDrive(organizationID: organizationID,
                     accessToken: account.credential.accessToken, token: token)
+                try identity.requireCurrentUser(viewerID)
                 if folder.ready { didChange() }
                 message = folder.ready ? "Conta conectada e pasta da organização preparada." : "Conta confirmada. A pasta ainda não está pronta."
             } else {

@@ -487,6 +487,10 @@ Cache do acervo privado é limitado a 4 GB e 2.048 itens, sujeito ao espaço dis
 
 O projeto continua em Swift 5. O cancelamento de exportação de vídeo fica isolado no ator que possui a sessão; o trabalho de exportação continua assíncrono, sem remover o original. A migração para Swift 6 deve ser feita por componentes, acompanhada de compilação estrita e testes de vídeo e localização.
 
+Em cada organização, **Armazenamento** reúne a escolha de Google Drive ou OneDrive e as preferências deste iPhone. A conexão corporativa continua separada das contas pessoais: somente o responsável configura o provedor da equipe, e cada membro conecta a própria conta ao provedor autorizado. As preferências de cópia no Photomark e no Fotos ficam vinculadas à pessoa e à organização e valem para novas fotos com o aparelho desbloqueado. Fotos antigas e filas existentes não são alteradas por mudar a preferência.
+
+Ao optar por não manter a cópia no Photomark, a limpeza das próximas capturas só começa depois de verificar integralmente o original e a foto carimbada na nuvem, a leitura na galeria, a identidade e o armazenamento da organização, as demais filas e a cópia no Fotos quando solicitada. Os arquivos são liberados de forma retomável; uma falha mantém o que ainda está no aparelho. A opção depende de manter o original sem carimbo na configuração geral, pois a limpeza exige comprovar as duas versões. A leitura na nuvem permanece restrita ao autor para o original e a referência privada; cache é separado de cópia offline permanente e pode ser removido pelo iOS.
+
 Matriz de aceite para cada versão candidata, distinguindo simulação de aparelho físico:
 
 | Ambiente ou recurso | Verificação necessária |

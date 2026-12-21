@@ -9,16 +9,20 @@ struct BusinessStorageSelectionView: View {
 
     var body: some View {
         StorageProviderPicker {
-            NavigationLink {
-                BusinessOneDriveView(api: api, organizationID: organizationID, didChange: didChange)
-            } label: {
-                StorageProviderLabel(name: "OneDrive", asset: "OneDriveMark")
+            ForEach(StorageProviderPresentation.providers, id: \.rawValue) { provider in
+                switch provider {
+                case .googleDrive:
+                    NavigationLink {
+                        BusinessGoogleDriveView(api: api, organizationID: organizationID, ownerID: ownerID, didChange: didChange)
+                    } label: { StorageProviderLabel(provider: provider) }
+                case .oneDrive:
+                    NavigationLink {
+                        BusinessOneDriveView(api: api, organizationID: organizationID, ownerID: ownerID, didChange: didChange)
+                    } label: { StorageProviderLabel(provider: provider) }
+                }
             }
-            NavigationLink {
-                BusinessGoogleDriveView(api: api, organizationID: organizationID, ownerID: ownerID, didChange: didChange)
-            } label: {
-                StorageProviderLabel(name: "Google Drive", asset: "GoogleDriveMark")
-            }
+            Text("A conexão da organização é independente das contas pessoais.")
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 }
@@ -26,6 +30,7 @@ struct BusinessStorageSelectionView: View {
 struct BusinessOneDriveView: View {
     let api: BusinessAPIClient
     let organizationID: String
+    let ownerID: String
     var didChange: () -> Void = {}
     @State private var oauth = CloudArchiveOAuth()
     @State private var busy = false
@@ -84,6 +89,7 @@ struct BusinessOneDriveView: View {
         do {
             let configuration = try CloudArchiveOAuth.Configuration(provider: .oneDrive, forBusiness: true)
             let account = try await oauth.connect(configuration, presenting: window, knownDestinations: [])
+            try BusinessIdentity.shared.requireCurrentUser(ownerID)
             pendingAccount = account
             confirmAccount = true
         } catch let error as CloudArchiveOAuth.Failure {
@@ -98,15 +104,19 @@ struct BusinessOneDriveView: View {
         busy = true
         defer { busy = false; pendingAccount = nil }
         do {
-            let token = try await BusinessIdentity.shared.verifiedToken()
+            let identity = BusinessIdentity.shared
+            let token = try await identity.verifiedToken(expectedUserID: ownerID)
             let result = try await api.connectOneDrive(organizationID: organizationID,
                 refreshToken: account.credential.refreshToken, token: token)
+            try identity.requireCurrentUser(ownerID)
             connected = result.connected
             if connected {
                 let folder = try await api.provisionOwnerFolder(organizationID: organizationID, token: token)
+                try identity.requireCurrentUser(ownerID)
                 folderReady = folder.ready
                 if folderReady {
                     _ = try await api.selectOrganizationStorage(organizationID: organizationID, provider: .oneDrive, token: token)
+                    try identity.requireCurrentUser(ownerID)
                     didChange()
                 }
                 if !folderReady { message = "Conta conectada. Não foi possível confirmar a pasta." }
@@ -141,9 +151,15 @@ struct BusinessOneDriveView: View {
         busy = true
         defer { busy = false }
         do {
-            let token = try await BusinessIdentity.shared.verifiedToken()
+            let identity = BusinessIdentity.shared
+            let token = try await identity.verifiedToken(expectedUserID: ownerID)
             folderReady = try await api.provisionOwnerFolder(organizationID: organizationID, token: token).ready
-            if folderReady { _ = try await api.selectOrganizationStorage(organizationID: organizationID, provider: .oneDrive, token: token); didChange() }
+            try identity.requireCurrentUser(ownerID)
+            if folderReady {
+                _ = try await api.selectOrganizationStorage(organizationID: organizationID, provider: .oneDrive, token: token)
+                try identity.requireCurrentUser(ownerID)
+                didChange()
+            }
             if !folderReady { message = "Não foi possível confirmar a pasta." }
         } catch {
             message = "Não foi possível preparar a pasta. Conecte o OneDrive e confira suas permissões."

@@ -25,6 +25,14 @@ cp MomentraTests/PhotoResolutionTests.swift "$tmp/Tests/ProfileTests/"
 # Exercise the actual HTTP client and the owner Drive flow with a synthetic transport.
 cp Momentra/{BusinessAPIClient,BusinessGoogleDriveSetup,CloudDeliveryPlan,CloudFileFingerprint,GalleryPreviewQueue}.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/{BusinessAPIClientTests,BusinessGoogleDriveSetupTests}.swift "$tmp/Tests/ProfileTests/"
+cp Momentra/{BusinessPhotoLibraryPreference,StorageProviderPresentation}.swift "$tmp/Sources/Momentra/"
+cp MomentraTests/BusinessStoragePreferenceTests.swift "$tmp/Tests/ProfileTests/"
+{
+    echo 'import Foundation'
+    echo 'enum BusinessIdentity { enum IdentityError: Error { case signedOut } }'
+    sed -n '/^@MainActor enum BusinessTokenBinding {/,/^}/p' Momentra/BusinessIdentity.swift
+} > "$tmp/Sources/Momentra/BusinessTokenBinding.swift"
+cp MomentraTests/BusinessTokenBindingTests.swift "$tmp/Tests/ProfileTests/"
 # Exercise the real scoped profile store with isolated UserDefaults suites.
 cp Momentra/{StampLayout,StampProfilesStore,CloudStorageIdentity}.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/CameraProfileCycleTests.swift "$tmp/Tests/ProfileTests/"
@@ -39,7 +47,15 @@ cp MomentraTests/LockedCameraLaunchRouteTests.swift "$tmp/Tests/ProfileTests/"
 # Exercise the production review journal and scoped capture indexes on macOS;
 # these fixtures use generated JPEGs and never read the photo library.
 cp Momentra/{LockedCaptureMetadata,LockedCaptureReviewStore,PhotoProfileIndex,CloudArchiveJournal,CloudArchiveFilename,BusinessArchiveJournal}.swift "$tmp/Sources/Momentra/"
+cp Momentra/{BusinessCloudOnlyIndex,BusinessCloudOnlyCleaner,GalleryCaptureRead}.swift "$tmp/Sources/Momentra/"
+cat > "$tmp/Sources/Momentra/GalleryCaptureReadStubs.swift" <<'SWIFT'
+import Foundation
+enum GoogleDriveArchive { enum ArchiveError: Error { case http(Int) } }
+enum OneDriveArchive { enum Failure: Error { case http(Int) } }
+enum CloudThumbnailCache { static func shareOriginal(root: URL, captureID: UUID) -> URL? { nil } }
+SWIFT
 cp scripts/LockedCaptureReviewMacTests.swift "$tmp/Tests/ProfileTests/"
+cp MomentraTests/{BusinessArchiveJournalTests,BusinessCloudOnlyIndexTests,BusinessCloudOnlyCleanerTests}.swift "$tmp/Tests/ProfileTests/"
 cp Momentra/VideoExportOperation.swift "$tmp/Sources/Momentra/"
 cp scripts/VideoExportOperationMacTests.swift "$tmp/Tests/ProfileTests/"
 swift test --package-path "$tmp"
