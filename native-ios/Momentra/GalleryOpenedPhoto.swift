@@ -64,7 +64,7 @@ struct GalleryOpenedPhoto {
                 expectedSHA: owner.photo.sha256, bytes: owner.photo.bytes) != nil
             guard !Task.isCancelled, BusinessIdentity.shared.userID == owner.owner,
                   BusinessIdentity.shared.emailVerified else { throw CancellationError() }
-            let result = try await decode(data, name: nil, variant: "Privada",
+            let result = try await decode(data, name: nil, variant: owner.business == nil ? "Privada" : "Processada",
                                           availability: cached ? .cachedPrivate : .cloud)
             guard !Task.isCancelled, BusinessIdentity.shared.userID == owner.owner,
                   BusinessIdentity.shared.emailVerified else { throw CancellationError() }

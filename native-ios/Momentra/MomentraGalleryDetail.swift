@@ -100,7 +100,7 @@ struct MomentraGalleryDetail: View {
             if !fullscreen {
                 strip(rows)
                 if case .privatePhoto(let entry)? = row, let api = BusinessAPIClient.configured() {
-                    let tag = UUID(uuidString: entry.organization).map { id in
+                    let tag = entry.business?.profile ?? UUID(uuidString: entry.organization).map { id in
                         CaptureProfileTag(id: id, name: "Organização", organizationID: id, scope: "organization")
                     }
                     HStack(spacing: 4) {
@@ -137,7 +137,7 @@ struct MomentraGalleryDetail: View {
             if route == .grid {
                 GalleryDetailGrid(items: rows, choose: { selection = $0.id }) { thumbnail($0) }
             } else if route == .information, isPhoto, let row {
-                GalleryPhotoInformation(photo: loaded, date: row.date, origin: current?.displaySource ?? "Google Drive • Acervo privado",
+                GalleryPhotoInformation(photo: loaded, date: row.date, origin: current?.displaySource ?? archiveOrigin(row),
                     profile: current?.profile, allowsExternalSearch: current?.personalPinKey != nil,
                     failed: failed, retry: { reader.retry += 1 }) { controls(current) }
             } else if let current {
@@ -184,9 +184,15 @@ struct MomentraGalleryDetail: View {
             if phase == .active, identity.emailVerified, identity.userID == entry.owner,
                let api = BusinessAPIClient.configured() {
                 OwnerArchiveImage(api: api, organizationID: entry.organization, ownerID: entry.owner,
-                                  photo: entry.photo, thumbnail: true).id(entry.id)
+                                  photo: entry.photo, thumbnail: true, business: entry.business).id(entry.id)
             }
         }
+    }
+
+    private func archiveOrigin(_ row: GalleryCaptureRow) -> String {
+        guard case .privatePhoto(let entry) = row else { return "" }
+        if let business = entry.business { return StorageProviderPresentation.title(business.provider) + " • Organização" }
+        return "Google Drive • Acervo privado"
     }
 
     private func strip(_ rows: [GalleryCaptureRow]) -> some View {

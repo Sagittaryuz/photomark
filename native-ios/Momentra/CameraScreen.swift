@@ -1660,12 +1660,11 @@ struct CameraScreen: View {
             }
             NavigationLink {
                 StorageProviderPicker {
-                    Button { FotomarcoHaptics.play(.buttons); connectArchive(.googleDrive) } label: {
-                        StorageProviderLabel(name: "Google Drive", asset: "GoogleDriveMark")
-                    }.disabled(connectingArchive)
-                    Button { FotomarcoHaptics.play(.buttons); connectArchive(.oneDrive) } label: {
-                        StorageProviderLabel(name: "OneDrive", asset: "OneDriveMark")
-                    }.disabled(connectingArchive)
+                    ForEach(StorageProviderPresentation.providers, id: \.rawValue) { provider in
+                        Button { FotomarcoHaptics.play(.buttons); connectArchive(provider) } label: {
+                            StorageProviderLabel(provider: provider)
+                        }.disabled(connectingArchive)
+                    }
                     if connectingArchive { ProgressView("Confirmando a conta…").font(.footnote) }
                     if let archiveNotice { Text(archiveNotice).font(.footnote) }
                 }
@@ -2145,8 +2144,12 @@ struct CameraScreen: View {
         let archivePlan: CloudDeliveryPlan?
         if let target { archivePlan = businessPersonalArchivePlan(target: target) }
         else { archivePlan = currentArchivePlan }
+        let photoLibraryCopy = target.map {
+            BusinessPhotoLibraryPreference.value(userID: $0.userID, organizationID: $0.organizationID,
+                                                  fallback: effectiveLocalStorage)
+        } ?? effectiveLocalStorage
         camera.capture(snapshot: snapshot, aspect: PhotoAspect(rawValue: photoAspect) ?? .standard,
-                       saveToPhotos: effectiveLocalStorage,
+                       saveToPhotos: photoLibraryCopy,
                        style: MomentraPhotoStyle(rawValue: photoStyle) ?? .natural,
                        styleAdjustments: PhotoStyleAdjustments(tone: styleTone, color: styleColor, palette: stylePalette),
                        profile: CaptureProfileTag(id: stampProfiles.selected.id, name: stampProfiles.selected.name,

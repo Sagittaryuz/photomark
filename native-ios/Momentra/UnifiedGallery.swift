@@ -119,14 +119,17 @@ struct OriginalsView: View {
     }
 
     private var archiveScope: GalleryArchiveRequest? {
-        GalleryArchiveRequest(user: business.userID, verified: business.emailVerified,
+        let provider: CloudDeliveryPlan.Provider? = origin == .google ? .googleDrive : (origin == .oneDrive ? .oneDrive : nil)
+        return GalleryArchiveRequest(user: business.userID, verified: business.emailVerified,
             profileUser: stampProfiles.organizationIdentityUserID,
             profiles: Set(stampProfiles.organizationProfiles.map(\.id)),
             selected: profile, corporate: profileScope == .organization && historicalScope == nil,
             eligible: (tab == .captures || tab == .map) && destination == nil &&
-                (origin == nil || origin == .google) && uploadFilter != .pending,
-            refresh: manualRefreshGeneration, activation: ownerActivation)
+                origin != .local && uploadFilter != .pending,
+            refresh: manualRefreshGeneration, activation: ownerActivation, provider: provider)
     }
+
+    private struct BusinessCatalogIncomplete: Error {}
 
     @MainActor private func loadOwnerArchive(_ request: GalleryArchiveRequest?) async {
         guard scenePhase == .active, archiveRequest == request, !Task.isCancelled else { return }
@@ -153,8 +156,14 @@ struct OriginalsView: View {
                 try await api.myOrganizations(token: token).organizations
             }
             guard !Task.isCancelled, archiveRequest?.accepts(request, currentLoad: ownerLoadID, responseLoad: loadID) == true else { return }
-            let permitted = Set(organizations.filter(request.permits).map { $0.id.lowercased() })
-            if ownerPhotos.contains(where: { !permitted.contains($0.organization.lowercased()) }) {
+            if ownerPhotos.contains(where: { row in
+                guard let org = organizations.first(where: { $0.id.lowercased() == row.organization.lowercased() }) else { return true }
+                if let reference = row.business {
+                    return !request.permitsBusiness(org) || org.storageProvider != reference.provider ||
+                        CloudStorageIdentity.compare(org.storageIdentity, reference.storageIdentity) != .same
+                }
+                return !request.permits(org)
+            }) {
                 ownerDetail = nil
                 ownerPhotos = []
                 loadedArchive = nil
@@ -162,12 +171,42 @@ struct OriginalsView: View {
             }
             step = "lista"
             var photos: [GalleryOwnerPhoto] = []
-            for organization in organizations where request.permits(organization) {
+            let root = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            let references = try BusinessCloudOnlyIndex(root: root).list(expectedUserID: request.owner,
+                                                                           organizations: request.organizations)
+            for organization in organizations {
                 guard !Task.isCancelled, archiveRequest?.accepts(request, currentLoad: ownerLoadID, responseLoad: loadID) == true else { return }
-                let page = try await retryRead {
-                    try await api.ownerPhotos(organizationID: organization.id, token: token)
+                if request.permits(organization) {
+                    let page = try await retryRead {
+                        try await api.ownerPhotos(organizationID: organization.id, token: token)
+                    }
+                    photos += page.map { GalleryOwnerPhoto(organization: organization.id, owner: request.owner, photo: $0) }
                 }
-                photos += page.map { GalleryOwnerPhoto(organization: organization.id, owner: request.owner, photo: $0) }
+                guard request.permitsBusiness(organization), let orgID = UUID(uuidString: organization.id),
+                      let provider = organization.storageProvider else { continue }
+                let scoped = references.filter { $0.organizationID == orgID && $0.provider == provider &&
+                    CloudStorageIdentity.compare($0.storageIdentity, organization.storageIdentity) == .same &&
+                    !FileManager.default.fileExists(atPath: root.appendingPathComponent("Processed")
+                        .appendingPathComponent($0.id.uuidString + ".jpg").path) }
+                if scoped.isEmpty { continue }
+                var cursor = "", seen = Set<String>(), team: [BusinessAPIClient.TeamPhoto] = []
+                repeat {
+                    try Task.checkCancellation()
+                    let page = try await retryRead {
+                        try await api.listTeamPhotos(organizationID: organization.id, cursor: cursor, token: token)
+                    }
+                    guard page.photos.count <= 200 else { throw BusinessAPIClient.Failure.invalidResponse }
+                    team.append(contentsOf: page.photos)
+                    cursor = page.nextCursor
+                    guard cursor.isEmpty || seen.insert(cursor).inserted else { throw BusinessAPIClient.Failure.invalidResponse }
+                } while !cursor.isEmpty
+                let matched = try BusinessCloudOnlyCatalog.matched(scoped, photos: team, userID: request.owner,
+                    organizationID: orgID, provider: provider, storageIdentity: organization.storageIdentity)
+                guard matched.count == scoped.count else { throw BusinessCatalogIncomplete() }
+                for reference in matched {
+                    guard let row = GalleryOwnerPhoto.fromBusiness(reference) else { throw BusinessAPIClient.Failure.invalidResponse }
+                    photos.append(row)
+                }
             }
             guard !Task.isCancelled, archiveRequest?.accepts(request, currentLoad: ownerLoadID, responseLoad: loadID) == true else { return }
             ownerPhotos = try GalleryOwnerPhoto.unique(photos)
@@ -189,7 +228,7 @@ struct OriginalsView: View {
             guard !Task.isCancelled, archiveRequest?.accepts(request, currentLoad: ownerLoadID, responseLoad: loadID) == true else { return }
             let transient = (error as? URLError).map {
                 [.resourceUnavailable, .timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost].contains($0.code)
-            } ?? (error is GalleryPreviewQueue.Throttled)
+            } ?? (error is GalleryPreviewQueue.Throttled || error is BusinessCatalogIncomplete)
             if !transient || step == "sessão" || request.canRetain(loadedArchive) == false {
                 ownerDetail = nil
                 ownerPhotos = []
@@ -197,6 +236,7 @@ struct OriginalsView: View {
                 updateProjection()
             }
             switch error {
+            case is BusinessCatalogIncomplete: ownerFailure = "Uma foto empresarial ainda não pôde ser confirmada. Tente novamente."
             case is GalleryPreviewQueue.Throttled: ownerFailure = "Limite temporário (\(step), 429). Aguarde um minuto."
             case BusinessAPIClient.Failure.unauthorized: ownerFailure = "Acesso não autorizado (\(step))."
             case BusinessAPIClient.Failure.invalidResponse: ownerFailure = "Resposta inválida (\(step))."
@@ -218,7 +258,7 @@ struct OriginalsView: View {
         if row.allowed(by: archiveRequest), archiveRequest?.canRetain(loadedArchive) == true,
            let api = ownerAPI {
             OwnerArchiveImage(api: api, organizationID: row.organization, ownerID: row.owner,
-                              photo: row.photo, thumbnail: thumbnail)
+                              photo: row.photo, thumbnail: thumbnail, business: row.business)
                 .id(row.id)
         }
     }
@@ -227,9 +267,10 @@ struct OriginalsView: View {
         switch row {
         case .ordinary(let item): tile(item)
         case .privatePhoto(let entry):
+            let origin: GalleryOrigin = entry.business?.provider == .oneDrive ? .oneDrive : .google
             Color.black.overlay { ownerImage(entry, thumbnail: true) }.clipped()
                 .overlay(alignment: .topTrailing) {
-                    GalleryStorageBadges(badges: [.init(id: "private", origin: .google, label: "Google Drive")],
+                    GalleryStorageBadges(badges: [.init(id: "private", origin: origin, label: origin.title)],
                                          captureID: nil)
                 }
         }
@@ -661,16 +702,17 @@ struct OriginalsView: View {
     }
 
     private func galleryGrid() -> some View {
-        GalleryGrid(groups: projection.sections, selecting: $selecting, selected: $selected, columns: $columns,
+        let older: (() -> Void)? = tab == .captures && projection.hasOlderItems ? { showOlderCaptures() } : nil
+        let refresh: (() -> Void)? = tab == .captures ? { refreshFromEnd() } : nil
+        return GalleryGrid<GalleryCaptureRow, AnyView>(groups: projection.sections, selecting: $selecting, selected: $selected, columns: $columns,
                     contentVersion: projectionVersion, newestScrollRequest: scrollRequest,
                     bottomInset: galleryFooterHeight,
-                    tile: captureTile, open: openRow, canSelect: { $0.ordinaryItem != nil || selecting },
+                    tile: { AnyView(captureTile($0)) }, open: openRow, canSelect: { $0.ordinaryItem != nil || selecting },
                     longPress: { row in
                         pane = row.ordinaryItem != nil && !protectedSelection ? .shareSelection : .selection
                     },
                     dragItems: { makeDragItems($0.compactMap(\.ordinaryItem)) },
-                    reachedStart: tab == .captures && projection.hasOlderItems ? showOlderCaptures : nil,
-                    reachedEnd: tab == .captures ? refreshFromEnd : nil,
+                    reachedStart: older, reachedEnd: refresh,
                     dragToCamera: trackGridSwipe,
                     userStartedScrolling: { openedAtNewest = false },
                     visibleItems: { ids in if ids != visibleIDs { visibleIDs = ids } })
@@ -679,24 +721,29 @@ struct OriginalsView: View {
 
     @ViewBuilder private func galleryBottomControls(items: [GalleryItem]) -> some View {
         if selecting {
-            GallerySelectionBar(count: selected.count, busy: busy,
-                                review: { pane = .selection }, delete: { confirmBatch = true },
-                                showsActionMenu: true,
-                                selectAll: tab == .captures ? selectAllRows : nil,
-                                storage: tab == .captures ? prepareStorage : nil,
-                                shareAction: { shareSelection(items) }, protectedSelection: protectedSelection,
-                                allowsDelete: !protectedSelection && items.filter { selected.contains($0.id) }
-                                    .allSatisfy { organizationActions.canModify($0) && $0.canTrash },
-                                migrate: migrationAction(items),
-                                deleteAll: bulkAction(items)) {
-                Button { FotomarcoHaptics.play(.gallery); shareSelection(items) } label: { GalleryShareIcon() }
-            }
+            gallerySelectionControls(items: items)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { galleryFooterHeight = $0 }
             .zIndex(1)
         } else {
             footer
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { galleryFooterHeight = $0 }
                 .zIndex(1)
+        }
+    }
+
+    private func gallerySelectionControls(items: [GalleryItem]) -> some View {
+        let selectAll: (() -> Void)? = tab == .captures ? { selectAllRows() } : nil
+        let storage: ((Bool) -> Void)? = tab == .captures ? { offline in prepareStorage(offline) } : nil
+        let allowsDelete = !protectedSelection && items.filter { selected.contains($0.id) }
+            .allSatisfy { organizationActions.canModify($0) && $0.canTrash }
+        let migrate: (() -> Void)? = migrationAction(items)
+        let deleteAll: (() -> Void)? = bulkAction(items)
+        return GallerySelectionBar(count: selected.count, busy: busy,
+                                   review: { pane = .selection }, delete: { confirmBatch = true },
+                                   showsActionMenu: true, selectAll: selectAll, storage: storage,
+                                   shareAction: { shareSelection(items) }, protectedSelection: protectedSelection,
+                                   allowsDelete: allowsDelete, migrate: migrate, deleteAll: deleteAll) {
+            Button { FotomarcoHaptics.play(.gallery); shareSelection(items) } label: { GalleryShareIcon() }
         }
     }
 

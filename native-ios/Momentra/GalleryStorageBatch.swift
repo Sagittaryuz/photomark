@@ -128,7 +128,7 @@ enum GalleryStorageTransfer {
         if case .privatePhoto(let entry) = row {
             // No independent offline grant exists for the private archive.
             // Revalidate the existing file in place. Never copy it to a personal account.
-            guard !batch.offline, confirmed, case .organization(let org, _) = destination,
+            guard entry.business == nil, !batch.offline, confirmed, case .organization(let org, _) = destination,
                   org.lowercased() == entry.organization.lowercased(), entry.owner == batch.owner,
                   let api = BusinessAPIClient.configured() else { throw Failure.unsupported }
             try await maintenance.verify(entry, org: org, api: api)

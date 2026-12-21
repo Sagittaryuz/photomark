@@ -1,7 +1,30 @@
+import CryptoKit
 import XCTest
 @testable import Momentra
 
 final class BusinessAPIClientTests: XCTestCase {
+    func testOriginalReadRequiresTheFrozenBytesAndUsesAuthorRoute() async throws {
+        let capture = UUID(), bytes = Data([1, 2, 3, 4])
+        let expected = CloudFileFingerprint(byteCount: Int64(bytes.count),
+            sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())
+        let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
+            let url = try XCTUnwrap(request.url)
+            XCTAssertEqual(url.path, "/v1/organizations/org/captures/\(capture.uuidString.lowercased())/original")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer token")
+            let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                                       headerFields: ["Content-Type": "application/octet-stream"]))
+            return (bytes, response)
+        }
+        let received = try await client.ownCaptureOriginal(organizationID: "org", captureID: capture,
+                                                          expected: expected, token: "token")
+        XCTAssertEqual(received, bytes)
+        let wrong = CloudFileFingerprint(byteCount: expected.byteCount, sha256: String(repeating: "a", count: 64))
+        do {
+            _ = try await client.ownCaptureOriginal(organizationID: "org", captureID: capture, expected: wrong, token: "token")
+            XCTFail("A different original was accepted")
+        } catch BusinessAPIClient.Failure.invalidResponse { } catch { XCTFail("Unexpected error") }
+    }
+
     func testGoogleCaptureOperationsUseGoogleRoutesAndAppAuthorization() async throws {
         let id = UUID()
         let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
