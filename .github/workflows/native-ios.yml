@@ -26,7 +26,7 @@ permissions:
 jobs:
   device-package-check:
     runs-on: ${{ inputs.xcode27 && 'xcode-27' || 'macos-26' }}
-    timeout-minutes: 20
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,13 +46,22 @@ jobs:
       - name: Check profile location rules with CoreLocation
         run: bash native-ios/scripts/test-profile-rules.sh
       - name: Install XcodeGen
-        run: command -v xcodegen || brew install xcodegen
+        run: |
+          package="$RUNNER_TEMP/xcodegen.artifactbundle.zip"
+          curl --fail --silent --show-error --location --retry 2 --output "$package" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.artifactbundle.zip
+          echo "06e03a845e559e433f7f74e44c95f40e098ce0a0b9eb55a46fccabd83ed0db18  $package" | shasum -a 256 --check --status
+          unzip -q "$package" -d "$RUNNER_TEMP/photomark-tools"
+          tool=$(find "$RUNNER_TEMP/photomark-tools" -type f -path '*/bin/xcodegen' -print -quit)
+          test -n "$tool"
+          chmod +x "$tool"
+          "$tool" --version
+          dirname "$tool" >> "$GITHUB_PATH"
       - name: Generate Xcode project
         working-directory: native-ios
         run: xcodegen generate
       - name: Compile unsigned app for iPhone
         working-directory: native-ios
-        run: xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme Momentra -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/momentra-device" CODE_SIGNING_ALLOWED=NO SWIFT_COMPILATION_MODE=incremental build
+        run: xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme Momentra -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/momentra-device" CODE_SIGNING_ALLOWED=NO SWIFT_COMPILATION_MODE=incremental SWIFT_STRICT_CONCURRENCY=complete build
       - name: Inspect build service termination
         if: failure()
         run: |
