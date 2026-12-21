@@ -84,6 +84,15 @@ enum PhotoProfileIndex {
                                      organizationName: profile.organizationID == nil ? nil : profile.name), to: file)
     }
 
+    /// A damaged or unreadable record still occupies its capture identity.
+    /// The review flow must not mistake it for an unassigned capture.
+    static func containsRecord(captureID: UUID, root: URL) throws -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let directory = try indexDirectory(root: root)
+        return try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            .contains(captureID.uuidString + ".json")
+    }
+
     static func bindLocal(captureID: UUID, assetID: String, root: URL? = nil) throws {
         guard !assetID.isEmpty, assetID.utf8.count <= 1024 else { return }
         try update(captureID: captureID, root: root) { $0.localAssetID = assetID }

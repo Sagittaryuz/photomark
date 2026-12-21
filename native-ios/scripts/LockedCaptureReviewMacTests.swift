@@ -102,6 +102,22 @@ final class LockedCaptureReviewMacTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: LockedCaptureReviewStore.originalURL(id, root: root)), original)
     }
 
+    func testDamagedProfileIndexBlocksReviewBeforeAnyFileChange() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (id, _, original, processed) = try makeCapture(root: root)
+        let directory = root.appendingPathComponent("CaptureProfiles", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data("corrupt".utf8).write(to: directory.appendingPathComponent(id.uuidString + ".json"))
+        let profile = StampProfile(name: "Perfil sintético")
+        let choice = LockedCaptureReviewStore.Decision(profile: profile, scope: "local", stamp: false, target: nil)
+        XCTAssertThrowsError(try LockedCaptureReviewStore.begin(id, decision: choice, personalID: profile.id, root: root))
+        XCTAssertNil(try LockedCaptureReviewStore.read(id, root: root).decision)
+        XCTAssertEqual(try Data(contentsOf: LockedCaptureReviewStore.originalURL(id, root: root)), original)
+        XCTAssertEqual(try Data(contentsOf: LockedCaptureReviewStore.processedURL(id, root: root)), processed)
+        XCTAssertTrue(try BusinessArchiveJournal(root: root).ids().isEmpty)
+    }
+
     func testChoiceCanChangeOnlyBeforeAnyResultOrDelivery() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

@@ -116,10 +116,24 @@ final class GalleryPreviewQueueTests: XCTestCase {
         XCTAssertEqual(Array(order.suffix(3)), [6,5,4])
         XCTAssertEqual(order.filter { $0 == 1 }.count, 1)
         XCTAssertFalse(order.contains(7))
-        let stale = work(8, .visible)
-        try await Task.sleep(for: .milliseconds(205))
+        let started = expectation(description: "stale request started")
+        let finished = expectation(description: "late request returned")
+        var releaseLoader: CheckedContinuation<Void, Never>?
+        let stale = Task {
+            try await queue.fetch(key(8), priority: .visible) {
+                started.fulfill()
+                await withCheckedContinuation { releaseLoader = $0 }
+                finished.fulfill()
+                return Data([1])
+            }
+        }
+        await fulfillment(of: [started], timeout: 4)
         stale.cancel()
-        _ = await stale.result
+        do { _ = try await stale.value; XCTFail("A cancelled request must not return a value") }
+        catch is CancellationError {} catch { XCTFail("Unexpected error: \(error)") }
+        guard let releaseLoader else { XCTFail("The loader did not start"); return }
+        releaseLoader.resume()
+        await fulfillment(of: [finished], timeout: 4)
         XCTAssertNil(queue.cached(key(8)))
         do {
             _ = try await queue.fetch(key(10), priority: .visible) { throw URLError(.resourceUnavailable) }

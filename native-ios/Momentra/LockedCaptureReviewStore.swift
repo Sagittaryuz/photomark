@@ -110,7 +110,7 @@ enum LockedCaptureReviewStore {
             guard existing == decision else { throw CocoaError(.fileWriteFileExists) }
             return record
         }
-        guard record.completed != true, PhotoProfileIndex.load(root: root).captures[id] == nil,
+        guard record.completed != true, try !PhotoProfileIndex.containsRecord(captureID: id, root: root),
               try !CloudArchiveJournal(root: root).ids().contains(id),
               try !BusinessArchiveJournal(root: root).ids().contains(id),
               try CloudFileFingerprint.read(originalURL(id, root: root)) == record.original,
@@ -128,7 +128,7 @@ enum LockedCaptureReviewStore {
         lock.lock(); defer { lock.unlock() }
         var record = try read(id, root: root)
         guard record.completed != true, record.result == nil,
-              PhotoProfileIndex.load(root: root).captures[id] == nil,
+              try !PhotoProfileIndex.containsRecord(captureID: id, root: root),
               try !CloudArchiveJournal(root: root).ids().contains(id),
               try !BusinessArchiveJournal(root: root).ids().contains(id),
               try CloudFileFingerprint.read(originalURL(id, root: root)) == record.original,
