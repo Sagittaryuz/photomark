@@ -28,6 +28,7 @@ final class LockedCaptureMetadataTests: XCTestCase {
         object.removeValue(forKey: "hasLogo")
         object.removeValue(forKey: "showsGrid")
         object.removeValue(forKey: "mirrorFrontPhoto")
+        object.removeValue(forKey: "requiresUnlockedStampCompletion")
         let legacy = try JSONDecoder().decode(MomentraCaptureContext.self, from: JSONSerialization.data(withJSONObject: object))
         XCTAssertNil(legacy.profileID)
         XCTAssertNil(legacy.profileName)
@@ -38,6 +39,7 @@ final class LockedCaptureMetadataTests: XCTestCase {
         XCTAssertNil(legacy.profileScope)
         XCTAssertNil(legacy.showsGrid)
         XCTAssertNil(legacy.mirrorFrontPhoto)
+        XCTAssertNil(legacy.requiresUnlockedStampCompletion)
         XCTAssertNil(LockedProfileResolutionPolicy.verifiedCaptureContext(legacy))
         XCTAssertNil(LockedProfileResolutionPolicy.verifiedCaptureContext(nil))
     }
@@ -70,7 +72,11 @@ final class LockedCaptureMetadataTests: XCTestCase {
             compact: false, position: "bottom", horizontal: "auto", longDate: false,
             fontStyle: "system", aspect: "4:3", saveToPhotos: true)
         context.requiresUnlockedProfileResolution = false
+        context.requiresUnlockedStampCompletion = false
         XCTAssertEqual(LockedProfileResolutionPolicy.verifiedCaptureContext(context), context)
+        context.requiresUnlockedStampCompletion = true
+        XCTAssertNil(LockedProfileResolutionPolicy.verifiedCaptureContext(context))
+        context.requiresUnlockedStampCompletion = false
         context.requiresUnlockedProfileResolution = true
         XCTAssertNil(LockedProfileResolutionPolicy.verifiedCaptureContext(context))
     }
@@ -227,7 +233,8 @@ final class LockedCaptureMetadataTests: XCTestCase {
         var context = MomentraCaptureContext(stampEnabled: false, gpsEnabled: false, title: "", note: "",
             compact: false, position: "bottom", horizontal: "auto", longDate: false,
             fontStyle: "system", aspect: "4:3", saveToPhotos: true,
-            profileID: UUID(), profileName: "Padrão", requiresUnlockedProfileResolution: false, profileScope: "local")
+            profileID: UUID(), profileName: "Padrão", requiresUnlockedProfileResolution: false, profileScope: "local",
+            requiresUnlockedStampCompletion: false)
         let decoded = try JSONDecoder().decode(MomentraCaptureContext.self, from: JSONEncoder().encode(context))
         XCTAssertEqual(LockedProfileResolutionPolicy.verifiedCaptureContext(decoded)?.profileScope, "local")
         context.profileScope = "organization"

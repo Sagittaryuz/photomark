@@ -53,14 +53,15 @@ actor GalleryOriginalStore {
         return data
     }
 
-    func save(_ data: Data, fields: [String]) {
+    @discardableResult
+    func save(_ data: Data, fields: [String]) -> Bool {
         guard let directory, let url = file(fields), !Task.isCancelled, !data.isEmpty,
-              data.count + 64 <= byteLimit, countLimit > 0 else { return }
+              data.count + 64 <= byteLimit, countLimit > 0 else { return false }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             if keepsExisting {
                 let existing = entries().filter { $0.url != url }
-                guard existing.count < countLimit, existing.reduce(0, { $0 + $1.size }) + data.count + 64 <= byteLimit else { return }
+                guard existing.count < countLimit, existing.reduce(0, { $0 + $1.size }) + data.count + 64 <= byteLimit else { return false }
                 #if os(iOS)
                 var values = URLResourceValues()
                 values.isExcludedFromBackup = true
@@ -70,7 +71,7 @@ actor GalleryOriginalStore {
             }
             #if os(iOS)
             let available = try directory.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
-            guard let available, available > data.count + 512 * 1024 * 1024 else { return }
+            guard let available, available > data.count + 512 * 1024 * 1024 else { return false }
             #endif
             var contents = Data(hash(data).utf8)
             contents.append(data)
@@ -81,7 +82,8 @@ actor GalleryOriginalStore {
             try contents.write(to: url, options: .atomic)
             #endif
             if !keepsExisting { _ = trim(clear: false) }
-        } catch { /* A cache failure must never break viewing. */ }
+            return FileManager.default.fileExists(atPath: url.path)
+        } catch { return false /* A cache failure must never break viewing. */ }
     }
 
     private func entries() -> [(url: URL, date: Date, size: Int)] {

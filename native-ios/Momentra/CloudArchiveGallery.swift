@@ -166,6 +166,11 @@ struct GalleryCloudItem: Identifiable {
         try await images.fullBytes(photo)
     }
 
+    @MainActor
+    func fullBytesWithCacheStatus() async throws -> (data: Data, cached: Bool) {
+        try await images.fullBytesWithCacheStatus(photo)
+    }
+
     @MainActor static func delivered(_ transfer: GalleryCaptureRead.Transfer, root: URL) async throws -> Data {
         guard let photo = ArchiveGalleryPhoto(id: transfer.fileID, name: transfer.name, date: nil),
               photo.captureID == transfer.capture, photo.isOriginal != transfer.stamped else {
@@ -780,12 +785,17 @@ fileprivate final class ArchiveGalleryImages: ObservableObject {
 
     func fullBytes(_ photo: ArchiveGalleryPhoto, transfer: GalleryCaptureRead.Transfer? = nil,
                    root: URL? = nil) async throws -> Data {
+        try await fullBytesWithCacheStatus(photo, transfer: transfer, root: root).data
+    }
+
+    func fullBytesWithCacheStatus(_ photo: ArchiveGalleryPhoto, transfer: GalleryCaptureRead.Transfer? = nil,
+                                  root: URL? = nil) async throws -> (data: Data, cached: Bool) {
         let accounts = CloudArchiveAccounts.shared
         func current() -> Bool { accounts.accounts.contains { $0.id == destination } }
         guard current() else { throw CancellationError() }
         let start = ProcessInfo.processInfo.systemUptime
         let log = Logger(subsystem: "br.com.momentra", category: "GalleryPerformance")
-        let data = try await GalleryCaptureRead.retryTransient {
+        let result: (data: Data, cached: Bool) = try await GalleryCaptureRead.retryTransient {
             let token = try await accounts.accessToken(for: self.destination)
             let version: String
             if self.destination.provider == .googleDrive {
@@ -802,20 +812,20 @@ fileprivate final class ArchiveGalleryImages: ObservableObject {
             let disk = GalleryOriginalStore.shared
             if let cached = await disk.read(fields, expectedSHA: transfer?.fingerprint.sha256) {
                 log.info("original_disk_hit=1 original_network_bytes=0")
-                return cached
+                return (cached, true)
             }
             if let transfer, let root,
                let data = await Task.detached(priority: .userInitiated, operation: {
                    GalleryCaptureRead.latestProcessed(transfer, root: root)
                }).value {
-                await disk.save(data, fields: fields + [transfer.fingerprint.sha256])
+                let saved = await disk.save(data, fields: fields + [transfer.fingerprint.sha256])
                 log.info("original_staged_hit=1 original_network_bytes=0")
-                return data
+                return (data, saved)
             }
             if let transfer, let cached = await disk.read(fields + [transfer.fingerprint.sha256],
                                                           expectedSHA: transfer.fingerprint.sha256) {
                 log.info("original_disk_hit=1 original_network_bytes=0")
-                return cached
+                return (cached, true)
             }
             try Task.checkCancellation()
             let file = try await self.download(photo, accessToken: token)
@@ -830,13 +840,13 @@ fileprivate final class ArchiveGalleryImages: ObservableObject {
             try Task.checkCancellation()
             guard current() else { throw CancellationError() }
             log.info("original_network_bytes=\(bytes.count, privacy: .public)")
-            await disk.save(bytes, fields: fields)
-            return bytes
+            let saved = await disk.save(bytes, fields: fields)
+            return (bytes, saved)
         }
         try Task.checkCancellation()
         guard current() else { throw CancellationError() }
         log.info("original_open_ms=\(Int((ProcessInfo.processInfo.systemUptime - start) * 1000), privacy: .public)")
-        return data
+        return result
     }
 
     nonisolated private static func downsample(_ source: CGImageSource?, pixels: Int) -> CGImage? {

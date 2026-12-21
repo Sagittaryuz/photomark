@@ -9,8 +9,10 @@ final class GalleryPreviewQueueTests: XCTestCase {
         let other = ["different-owner", "org", "capture", "revision"]
         let data = Data([1, 2, 3])
         let store = GalleryOriginalStore(directory: root, byteLimit: 80, countLimit: 1, keepsExisting: true)
-        await store.save(data, fields: first)
-        await store.save(Data([4, 5, 6]), fields: other)
+        let saved = await store.save(data, fields: first)
+        let rejected = await store.save(Data([4, 5, 6]), fields: other)
+        XCTAssertTrue(saved)
+        XCTAssertFalse(rejected)
         let reopened = GalleryOriginalStore(directory: root, byteLimit: 80, countLimit: 1, keepsExisting: true)
         let retained = await reopened.read(first)
         let isolated = await reopened.read(other)

@@ -1,8 +1,11 @@
 import CoreLocation
 import Foundation
 
+// Core Location delivers delegate callbacks on the run loop where the manager
+// was created. This manager and its state are created on the main actor; the
+// conformance also enforces that contract at runtime under Swift concurrency.
 @MainActor
-final class LocationService: NSObject, ObservableObject, CLLocationManagerDelegate {
+final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
     @Published private(set) var location: CLLocation?
     @Published private(set) var heading: CLHeading?
     private let manager = CLLocationManager()

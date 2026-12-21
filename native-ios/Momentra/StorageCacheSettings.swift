@@ -13,6 +13,10 @@ struct StorageCacheSettings: View {
                 LabeledContent("Prévias e originais em cache", value: formatted(viewerBytes))
             } header: { Text("Cache descartável") }
             footer: { Text("Fotos, arquivos aguardando envio e cópias marcadas para uso offline não são apagados por esta ação. Imagens em cache podem ser carregadas novamente. O acervo empresarial precisa confirmar o acesso online; cópias offline não substituem um backup.") }
+            Section("Acervo empresarial") {
+                Text("O cache de originais guarda até 4 GB ou 2.048 arquivos. Ao atingir o limite, novas fotos podem ser abertas sem permanecer no cache. O acesso continua sendo confirmado online; o cache não substitui um backup.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             Section {
                 Button("Limpar cache descartável") {
                     FotomarcoHaptics.play(.buttons)

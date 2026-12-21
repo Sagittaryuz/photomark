@@ -1405,6 +1405,8 @@ struct CameraScreen: View {
             await BusinessProfileSync.refresh(into: stampProfiles, identity: businessIdentity)
             await scanSharedPhotos()
         }
+        .onChange(of: businessIdentity.userID) { _, _ in businessArchiveStatus = BusinessArchiveDelivery.Summary() }
+        .onChange(of: businessIdentity.emailVerified) { _, _ in businessArchiveStatus = BusinessArchiveDelivery.Summary() }
         .onReceive(NotificationCenter.default.publisher(for: .businessOrganizationsDidChange)) { _ in
             BusinessGalleryWarmup.shared.stop()
             if scenePhase == .active { BusinessGalleryWarmup.shared.start() }
@@ -1670,16 +1672,18 @@ struct CameraScreen: View {
             } label: { settingsRowLabel("Adicionar Conta") }
         }
         Section("Armazenamento") {
-            NavigationLink {
-                LockedCaptureReviewList(profiles: stampProfiles, keepsOriginal: keepArchiveOriginal)
-            } label: { settingsRowLabel("Fotos a confirmar") }
+            if #available(iOS 18.0, *) {
+                NavigationLink {
+                    LockedCaptureReviewList(profiles: stampProfiles, keepsOriginal: keepArchiveOriginal)
+                } label: { settingsRowLabel("Fotos a confirmar") }
+            }
             NavigationLink {
                 CloudSyncOverview(retry: retryCloudCaptures, network: cloudNetwork,
                                   organizationProfiles: stampProfiles.organizationProfiles,
                                   organizationProfileUserID: stampProfiles.organizationIdentityUserID,
                                   personalNeedsAttention: archiveStatus.needsAttention,
-                                  businessNeedsAttention: businessArchiveStatus.needsAttention,
-                                  issues: archiveStatus.issues)
+                                  businessNeedsAttention: businessArchiveStatus.visibleNeedsAttention,
+                                  issues: archiveStatus.issues + businessArchiveStatus.issues.map(\.message).sorted())
             } label: { settingsRowLabel("Sincronização") }
             NavigationLink { StorageCacheSettings() } label: { settingsRowLabel("Uso do cache") }
             Toggle("Armazenamento local", isOn: Binding(get: { effectiveLocalStorage }, set: {
@@ -1690,10 +1694,10 @@ struct CameraScreen: View {
                 .disabled(pendingArchivePolicy != nil)
             Text("A escolha vale para as próximas fotos e seus destinos. Com o envio pendente, a foto fica no iPhone para ser enviada quando houver conexão.")
                 .font(.footnote).foregroundStyle(.secondary)
-            if archiveStatus.pending + businessArchiveStatus.pending > 0 {
-                Text("\(archiveStatus.pending + businessArchiveStatus.pending) captura(s) aguardando envio").font(.footnote)
+            if archiveStatus.pending + businessArchiveStatus.visiblePending > 0 {
+                Text("\(archiveStatus.pending + businessArchiveStatus.visiblePending) captura(s) aguardando envio").font(.footnote)
             }
-            if archiveStatus.needsAttention || businessArchiveStatus.needsAttention {
+            if archiveStatus.needsAttention || businessArchiveStatus.visibleNeedsAttention {
                 Text("Há envios que precisam de atenção. Confira as contas, a conexão e o espaço disponível. Os arquivos pendentes ficam no iPhone.")
                     .font(.footnote).foregroundStyle(.orange)
             }
@@ -1832,8 +1836,8 @@ struct CameraScreen: View {
                                     .accessibilityHidden(true)
                                 VStack(alignment: .leading) {
                                     Text("Armazenamento")
-                                    if archiveStatus.pending + businessArchiveStatus.pending > 0 {
-                                        Text("\(archiveStatus.pending + businessArchiveStatus.pending) captura(s) aguardando envio")
+                                    if archiveStatus.pending + businessArchiveStatus.visiblePending > 0 {
+                                        Text("\(archiveStatus.pending + businessArchiveStatus.visiblePending) captura(s) aguardando envio")
                                             .font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
@@ -2222,6 +2226,8 @@ struct CameraScreen: View {
 
     private func retryCloudCaptures() {
         guard scenePhase == .active, cloudPass == nil else { return }
+        let businessUser = businessIdentity.userID
+        let businessVerified = businessIdentity.emailVerified
         lastCloudAttempt = Date()
         cloudBackgroundTime = UIApplication.shared.beginBackgroundTask(withName: "Sincronizar capturas do Photomark") {
             Task { @MainActor in
@@ -2250,7 +2256,11 @@ struct CameraScreen: View {
             } else if let personalStatus {
                 archiveStatus = personalStatus
             }
-            if let businessStatus { businessArchiveStatus = businessStatus }
+            if businessIdentity.userID == businessUser && businessIdentity.emailVerified == businessVerified {
+                if let businessStatus { businessArchiveStatus = businessStatus }
+            } else {
+                businessArchiveStatus = BusinessArchiveDelivery.Summary()
+            }
         }
     }
 
@@ -2442,6 +2452,11 @@ struct CameraScreen: View {
     private func publishCaptureContext() -> Task<Bool, Never>? {
         guard #available(iOS 18.0, *), launchProfile.canCapture else { return nil }
         let plan = pendingArchivePolicy ?? currentArchivePlan
+        let layout = stampProfiles.selected.layout
+        let hasLogo = !stampProfiles.selected.effectiveLogoName.isEmpty ||
+            stampProfiles.selected.additionalLogoNames.contains(where: { !$0.isEmpty })
+        let needsUnlockedStamp = activeStampEnabled &&
+            ((layout.showsLogo && hasLogo) || (gpsEnabled && (layout.showsMap || layout.showsAddress || layout.showsForecast)))
         let context = MomentraCaptureContext(stampEnabled: activeStampEnabled, gpsEnabled: gpsEnabled,
             title: "", note: LockedCaptureMetadata.safeNote(stampProfiles.selected.note),
             compact: stampProfiles.selected.layout.compact, position: stampProfiles.selected.layout.position,
@@ -2451,10 +2466,11 @@ struct CameraScreen: View {
             profileID: stampProfiles.selected.id, profileName: LockedCaptureMetadata.safeProfileName(stampProfiles.selected.name),
             cloudOwnerHash: nil,
             layoutData: (try? JSONEncoder().encode(stampProfiles.selected.layout.lockedCaptureLayout())).flatMap { $0.count <= 2000 ? $0 : nil },
-            hasLogo: !stampProfiles.selected.effectiveLogoName.isEmpty || stampProfiles.selected.additionalLogoNames.contains(where: { !$0.isEmpty }),
+            hasLogo: hasLogo,
             archivePlan: plan, hapticFocusIntensity: FotomarcoHaptics.intensity(.focus),
             requiresUnlockedProfileResolution: profileLocations.hasEnabledAreas || stampProfiles.isOrganizationSelected,
-            profileScope: stampProfiles.selectedScope.rawValue, showsGrid: showGrid,
+            profileScope: stampProfiles.selectedScope.rawValue, requiresUnlockedStampCompletion: needsUnlockedStamp,
+            showsGrid: showGrid,
             mirrorFrontPhoto: mirrorFrontPhoto)
         let previous = captureContextTask
         let publish = Task { @MainActor in

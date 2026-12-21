@@ -4,8 +4,10 @@ import Observation
 
 /// The locked experience never asks for a new permission. It only uses a fresh
 /// location if iOS grants the existing permission to this extension.
+// The manager is created on the main actor, whose run loop receives Core
+// Location callbacks. Dynamic isolation verifies that contract at runtime.
 @Observable @MainActor
-final class LockedLocation: NSObject, CLLocationManagerDelegate {
+final class LockedLocation: NSObject, @preconcurrency CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     private(set) var location: CLLocation?
     private(set) var heading: CLHeading?

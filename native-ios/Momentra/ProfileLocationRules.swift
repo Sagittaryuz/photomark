@@ -610,12 +610,19 @@ final class PlaceSearchSuggestions: NSObject, ObservableObject, MKLocalSearchCom
         results = []; unavailable = false
         completer.queryFragment = text
     }
-    func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
-        results = completer.queryFragment.isEmpty ? [] : completer.results
-        unavailable = false
+    nonisolated func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.results = self.completer.queryFragment.isEmpty ? [] : self.completer.results
+            self.unavailable = false
+        }
     }
-    func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
-        results = []; unavailable = !completer.queryFragment.isEmpty
+    nonisolated func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.results = []
+            self.unavailable = !self.completer.queryFragment.isEmpty
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 import Foundation
 import CryptoKit
 
-struct CloudFileFingerprint: Codable, Equatable {
+struct CloudFileFingerprint: Codable, Equatable, Sendable {
     let byteCount: Int64
     let sha256: String
 

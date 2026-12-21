@@ -143,13 +143,13 @@ struct CloudSyncOverview: View {
         case .scheduled:
             return "O iPhone decide quando executar os envios em segundo plano."
         case .unavailable:
-            return "O iPhone não pôde agendar envios em segundo plano. Abra o Photomark para tentar novamente."
+            return "Na última tentativa, o iPhone não pôde agendar envios em segundo plano. Abra o Photomark para tentar novamente."
         case .notPermitted:
-            return "O iPhone não autorizou o agendamento em segundo plano. Os envios continuam guardados no aparelho."
+            return "Na última tentativa, o iPhone não autorizou o agendamento em segundo plano. A fila de envio será preservada."
         case .capacity:
-            return "O iPhone está com a agenda de tarefas cheia. Abra o Photomark para tentar novamente."
+            return "Na última tentativa, a agenda de tarefas do iPhone estava cheia. Abra o Photomark para tentar novamente."
         case .failed:
-            return "Não foi possível agendar os envios em segundo plano. Abra o Photomark para tentar novamente."
+            return "Na última tentativa, não foi possível agendar os envios em segundo plano. Abra o Photomark para tentar novamente."
         }
     }
 

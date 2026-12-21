@@ -7,6 +7,21 @@ import Foundation
 enum LockedCaptureReviewCoordinator {
     typealias Validator = (LockedCaptureReviewStore.Decision) async throws -> Void
 
+    static func permitsOrganization(_ choice: LockedCaptureReviewStore.Decision, currentUser: String?,
+                                    verified: Bool, profileUser: String?, profileIDs: [UUID],
+                                    organizations: [BusinessAPIClient.OrganizationSummary]) -> Bool {
+        guard choice.valid, choice.scope == "organization", let target = choice.target,
+              verified, currentUser == target.userID, profileUser == target.userID,
+              profileIDs.filter({ $0 == target.organizationID }).count == 1 else { return false }
+        let matches = organizations.filter { UUID(uuidString: $0.id) == target.organizationID }
+        guard matches.count == 1, let organization = matches.first,
+              ["owner", "administrator", "member"].contains(organization.role),
+              organization.profileReady == true, organization.captureReady == true,
+              (organization.storageProvider ?? .oneDrive) == target.provider,
+              organization.storageIdentity == target.storageIdentity else { return false }
+        return true
+    }
+
     static func validate(_ choice: LockedCaptureReviewStore.Decision, profiles: StampProfilesStore,
                          identity suppliedIdentity: BusinessIdentity? = nil) async throws {
         let identity = suppliedIdentity ?? .shared
@@ -24,12 +39,9 @@ enum LockedCaptureReviewCoordinator {
               let api = BusinessAPIClient.configured() else { throw BusinessAPIClient.Failure.unauthorized }
         let token = try await identity.verifiedToken(expectedUserID: target.userID)
         let organizations = try await api.myOrganizations(token: token).organizations
-        guard !Task.isCancelled, identity.emailVerified, identity.userID == target.userID,
-              profiles.organizationIdentityUserID == target.userID,
-              let organization = organizations.first(where: { UUID(uuidString: $0.id) == target.organizationID }),
-              organization.profileReady == true, organization.captureReady == true,
-              (organization.storageProvider ?? .oneDrive) == target.provider,
-              organization.storageIdentity == target.storageIdentity else {
+        guard !Task.isCancelled, permitsOrganization(choice, currentUser: identity.userID,
+                verified: identity.emailVerified, profileUser: profiles.organizationIdentityUserID,
+                profileIDs: profiles.organizationProfiles.map(\.id), organizations: organizations) else {
             throw BusinessAPIClient.Failure.unauthorized
         }
     }

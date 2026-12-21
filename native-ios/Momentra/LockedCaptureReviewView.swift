@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LockedCaptureReviewList: View {
     @ObservedObject var profiles: StampProfilesStore
+    @ObservedObject private var identity = BusinessIdentity.shared
     let keepsOriginal: Bool
     private let rootOverride: URL?
     @State private var records: [LockedCaptureReviewStore.Record] = []
@@ -28,9 +29,16 @@ struct LockedCaptureReviewList: View {
                 ForEach(records) { record in
                     Button { selected = record } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(record.capturedAt.formatted(date: .abbreviated, time: .shortened))
-                            Text(record.decision == nil ? "Escolher perfil" : "Confirmar operação pendente")
-                                .font(.footnote).foregroundStyle(.secondary)
+                            if let owner = record.decision?.target?.userID,
+                               (!identity.emailVerified || identity.userID != owner) {
+                                Text("Foto empresarial pendente")
+                                Text("Entre na conta que iniciou a confirmação.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            } else {
+                                Text(record.capturedAt.formatted(date: .abbreviated, time: .shortened))
+                                Text(record.decision == nil ? "Escolher perfil" : "Confirmar operação pendente")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
                         }
                     }
                     .accessibilityIdentifier("locked.review.item")
@@ -54,7 +62,7 @@ struct LockedCaptureReviewList: View {
             let root = try reviewRoot()
             records = try LockedCaptureReviewStore.pending(root: root)
             error = false
-        } catch { records = []; error = true }
+        } catch { records = []; self.error = true }
     }
 }
 

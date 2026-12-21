@@ -1,9 +1,10 @@
 import BackgroundTasks
+import Combine
 import Foundation
 import UIKit
 
 enum CloudBackgroundPolicy {
-    enum SchedulingStatus: Equatable {
+    enum SchedulingStatus: String, Equatable {
         case unknown, scheduled, unavailable, notPermitted, capacity, failed
     }
 
@@ -30,9 +31,21 @@ enum CloudBackgroundPolicy {
 @MainActor
 final class CloudBackgroundStatus: ObservableObject {
     static let shared = CloudBackgroundStatus()
-    @Published private(set) var scheduling: CloudBackgroundPolicy.SchedulingStatus = .unknown
+    private let defaults: UserDefaults
+    private static let key = "native.cloud.backgroundSchedulingStatus.v1"
+    @Published private(set) var scheduling: CloudBackgroundPolicy.SchedulingStatus
 
-    func update(_ value: CloudBackgroundPolicy.SchedulingStatus) { scheduling = value }
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        scheduling = defaults.string(forKey: Self.key).flatMap(CloudBackgroundPolicy.SchedulingStatus.init(rawValue:)) ?? .unknown
+    }
+
+    func update(_ value: CloudBackgroundPolicy.SchedulingStatus) {
+        scheduling = value
+        // Only a small public status code is persisted, never an error object,
+        // account, token, photo identifier or destination.
+        defaults.set(value.rawValue, forKey: Self.key)
+    }
 }
 
 /// iOS decides when this task runs and can interrupt it. The durable journal

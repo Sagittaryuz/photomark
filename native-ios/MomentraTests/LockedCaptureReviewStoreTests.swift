@@ -172,4 +172,38 @@ final class LockedCaptureReviewStoreTests: XCTestCase {
         let different = LockedCaptureReviewStore.Decision(profile: profile, scope: "organization", stamp: false, target: foreign)
         XCTAssertThrowsError(try LockedCaptureReviewStore.begin(id, decision: different, personalID: UUID(), root: root))
     }
+
+    @MainActor func testFreshOrganizationAuthorizationRejectsAmbiguousOrForeignDestination() throws {
+        let profile = StampProfile(name: "Equipe sintética")
+        let hash = String(repeating: "a", count: 64)
+        let target = BusinessCaptureTarget(organizationID: profile.id, userID: "owner-a", keepsOriginal: true,
+                                           provider: .googleDrive, storageIdentity: hash)
+        let choice = LockedCaptureReviewStore.Decision(profile: profile, scope: "organization", stamp: true, target: target)
+        func organization(_ id: UUID, role: String = "member", ready: Bool = true,
+                          provider: String = "googleDrive", storage: String? = nil) throws -> BusinessAPIClient.OrganizationSummary {
+            let object: [String: Any] = ["id": id.uuidString, "name": "Equipe sintética", "role": role,
+                "photoAssetId": "", "profileReady": true, "captureReady": ready,
+                "storageProvider": provider, "storageIdentity": storage ?? hash]
+            return try JSONDecoder().decode(BusinessAPIClient.OrganizationSummary.self,
+                                            from: JSONSerialization.data(withJSONObject: object))
+        }
+        let valid = try organization(profile.id)
+        func permits(user: String? = "owner-a", verified: Bool = true, profileUser: String? = "owner-a",
+                     profiles: [UUID]? = nil, organizations: [BusinessAPIClient.OrganizationSummary]) -> Bool {
+            LockedCaptureReviewCoordinator.permitsOrganization(choice, currentUser: user, verified: verified,
+                profileUser: profileUser, profileIDs: profiles ?? [profile.id], organizations: organizations)
+        }
+        XCTAssertTrue(permits(organizations: [valid]))
+        XCTAssertFalse(permits(user: "owner-b", organizations: [valid]))
+        XCTAssertFalse(permits(verified: false, organizations: [valid]))
+        XCTAssertFalse(permits(profileUser: "owner-b", organizations: [valid]))
+        XCTAssertFalse(permits(profiles: [profile.id, profile.id], organizations: [valid]))
+        XCTAssertFalse(permits(organizations: [valid, valid]))
+        XCTAssertFalse(permits(organizations: []))
+        XCTAssertFalse(permits(organizations: [try organization(UUID())]))
+        XCTAssertFalse(permits(organizations: [try organization(profile.id, role: "unknown")]))
+        XCTAssertFalse(permits(organizations: [try organization(profile.id, ready: false)]))
+        XCTAssertFalse(permits(organizations: [try organization(profile.id, provider: "oneDrive")]))
+        XCTAssertFalse(permits(organizations: [try organization(profile.id, storage: String(repeating: "b", count: 64))]))
+    }
 }

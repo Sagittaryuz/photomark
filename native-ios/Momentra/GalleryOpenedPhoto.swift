@@ -14,7 +14,7 @@ struct GalleryOpenedPhoto {
     let availability: Availability
 
     enum Availability: Sendable {
-        case device, pendingSync, offline, cachedPrivate, cloud, photoLibrary
+        case device, pendingSync, offline, cachedPrivate, cachedTemporary, cloud, photoLibrary
 
         var label: String {
             switch self {
@@ -22,6 +22,7 @@ struct GalleryOpenedPhoto {
             case .pendingSync: return "No aparelho · aguardando sincronização"
             case .offline: return "Disponível offline"
             case .cachedPrivate: return "Em cache · exige confirmação de acesso online"
+            case .cachedTemporary: return "Em cache temporário"
             case .cloud: return "Disponível pela nuvem"
             case .photoLibrary: return "Biblioteca do Fotos"
             }
@@ -33,6 +34,7 @@ struct GalleryOpenedPhoto {
             case .pendingSync: return "arrow.clockwise"
             case .offline: return "arrow.down.circle"
             case .cachedPrivate: return "externaldrive"
+            case .cachedTemporary: return "externaldrive"
             case .cloud: return "cloud"
             case .photoLibrary: return "photo.on.rectangle"
             }
@@ -71,7 +73,9 @@ struct GalleryOpenedPhoto {
         case .ordinary(let item):
             if let key = item.personalPinKey, let data = try? await GalleryOfflineStore.shared.read(key),
                item.personalPinKey == key {
-                return try await decode(data, name: item.pinFilename, variant: nil, availability: .offline)
+                let result = try await decode(data, name: item.pinFilename, variant: nil, availability: .offline)
+                guard !Task.isCancelled, item.personalPinKey == key else { throw CancellationError() }
+                return result
             }
             switch item.source {
             case .capture(let file):
@@ -82,20 +86,34 @@ struct GalleryOpenedPhoto {
                 }.value
                 let data: Data
                 let availability: Availability
+                let transferredDestination: CloudDeliveryPlan.Destination?
                 switch result {
                 case .local(let local, let pendingSync):
                     data = local
                     availability = pendingSync ? .pendingSync : .device
+                    transferredDestination = nil
                 case .transferred(let transfer):
                     availability = .cloud
+                    transferredDestination = transfer.destination
                     data = try await GalleryCloudItem.delivered(transfer,
                         root: file.url.deletingLastPathComponent().deletingLastPathComponent())
                 }
-                return try await decode(data, name: file.url.lastPathComponent,
-                                        variant: file.isProcessed ? "Processada" : "Original", availability: availability)
+                let opened = try await decode(data, name: file.url.lastPathComponent,
+                                              variant: file.isProcessed ? "Processada" : "Original", availability: availability)
+                if let destination = transferredDestination {
+                    guard !Task.isCancelled, CloudArchiveAccounts.shared.accounts.contains(where: { $0.id == destination }) else {
+                        throw CancellationError()
+                    }
+                }
+                return opened
             case .cloud(let cloud):
-                let data = try await cloud.fullBytes()
-                return try await decode(data, name: cloud.name, variant: cloud.isOriginal ? "Original" : "Processada", availability: .cloud)
+                let result = try await cloud.fullBytesWithCacheStatus()
+                let opened = try await decode(result.data, name: cloud.name, variant: cloud.isOriginal ? "Original" : "Processada",
+                                              availability: result.cached ? .cachedTemporary : .cloud)
+                guard !Task.isCancelled, CloudArchiveAccounts.shared.accounts.contains(where: { $0.id == cloud.destination }) else {
+                    throw CancellationError()
+                }
+                return opened
             case .device(let asset):
                 let input = try await DevicePhotoFile.editorInput(asset)
                 defer { input.close() }

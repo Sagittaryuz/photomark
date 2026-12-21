@@ -235,6 +235,10 @@ enum LockedCaptureReviewStore {
         }
         record.completed = true
         try write(record, root: root)
+        // Only this generated staging copy is disposable. The original,
+        // visible result, prior processed copy and queue remain intact.
+        let staged = stagedURL(id, fingerprint: result, root: root)
+        if (try? CloudFileFingerprint.read(staged)) == result { try? FileManager.default.removeItem(at: staged) }
     }
 
     static func read(_ id: UUID, root: URL) throws -> Record {

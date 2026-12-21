@@ -15,6 +15,19 @@ final class CloudBackgroundPolicyTests: XCTestCase {
         XCTAssertEqual(CloudBackgroundPolicy.schedulingStatus(error: NSError(domain: "other", code: 1)), .failed)
         XCTAssertEqual(CloudBackgroundPolicy.schedulingStatus(error: NSError(domain: domain, code: 999)), .failed)
     }
+    @MainActor func testOnlySanitizedSchedulingStatusPersistsAcrossRestarts() throws {
+        let suite = "photomark.tests.background-status." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = CloudBackgroundStatus(defaults: defaults)
+        XCTAssertEqual(first.scheduling, .unknown)
+        first.update(.unavailable)
+        XCTAssertEqual(CloudBackgroundStatus(defaults: defaults).scheduling, .unavailable)
+        first.update(.scheduled)
+        XCTAssertEqual(CloudBackgroundStatus(defaults: defaults).scheduling, .scheduled)
+        let saved = defaults.dictionaryRepresentation()
+        XCTAssertEqual(saved["native.cloud.backgroundSchedulingStatus.v1"] as? String, "scheduled")
+    }
     func testCancellationRequiresBothQueuesToBeKnownEmpty() {
         XCTAssertTrue(CloudBackgroundPolicy.mayCancel(personalPending: false, businessPending: false))
         XCTAssertFalse(CloudBackgroundPolicy.mayCancel(personalPending: true, businessPending: false))

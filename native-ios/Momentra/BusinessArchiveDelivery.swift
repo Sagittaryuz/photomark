@@ -3,7 +3,56 @@ import Foundation
 /// Resumes a private team queue without changing personal storage accounts.
 actor BusinessArchiveDelivery {
     static let shared = BusinessArchiveDelivery()
-    struct Summary { var pending = 0; var needsAttention = false }
+    enum Issue: Hashable, Sendable {
+        case network, access, configuration, conflict, localFile, localSpace, other
+
+        var message: String {
+            switch self {
+            case .network: return "A última tentativa empresarial perdeu a conexão de rede."
+            case .access: return "O acesso à conta ou à organização não foi confirmado na última tentativa."
+            case .configuration: return "A conexão empresarial não está configurada neste aplicativo."
+            case .conflict: return "A última tentativa encontrou um conflito no destino empresarial."
+            case .localFile: return "Um arquivo ou registro da fila empresarial não pôde ser verificado."
+            case .localSpace: return "Não houve espaço no iPhone para preparar o envio empresarial."
+            case .other: return "Não foi possível concluir um envio empresarial na última tentativa."
+            }
+        }
+    }
+    struct Summary: Sendable {
+        var pending = 0
+        var needsAttention = false
+        var visiblePending = 0
+        var visibleNeedsAttention = false
+        var issues = Set<Issue>()
+    }
+
+    nonisolated static func issue(for error: Error) -> Issue {
+        if let url = error as? URLError, [.notConnectedToInternet, .networkConnectionLost].contains(url.code) { return .network }
+        if let identity = error as? BusinessIdentity.IdentityError {
+            switch identity {
+            case .signedOut, .unverifiedEmail: return .access
+            case .notConfigured: return .configuration
+            }
+        }
+        if let failure = error as? BusinessAPIClient.Failure {
+            switch failure {
+            case .unauthorized: return .access
+            case .notConfigured: return .configuration
+            case .storageAccountChangeRequiresMigration: return .conflict
+            default: return .other
+            }
+        }
+        let cocoa = error as NSError
+        if cocoa.domain == NSCocoaErrorDomain {
+            if cocoa.code == NSFileWriteOutOfSpaceError { return .localSpace }
+            if cocoa.code == NSFileReadNoSuchFileError || cocoa.code == NSFileReadCorruptFileError { return .localFile }
+        }
+        return .other
+    }
+
+    nonisolated static func visibleToOwner(_ owner: String, currentUser: String?, verified: Bool) -> Bool {
+        verified && !owner.isEmpty && owner == currentUser
+    }
     private var running = false
     // 1,280 KiB is divisible by both OneDrive's 320 KiB and Google Drive's
     // 256 KiB upload alignment, including after an interrupted upload.
@@ -21,32 +70,45 @@ actor BusinessArchiveDelivery {
         running = true
         defer { running = false }
         var summary = Summary()
+        let visibleUser = await MainActor.run {
+            BusinessIdentity.shared.emailVerified ? BusinessIdentity.shared.userID : nil
+        }
         do {
             let journal = try BusinessArchiveJournal.documents()
             var captures: [BusinessArchiveJournal.Capture] = []
-            var pendingIDs = Set<UUID>()
             for id in try journal.ids() {
                 do {
                     let capture = try journal.read(id)
-                    if !capture.finished { captures.append(capture); pendingIDs.insert(id) }
+                    if !capture.finished { captures.append(capture) }
                 } catch {
-                    pendingIDs.insert(id); summary.pending += 1; summary.needsAttention = true
+                    summary.pending += 1; summary.needsAttention = true
                 }
             }
             captures.sort { $0.createdAt < $1.createdAt }
-            let idsToDisplay = pendingIDs
-            let capturesToDisplay = captures
+            let capturesToDisplay = captures.filter {
+                Self.visibleToOwner($0.userID, currentUser: visibleUser, verified: visibleUser != nil)
+            }
+            let idsToDisplay = Set(capturesToDisplay.map(\.id))
+            summary.visiblePending = capturesToDisplay.count
             await MainActor.run {
-                CloudUploadProgress.shared.prepareBusinessPending(idsToDisplay)
-                CloudUploadProgress.shared.prepareBusinessDestinations(capturesToDisplay)
+                let sameUser = visibleUser != nil && BusinessIdentity.shared.emailVerified && BusinessIdentity.shared.userID == visibleUser
+                CloudUploadProgress.shared.prepareBusinessPending(sameUser ? idsToDisplay : [])
+                CloudUploadProgress.shared.prepareBusinessDestinations(sameUser ? capturesToDisplay : [])
             }
             for (index, item) in captures.enumerated() {
                 if Task.isCancelled {
                     summary.pending += captures.count - index
                     break
                 }
-                guard item.ready, let api = BusinessAPIClient.configured() else {
+                guard item.ready else {
                     summary.pending += 1; continue
+                }
+                guard let api = BusinessAPIClient.configured() else {
+                    summary.pending += 1; summary.needsAttention = true
+                    if item.userID == visibleUser {
+                        summary.visibleNeedsAttention = true; summary.issues.insert(.configuration)
+                    }
+                    continue
                 }
                 do {
                     try Task.checkCancellation()
@@ -57,6 +119,7 @@ actor BusinessArchiveDelivery {
                         CloudUploadProgress.shared.setBusinessDestination(item, fraction: 1, verified: true)
                         CloudUploadProgress.shared.finish(item.id, queue: .business)
                     }
+                    if item.userID == visibleUser { summary.visiblePending -= 1 }
                 } catch {
                     await MainActor.run { CloudUploadProgress.shared.stop(item.id, queue: .business) }
                     if Task.isCancelled {
@@ -64,6 +127,10 @@ actor BusinessArchiveDelivery {
                         break
                     }
                     summary.pending += 1
+                    if item.userID == visibleUser {
+                        summary.issues.insert(Self.issue(for: error))
+                        if (error as? URLError)?.code != .notConnectedToInternet { summary.visibleNeedsAttention = true }
+                    }
                     if (error as? URLError)?.code != .notConnectedToInternet { summary.needsAttention = true }
                 }
             }

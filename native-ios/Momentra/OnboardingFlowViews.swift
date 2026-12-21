@@ -40,7 +40,9 @@ struct OnboardingIntroView: View {
     }
 }
 
-@MainActor private final class OnboardingPermissions: NSObject, ObservableObject, CLLocationManagerDelegate {
+// The manager is created on the main actor; Core Location calls its delegate
+// on that same run loop and dynamic isolation checks that assumption.
+@MainActor private final class OnboardingPermissions: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
     enum Kind: String, CaseIterable, Identifiable {
         case camera, microphone, photos, location
         var id: String { rawValue }

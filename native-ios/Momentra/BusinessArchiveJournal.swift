@@ -10,7 +10,7 @@ struct BusinessCaptureTarget: Codable, Equatable, Sendable {
 
 /// Separate durable copies prevent personal-gallery cleanup from deleting unsent team photos.
 struct BusinessArchiveJournal {
-    struct Capture: Codable, Identifiable {
+    struct Capture: Codable, Identifiable, Sendable {
         let id: UUID
         let organizationID: UUID
         let userID: String

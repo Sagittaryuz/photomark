@@ -25,6 +25,8 @@ struct MomentraCaptureContext: Codable, Equatable, Sendable {
     var requiresUnlockedProfileResolution: Bool? = nil
     // Missing scope is a legacy context; never infer an origin for it.
     var profileScope: String? = nil
+    // Missing on older snapshots: do not silently publish an incomplete stamp.
+    var requiresUnlockedStampCompletion: Bool? = nil
     // Non-sensitive appearance choices may be used even when profile context
     // cannot be trusted for attribution or cloud delivery.
     var showsGrid: Bool? = nil
@@ -36,6 +38,7 @@ enum LockedProfileResolutionPolicy {
         // An unresolved business/location profile never prevents saving the
         // original. It does prevent attributing or routing that capture.
         guard let context, context.requiresUnlockedProfileResolution == false,
+              context.requiresUnlockedStampCompletion == false,
               context.profileScope == nil || (context.profileScope == "local" && context.profileID != nil && context.profileName != nil) else { return nil }
         return context
     }

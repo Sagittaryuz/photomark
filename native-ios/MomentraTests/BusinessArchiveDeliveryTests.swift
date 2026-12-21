@@ -2,6 +2,25 @@ import XCTest
 @testable import Momentra
 
 final class BusinessArchiveDeliveryTests: XCTestCase {
+    func testBusinessFailureMessagesUseOnlyKnownCodes() {
+        XCTAssertEqual(BusinessArchiveDelivery.issue(for: URLError(.notConnectedToInternet)), .network)
+        XCTAssertEqual(BusinessArchiveDelivery.issue(for: BusinessAPIClient.Failure.unauthorized), .access)
+        XCTAssertEqual(BusinessArchiveDelivery.issue(for: BusinessAPIClient.Failure.notConfigured), .configuration)
+        XCTAssertEqual(BusinessArchiveDelivery.issue(for: BusinessAPIClient.Failure.storageAccountChangeRequiresMigration), .conflict)
+        XCTAssertEqual(BusinessArchiveDelivery.issue(for: CocoaError(.fileReadCorruptFile)), .localFile)
+        XCTAssertEqual(BusinessArchiveDelivery.issue(for: CocoaError(.fileWriteOutOfSpace)), .localSpace)
+        let sensitive = NSError(domain: "synthetic", code: 1, userInfo: [NSLocalizedDescriptionKey: "private-text"])
+        let unknown = BusinessArchiveDelivery.issue(for: sensitive)
+        XCTAssertEqual(unknown, .other)
+        XCTAssertFalse(unknown.message.contains("private-text"))
+    }
+    func testBusinessStatusIsVisibleOnlyToTheMatchingVerifiedOwner() {
+        XCTAssertTrue(BusinessArchiveDelivery.visibleToOwner("a", currentUser: "a", verified: true))
+        XCTAssertFalse(BusinessArchiveDelivery.visibleToOwner("a", currentUser: "b", verified: true))
+        XCTAssertFalse(BusinessArchiveDelivery.visibleToOwner("a", currentUser: "a", verified: false))
+        XCTAssertFalse(BusinessArchiveDelivery.visibleToOwner("a", currentUser: nil, verified: true))
+        XCTAssertFalse(BusinessArchiveDelivery.visibleToOwner("", currentUser: "", verified: true))
+    }
     func testChunkSizeMeetsBothCloudProviderAlignmentRequirements() {
         XCTAssertEqual(BusinessArchiveDelivery.chunkSize % (320 * 1024), 0)
         XCTAssertEqual(BusinessArchiveDelivery.chunkSize % (256 * 1024), 0)
