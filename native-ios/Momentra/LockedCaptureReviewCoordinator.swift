@@ -74,7 +74,7 @@ enum LockedCaptureReviewCoordinator {
                     }
                     guard let aspect = PhotoAspect(rawValue: aspectValue) else { throw CocoaError(.fileReadCorruptFile) }
                     let result = try await GalleryPhotoActions.renderWithStamp(url: original, date: date, profile: profile,
-                                                                               capturedLocation: location, aspect: aspect)
+                        capturedLocation: location, allowEmbeddedLocation: false, aspect: aspect)
                     try Task.checkCancellation()
                     return result.data
                 }

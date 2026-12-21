@@ -61,13 +61,16 @@ enum GalleryPhotoActions {
     /// profile. Callers can verify and commit them using their own journal.
     static func renderWithStamp(url: URL, date: Date, profile: StampProfile,
                                 capturedLocation: CLLocation? = nil,
+                                allowEmbeddedLocation: Bool = true,
                                 aspect: PhotoAspect? = nil) async throws -> (data: Data, location: CLLocation?) {
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
         guard data.count <= 100 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
         let info = GalleryFileInformation(url: url)
         let layout = profile.layout
-        let location = capturedLocation ?? info.location.map {
-            CLLocation(coordinate: $0.coordinate, altitude: 0, horizontalAccuracy: 0, verticalAccuracy: -1, timestamp: date)
+        let location = CaptureLocationPolicy.resolve(confirmed: capturedLocation, allowEmbedded: allowEmbeddedLocation) {
+            info.location.map {
+                CLLocation(coordinate: $0.coordinate, altitude: 0, horizontalAccuracy: 0, verticalAccuracy: -1, timestamp: date)
+            }
         }
         let snapshot = StampSnapshot(capturedAt: date, gpsEnabled: location != nil, mapEnabled: layout.showsMap,
             addressEnabled: layout.showsAddress, note: profile.note, logo: ProfileLogoStore.load(profile.effectiveLogoName), extraLogos: profile.additionalLogoNames.map { ProfileLogoStore.load($0) },

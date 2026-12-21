@@ -6,6 +6,25 @@ import XCTest
 @testable import Momentra
 
 final class LockedCaptureReviewMacTests: XCTestCase {
+    func testLockedReviewNeverFallsBackToUnconfirmedEmbeddedLocation() {
+        var reads = 0
+        let missing: Int? = CaptureLocationPolicy.resolve(confirmed: nil, allowEmbedded: false) {
+            reads += 1; return 99
+        }
+        XCTAssertNil(missing)
+        XCTAssertEqual(reads, 0)
+        let known = CaptureLocationPolicy.resolve(confirmed: 42, allowEmbedded: false) {
+            reads += 1; return 99
+        }
+        XCTAssertEqual(known, 42)
+        XCTAssertEqual(reads, 0)
+        let ordinary = CaptureLocationPolicy.resolve(confirmed: nil, allowEmbedded: true) {
+            reads += 1; return 99
+        }
+        XCTAssertEqual(ordinary, 99)
+        XCTAssertEqual(reads, 1)
+    }
+
     private func jpeg(_ value: UInt8) throws -> Data {
         let width = 12, height = 16
         let pixels = Data(repeating: value, count: width * height * 4)

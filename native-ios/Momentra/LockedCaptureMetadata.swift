@@ -1,5 +1,14 @@
 import Foundation
 
+/// A locked capture uses only the location explicitly retained for that
+/// capture. Other gallery operations may opt into existing embedded metadata.
+enum CaptureLocationPolicy {
+    static func resolve<Value>(confirmed: Value?, allowEmbedded: Bool, embedded: () -> Value?) -> Value? {
+        if let confirmed { return confirmed }
+        return allowEmbedded ? embedded() : nil
+    }
+}
+
 /// Small non-secret context stored with a locked capture until the app imports it.
 struct LockedCaptureMetadata: Codable {
     struct Location: Codable, Equatable {
