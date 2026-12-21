@@ -2,6 +2,10 @@ name: Verify Business deployment credential
 on:
   workflow_dispatch:
     inputs:
+      health_only:
+        description: Run only the anonymous read-only production health check
+        type: boolean
+        default: false
       metadata_only:
         description: Only inspect existing Worker binding names
         type: boolean
@@ -13,6 +17,7 @@ permissions:
   contents: read
 jobs:
   verify:
+    if: ${{ !inputs.health_only }}
     runs-on: ubuntu-latest
     steps:
       - name: Verify token without displaying it
@@ -94,3 +99,13 @@ jobs:
           export FIREBASE_API_KEY=$(python3 -c 'import os,plistlib; print(plistlib.loads(os.environ["FIREBASE_CONFIG"].encode())["API_KEY"])')
           echo "::add-mask::$FIREBASE_API_KEY"
           node backend/business-staging-identity-check.mjs
+
+  production-health:
+    if: ${{ inputs.health_only }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check existing Business endpoint without authentication
+        run: |
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' https://photomark-business-staging.mrpires72.workers.dev/v1/organizations/mine)
+          echo "Anonymous request HTTP $status"
+          test "$status" = 401
