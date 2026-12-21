@@ -247,6 +247,16 @@ enum LockedCaptureReviewStore {
                   (target.keepsOriginal ? item.original == record.original : item.original == nil) else {
                 throw CocoaError(.fileWriteFileExists)
             }
+            if target.keepsOriginal {
+                guard try CloudFileFingerprint.read(journal.originalURL(item)) == record.original else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+            }
+            if let stamped = item.stamped {
+                guard try CloudFileFingerprint.read(journal.stampedURL(item)) == stamped else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+            }
         }
     }
 
@@ -264,13 +274,20 @@ enum LockedCaptureReviewStore {
             throw CocoaError(.fileWriteFileExists)
         }
         if let target = choice.target {
-            let item = try BusinessArchiveJournal(root: root).read(id)
+            let journal = BusinessArchiveJournal(root: root)
+            let item = try journal.read(id)
             guard item.organizationID == target.organizationID, item.userID == target.userID,
                   item.createdAt == record.capturedAt, item.keepsOriginal == target.keepsOriginal,
                   item.effectiveProvider == target.provider, item.storageIdentity == target.storageIdentity,
                   item.stamped == result,
-                  (target.keepsOriginal ? item.original == record.original : item.original == nil) else {
+                  (target.keepsOriginal ? item.original == record.original : item.original == nil),
+                  try CloudFileFingerprint.read(journal.stampedURL(item)) == result else {
                 throw CocoaError(.fileWriteFileExists)
+            }
+            if target.keepsOriginal {
+                guard try CloudFileFingerprint.read(journal.originalURL(item)) == record.original else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
             }
         } else {
             guard try !BusinessArchiveJournal(root: root).ids().contains(id),
