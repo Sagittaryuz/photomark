@@ -97,6 +97,54 @@ final class LockedCaptureMetadataTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("Processed").appendingPathComponent(file)), copy)
     }
 
+    func testNewUnresolvedCaptureHasDurableProvenanceBeforeSessionCanBeInvalidated() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let session = base.appendingPathComponent("session"), root = base.appendingPathComponent("app")
+        let metadataDir = session.appendingPathComponent("Metadata")
+        let processed = session.appendingPathComponent("Processed")
+        try FileManager.default.createDirectory(at: metadataDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: processed, withIntermediateDirectories: true)
+        let id = UUID(), name = id.uuidString + ".jpg"
+        let original = Data("synthetic-original".utf8), output = Data("synthetic-processed".utf8)
+        try original.write(to: session.appendingPathComponent(name))
+        try output.write(to: processed.appendingPathComponent(name))
+        let metadata = LockedCaptureMetadata(captureID: id, capturedAt: Date(timeIntervalSince1970: 1234),
+            profileID: nil, profileName: nil, cloudOwnerHash: nil, profileReviewRequired: true, captureAspect: "4:3")
+        try JSONEncoder().encode(metadata).write(to: metadataDir.appendingPathComponent(id.uuidString + ".json"))
+        LockedCaptureImporter.copyFiles(from: session, to: root.appendingPathComponent("Originals"))
+        LockedCaptureImporter.copyFiles(from: processed, to: root.appendingPathComponent("Processed"))
+        XCTAssertFalse(LockedCaptureImporter.sessionIsSafelyImported(session, root: root, allowedCloudOwnerHash: nil))
+        XCTAssertEqual(LockedCaptureImporter.importMetadata(from: session, to: root, allowedCloudOwnerHash: nil), 0)
+        let review = try LockedCaptureReviewStore.read(id, root: root)
+        XCTAssertEqual(review.id, id)
+        XCTAssertEqual(review.capturedAt, metadata.capturedAt)
+        XCTAssertEqual(review.aspect, "4:3")
+        XCTAssertTrue(LockedCaptureImporter.sessionIsSafelyImported(session, root: root, allowedCloudOwnerHash: nil))
+        XCTAssertNil(PhotoProfileIndex.load(root: root).captures[id])
+        XCTAssertTrue(try CloudArchiveJournal(root: root).ids().isEmpty)
+        XCTAssertTrue(try BusinessArchiveJournal(root: root).ids().isEmpty)
+        XCTAssertEqual(LockedCaptureImporter.importMetadata(from: session, to: root, allowedCloudOwnerHash: nil), 0)
+        XCTAssertEqual(try LockedCaptureReviewStore.read(id, root: root), review)
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("Originals").appendingPathComponent(name)), original)
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("Processed").appendingPathComponent(name)), output)
+    }
+
+    func testReviewMarkerRejectsAttributedOrInvalidMetadata() {
+        let id = UUID()
+        var metadata = LockedCaptureMetadata(captureID: id, capturedAt: Date(), profileID: nil,
+            profileName: nil, cloudOwnerHash: nil, profileReviewRequired: true, captureAspect: "4:3")
+        XCTAssertTrue(metadata.isValid(for: id))
+        metadata.captureAspect = "2:1"
+        XCTAssertFalse(metadata.isValid(for: id))
+        metadata.captureAspect = nil
+        XCTAssertFalse(metadata.isValid(for: id))
+        let attributed = LockedCaptureMetadata(captureID: id, capturedAt: Date(), profileID: UUID(),
+            profileName: "Outra origem", cloudOwnerHash: nil, profileScope: "local",
+            profileReviewRequired: true, captureAspect: "4:3")
+        XCTAssertFalse(attributed.isValid(for: id))
+    }
+
     func testMetadataRejectsInvalidAccountAndBoundsProfileName() {
         let id = UUID()
         let longName = String(repeating: "👨‍👩‍👧‍👦", count: 80)

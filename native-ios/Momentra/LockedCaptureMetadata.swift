@@ -10,6 +10,10 @@ struct LockedCaptureMetadata: Codable {
     let cloudOwnerHash: String?
     var archivePlan: CloudDeliveryPlan? = nil
     var profileScope: String? = nil
+    // Only new captures explicitly flagged by the extension are reviewable;
+    // older unscoped captures must not be reclassified by inference.
+    var profileReviewRequired: Bool? = nil
+    var captureAspect: String? = nil
 
     static func safeProfileName(_ name: String) -> String {
         let result = bounded(name, characters: 60, bytes: 240)
@@ -28,6 +32,11 @@ struct LockedCaptureMetadata: Codable {
               profileName.map({ !$0.isEmpty && $0.utf8.count <= 240 }) ?? true,
               (profileID == nil) == (profileName == nil),
               profileScope == nil || (profileScope == "local" && profileID != nil) else { return false }
+        if let captureAspect, !["4:3", "16:9", "1:1"].contains(captureAspect) { return false }
+        if profileReviewRequired == true {
+            guard profileID == nil, profileName == nil, cloudOwnerHash == nil,
+                  archivePlan == nil, profileScope == nil, captureAspect != nil else { return false }
+        }
         if let hash = cloudOwnerHash {
             guard hash.utf8.count == 64,
                   hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return false }

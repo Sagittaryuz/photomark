@@ -225,7 +225,8 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
             let metadata = LockedCaptureMetadata(captureID: captureID, capturedAt: capturedAt,
                 profileID: context?.profileID, profileName: context?.profileName,
                 cloudOwnerHash: context?.cloudOwnerHash, archivePlan: context?.archivePlan,
-                profileScope: context?.profileScope)
+                profileScope: context?.profileScope, profileReviewRequired: context == nil ? true : nil,
+                captureAspect: context == nil ? aspect.rawValue : nil)
             guard metadata.isValid(for: captureID) else { throw CocoaError(.fileWriteInvalidFileName) }
             try JSONEncoder().encode(metadata).write(to: metadataDir.appendingPathComponent(id).appendingPathExtension("json"), options: .atomic)
             canScheduleCloud = metadata.archivePlan?.deliveries.isEmpty == false

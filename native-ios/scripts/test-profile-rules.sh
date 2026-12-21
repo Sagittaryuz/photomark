@@ -33,6 +33,7 @@ cp MomentraTests/CameraAwakePolicyTests.swift "$tmp/Tests/ProfileTests/"
 {
     echo 'import Foundation'
     sed -n '/^enum LockedCameraLaunchRoute {/,/^}/p' Momentra/MomentraCaptureIntent.swift
+    sed -n '/^enum LockedCameraCapturePolicy {/,/^}/p' Momentra/MomentraCaptureIntent.swift
 } > "$tmp/Sources/Momentra/LockedCameraLaunchRoute.swift"
 cp MomentraTests/LockedCameraLaunchRouteTests.swift "$tmp/Tests/ProfileTests/"
 swift test --package-path "$tmp"

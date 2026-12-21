@@ -146,6 +146,11 @@ enum LockedCaptureImporter {
                   let originalHash = try? CloudFileFingerprint.read(directory.appendingPathComponent(name)),
                   let stampedHash = try? CloudFileFingerprint.read(processedDir.appendingPathComponent(name)) else { return false }
             let item = try? archive.read(id)
+            if metadata.profileReviewRequired == true {
+                guard let review = try? LockedCaptureReviewStore.read(id, root: root),
+                      review.capturedAt == metadata.capturedAt, review.aspect == metadata.captureAspect,
+                      review.original == originalHash, review.processed == stampedHash else { return false }
+            }
             if let plan = metadata.archivePlan, !plan.deliveries.isEmpty {
                 guard let item, item.plan.deliveries.map(\.destination) == plan.deliveries.map(\.destination),
                       item.plan.keepLocal == plan.keepLocal,
@@ -208,6 +213,17 @@ enum LockedCaptureImporter {
             guard let sourceHash = try? CloudFileFingerprint.read(sourceOriginal),
                   let localHash = try? CloudFileFingerprint.read(localOriginal),
                   sourceHash == localHash else { continue }
+            if metadata.profileReviewRequired == true {
+                let sourceProcessed = directory.appendingPathComponent("Processed").appendingPathComponent(name)
+                let localProcessed = root.appendingPathComponent("Processed").appendingPathComponent(name)
+                guard let sourceProcessedHash = try? CloudFileFingerprint.read(sourceProcessed),
+                      let localProcessedHash = try? CloudFileFingerprint.read(localProcessed),
+                      sourceProcessedHash == localProcessedHash else { continue }
+                do {
+                    try LockedCaptureReviewStore.record(metadata, original: sourceHash,
+                                                        processed: sourceProcessedHash, root: root)
+                } catch { continue }
+            }
             if let profileID = metadata.profileID, let profileName = metadata.profileName, !profileName.isEmpty {
                 try? PhotoProfileIndex.register(captureID: id,
                     profile: CaptureProfileTag(id: profileID, name: profileName, scope: metadata.profileScope),
