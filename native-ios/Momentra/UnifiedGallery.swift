@@ -626,65 +626,77 @@ struct OriginalsView: View {
                 trashSources
             }
             ZStack(alignment: .bottom) {
-                if tab == .map {
-                    GalleryCaptureMap(items: items,
-                                      allItems: projection.mapHistory,
-                                      open: open, store: mapStore, bottomInset: galleryFooterHeight,
-                                      privatePhotos: mapOwnerPhotos.filter { dateFilter?.includes($0.photo.date) ?? true },
-                                      allPrivatePhotos: mapOwnerPhotos,
-                                      openPrivate: openPrivateMapPhoto,
-                                      privateThumbnail: { AnyView(ownerImage($0, thumbnail: true)) })
-                } else if projection.total == 0 {
-                    emptyState
-                        .contentShape(Rectangle())
-                        .simultaneousGesture(gallerySwipe(toward: .right))
-                        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
-                            let movement = CGPoint(x: value.translation.width, y: value.translation.height)
-                            if tab == .captures && GalleryEndRefresh.reached(offset: 0, maximum: 0,
-                                                                            initialDistance: 0, fingerMovement: movement) {
-                                refreshFromEnd()
-                            }
-                        })
-                } else {
-                    GalleryGrid(groups: projection.sections, selecting: $selecting, selected: $selected, columns: $columns,
-                                contentVersion: projectionVersion, newestScrollRequest: scrollRequest,
-                                bottomInset: galleryFooterHeight,
-                                tile: captureTile, open: openRow, canSelect: { $0.ordinaryItem != nil || selecting },
-                                longPress: { row in
-                                    pane = row.ordinaryItem != nil && !protectedSelection ? .shareSelection : .selection
-                                },
-                                dragItems: { makeDragItems($0.compactMap(\.ordinaryItem)) },
-                                reachedStart: tab == .captures && projection.hasOlderItems ? showOlderCaptures : nil,
-                                reachedEnd: tab == .captures ? refreshFromEnd : nil,
-                                dragToCamera: trackGridSwipe,
-                                userStartedScrolling: { openedAtNewest = false },
-                                visibleItems: { ids in if ids != visibleIDs { visibleIDs = ids } })
-                        .accessibilityIdentifier("momentra-gallery-grid")
-                }
+                galleryBrowser(items: items)
                 if showsManualRefresh, tab == .captures, !selecting {
                     refreshPill.padding(.bottom, galleryFooterHeight + 8).zIndex(2)
                 }
-                if selecting {
-                    GallerySelectionBar(count: selected.count, busy: busy,
-                                        review: { pane = .selection }, delete: { confirmBatch = true },
-                                        showsActionMenu: true,
-                                        selectAll: tab == .captures ? selectAllRows : nil,
-                                        storage: tab == .captures ? prepareStorage : nil,
-                                        shareAction: { shareSelection(items) }, protectedSelection: protectedSelection,
-                                        allowsDelete: !protectedSelection && items.filter { selected.contains($0.id) }
-                                            .allSatisfy { organizationActions.canModify($0) && $0.canTrash },
-                                        migrate: migrationAction(items),
-                                        deleteAll: bulkAction(items)) {
-                        Button { FotomarcoHaptics.play(.gallery); shareSelection(items) } label: { GalleryShareIcon() }
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { galleryFooterHeight = $0 }
-                    .zIndex(1)
-                } else {
-                    footer
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { galleryFooterHeight = $0 }
-                        .zIndex(1)
-                }
+                galleryBottomControls(items: items)
             }
+        }
+    }
+
+    @ViewBuilder private func galleryBrowser(items: [GalleryItem]) -> some View {
+        if tab == .map {
+            GalleryCaptureMap(items: items,
+                              allItems: projection.mapHistory,
+                              open: open, store: mapStore, bottomInset: galleryFooterHeight,
+                              privatePhotos: mapOwnerPhotos.filter { dateFilter?.includes($0.photo.date) ?? true },
+                              allPrivatePhotos: mapOwnerPhotos,
+                              openPrivate: openPrivateMapPhoto,
+                              privateThumbnail: { AnyView(ownerImage($0, thumbnail: true)) })
+        } else if projection.total == 0 {
+            emptyState
+                .contentShape(Rectangle())
+                .simultaneousGesture(gallerySwipe(toward: .right))
+                .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
+                    let movement = CGPoint(x: value.translation.width, y: value.translation.height)
+                    if tab == .captures && GalleryEndRefresh.reached(offset: 0, maximum: 0,
+                                                                    initialDistance: 0, fingerMovement: movement) {
+                        refreshFromEnd()
+                    }
+                })
+        } else {
+            galleryGrid()
+        }
+    }
+
+    private func galleryGrid() -> some View {
+        GalleryGrid(groups: projection.sections, selecting: $selecting, selected: $selected, columns: $columns,
+                    contentVersion: projectionVersion, newestScrollRequest: scrollRequest,
+                    bottomInset: galleryFooterHeight,
+                    tile: captureTile, open: openRow, canSelect: { $0.ordinaryItem != nil || selecting },
+                    longPress: { row in
+                        pane = row.ordinaryItem != nil && !protectedSelection ? .shareSelection : .selection
+                    },
+                    dragItems: { makeDragItems($0.compactMap(\.ordinaryItem)) },
+                    reachedStart: tab == .captures && projection.hasOlderItems ? showOlderCaptures : nil,
+                    reachedEnd: tab == .captures ? refreshFromEnd : nil,
+                    dragToCamera: trackGridSwipe,
+                    userStartedScrolling: { openedAtNewest = false },
+                    visibleItems: { ids in if ids != visibleIDs { visibleIDs = ids } })
+            .accessibilityIdentifier("momentra-gallery-grid")
+    }
+
+    @ViewBuilder private func galleryBottomControls(items: [GalleryItem]) -> some View {
+        if selecting {
+            GallerySelectionBar(count: selected.count, busy: busy,
+                                review: { pane = .selection }, delete: { confirmBatch = true },
+                                showsActionMenu: true,
+                                selectAll: tab == .captures ? selectAllRows : nil,
+                                storage: tab == .captures ? prepareStorage : nil,
+                                shareAction: { shareSelection(items) }, protectedSelection: protectedSelection,
+                                allowsDelete: !protectedSelection && items.filter { selected.contains($0.id) }
+                                    .allSatisfy { organizationActions.canModify($0) && $0.canTrash },
+                                migrate: migrationAction(items),
+                                deleteAll: bulkAction(items)) {
+                Button { FotomarcoHaptics.play(.gallery); shareSelection(items) } label: { GalleryShareIcon() }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { galleryFooterHeight = $0 }
+            .zIndex(1)
+        } else {
+            footer
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { galleryFooterHeight = $0 }
+                .zIndex(1)
         }
     }
 
