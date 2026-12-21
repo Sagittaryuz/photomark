@@ -8,6 +8,7 @@ A câmera inicial e as opções gerais são as referências aprovadas. Nos pain�
 internos, use a superfície arredondada de `GalleryControlSurface`, com Liquid
 Glass no iOS 26 e material do sistema nas versões anteriores. Preserve as
 funções, os gestos e a semântica acessível de cada controle ao reaplicar o estilo.
+Se uma cadeia longa de modificadores SwiftUI impedir o compilador de inferir tipos, divida a tela em propriedades menores, preservando a ordem dos modificadores; confira as compilações de aparelho e Debug.
 
 | Área | Código e recursos |
 | --- | --- |
@@ -467,3 +468,11 @@ e evita que a apresentação de novidades cubra a câmera nos testes DEBUG
 não relacionados ao aviso. Os testes continuam verificando altura,
 toque, posição e navegação; a folha real de novidades não é modificada
 fora do conteúdo. Nenhuma alteração de permissões em relação ao 159.
+
+### Photomark 0.1.135: tela acordada e câmera bloqueada
+
+A câmera principal pede ao iOS para manter a tela acordada enquanto o aplicativo está ativo e o visor está aberto ou há gravação em andamento. Ao sair da câmera ou ir ao segundo plano, restaura o temporizador. A extensão de captura bloqueada não usa `UIApplication.shared`; a política de energia nessa extensão permanece sob o sistema. A marca do cabeçalho, os controles circulares e a bandeja de opções compartilham os mesmos componentes visuais da câmera principal. A galeria anterior continua protegida por autenticação; selecionar vídeo na extensão solicita a abertura do modo vídeo após desbloquear, sem iniciar gravação. Não atribuir captura a perfil ou destino empresarial sem vínculo confirmado.
+
+O código do aplicativo é `c65152a3a127c959a80dc3deeae7ec66dd0acfae`. O [CI para iPhone](https://github.com/Sagittaryuz/photomark/actions/runs/50813875741) compilou o pacote e aprovou 62 testes Swift. No [CI complementar](https://github.com/Sagittaryuz/photomark/actions/runs/50813874872), passaram seis testes de interação e 450 testes nativos no simulador. A captura de tela de um teste da câmera mostra o alerta de permissão do simulador; ela não valida a aparência da extensão bloqueada no iPhone. A execução complementar ainda pode prosseguir para registrar imagens adicionais.
+
+A [release privada](https://github.com/Sagittaryuz/momentra-distribution/releases/tag/native-ios-v0.1.135-build161) contém 72.327.789 bytes, SHA-256 `68ab141a0b8cdea81501ea2b7844d78a7c52ea9744513c88f9340c8ecdf6e78e`. As assinaturas e o código dos três executáveis foram conferidos frente ao pacote compilado, e direitos e perfis coincidem com a versão 160. O instalador executado localmente consultou a release publicada e validou manifesto, tamanho, nove intervalos e hash integral; a rota de produção recusou acesso anônimo. Sem teste físico de instalação, aparência, gestos ou tempo de tela no iPhone, nem consulta autenticada do aparelho ao atualizador.
