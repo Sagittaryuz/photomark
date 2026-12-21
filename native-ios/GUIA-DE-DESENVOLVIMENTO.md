@@ -476,3 +476,25 @@ A câmera principal pede ao iOS para manter a tela acordada enquanto o aplicativ
 O código do aplicativo é `c65152a3a127c959a80dc3deeae7ec66dd0acfae`. O [CI para iPhone](https://github.com/Sagittaryuz/photomark/actions/runs/50813875741) compilou o pacote e aprovou 62 testes Swift. No [CI complementar](https://github.com/Sagittaryuz/photomark/actions/runs/50813874872), passaram seis testes de interação e 450 testes nativos no simulador. A captura de tela de um teste da câmera mostra o alerta de permissão do simulador; ela não valida a aparência da extensão bloqueada no iPhone. A execução complementar terminou com sucesso.
 
 A [release privada](https://github.com/Sagittaryuz/momentra-distribution/releases/tag/native-ios-v0.1.135-build161) contém 72.327.789 bytes, SHA-256 `68ab141a0b8cdea81501ea2b7844d78a7c52ea9744513c88f9340c8ecdf6e78e`. As assinaturas e o código dos três executáveis foram conferidos frente ao pacote compilado, e direitos e perfis coincidem com a versão 160. O instalador executado localmente consultou a release publicada e validou manifesto, tamanho, nove intervalos e hash integral; a rota de produção recusou acesso anônimo. Sem teste físico de instalação, aparência, gestos ou tempo de tela no iPhone, nem consulta autenticada do aparelho ao atualizador.
+
+### Compatibilização da câmera bloqueada, cache e sincronização · candidata 0.1.136 (162)
+
+Quando não é possível comprovar o perfil e completar o carimbo na extensão, a foto é importada sem destino de nuvem e fica em **Configurações → Armazenamento → Fotos a confirmar**. A pessoa escolhe o perfil e o destino expressamente. A opção empresarial só prossegue depois de confirmar conta, organização, papel e armazenamento; a tela informa o alcance da foto. A opção pessoal é local e Padrão continua sem carimbo. O original e a cópia anterior ficam preservados; a confirmação pode ser retomada sem duplicar a fila. Antes de gerar um resultado ou registro, é possível cancelar a escolha e selecionar outro perfil. Registros antigos sem origem comprovada não são automaticamente associados.
+
+A engrenagem solicita abertura das configurações após autenticação. A miniatura da extensão representa somente fotos da sessão bloqueada; grade e espelhamento frontal usam preferências compatíveis, sem revelar a galeria anterior. O botão físico respeita a bandeja aberta. Recursos indisponíveis na extensão continuam na câmera completa; vídeo solicita desbloqueio e não inicia gravação sozinho. Falha de autenticação pode incluir cancelamento e não é interpretada como perda de captura.
+
+Cache do acervo privado é limitado a 4 GB e 2.048 itens, sujeito ao espaço disponível e à limpeza do iOS; não é backup nem garantia de permanência. A cópia offline pessoal é uma escolha separada. O acervo empresarial continua exigindo autorização vigente, inclusive quando os bytes estão em cache. O estado de sincronização apresenta somente causas identificadas e o resultado da última tentativa de agendamento; o iOS decide quando executar. Filas e originais permanecem a fonte de verdade.
+
+O projeto continua em Swift 5. O cancelamento de exportação de vídeo fica isolado no ator que possui a sessão; o trabalho de exportação continua assíncrono, sem remover o original. A migração para Swift 6 deve ser feita por componentes, acompanhada de compilação estrita e testes de vídeo e localização.
+
+Matriz de aceite para cada versão candidata, distinguindo simulação de aparelho físico:
+
+| Ambiente ou recurso | Verificação necessária |
+| --- | --- |
+| iOS 17, iPhone pequeno e grande | Câmera principal, galeria, localização e permissões; extensão bloqueada não disponível. |
+| iOS 18 e versão atual, iPhone compatível | Tela bloqueada, autenticação/cancelamento, botão físico, controles, captura e confirmação de origem. |
+| Acessibilidade | VoiceOver, texto ampliado, rolagem e redução de movimento nas telas alteradas. |
+| Câmeras e mídia | Frontal/traseira, espelhamento, zoom, resolução oferecida, foto e vídeo; comparar resultado real sem prometer megapixels fixos. |
+| Rede e contas | Retomada com rede intermitente, troca/revogação de conta e destino, fila idempotente e cópias preservadas. |
+
+Nenhum desses itens deve ser registrado como verificado em hardware somente por compilação ou teste sintético.

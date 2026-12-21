@@ -2,6 +2,16 @@ import AVFoundation
 import CoreImage
 import UIKit
 
+private final class AVVideoExportSession: VideoExportSessionProtocol {
+    private let exporter: AVAssetExportSession
+    init(_ exporter: sending AVAssetExportSession) { self.exporter = exporter }
+    func start(completion: @escaping @Sendable () -> Void) { exporter.exportAsynchronously(completionHandler: completion) }
+    func cancel() { exporter.cancelExport() }
+    func checkResult() throws {
+        guard exporter.status == .completed else { throw exporter.error ?? VideoStampRenderer.Failure.incomplete }
+    }
+}
+
 enum VideoStampRenderer {
     enum Failure: Error { case missingVideo, invalidSize, overlay, exporter, outputExists, incomplete }
 
@@ -47,17 +57,8 @@ enum VideoStampRenderer {
             exporter.metadata = ((try? await asset.load(.metadata)) ?? []) + [credit]
         }
         try Task.checkCancellation()
-        await withTaskCancellationHandler {
-            guard !Task.isCancelled else { return }
-            await withCheckedContinuation { continuation in
-                exporter.exportAsynchronously { continuation.resume() }
-                if Task.isCancelled { exporter.cancelExport() }
-            }
-        } onCancel: {
-            exporter.cancelExport()
-        }
+        try await VideoExportOperation.perform(session: AVVideoExportSession(exporter))
         try Task.checkCancellation()
-        guard exporter.status == .completed else { throw exporter.error ?? Failure.incomplete }
         let finished = AVURLAsset(url: temporary)
         let sourceDuration = try await asset.load(.duration)
         let outputDuration = try await finished.load(.duration)

@@ -3,10 +3,10 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.135"
+    static let version = "0.1.136"
     static let items = [
-        "A câmera mantém a tela acordada enquanto você fotografa ou grava.",
-        "A câmera da tela bloqueada usa a mesma marca e os mesmos controles visuais da câmera principal."
+        "Fotos feitas com o iPhone bloqueado podem ser confirmadas em Armazenamento quando o perfil precisar de revisão.",
+        "A sincronização e as informações das fotos distinguem espera, cache e disponibilidade offline."
     ]
 
     static func items(for version: String) -> [String] {

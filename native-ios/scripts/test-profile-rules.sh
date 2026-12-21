@@ -40,4 +40,6 @@ cp MomentraTests/LockedCameraLaunchRouteTests.swift "$tmp/Tests/ProfileTests/"
 # these fixtures use generated JPEGs and never read the photo library.
 cp Momentra/{LockedCaptureMetadata,LockedCaptureReviewStore,PhotoProfileIndex,CloudArchiveJournal,CloudArchiveFilename,BusinessArchiveJournal}.swift "$tmp/Sources/Momentra/"
 cp scripts/LockedCaptureReviewMacTests.swift "$tmp/Tests/ProfileTests/"
+cp Momentra/VideoExportOperation.swift "$tmp/Sources/Momentra/"
+cp scripts/VideoExportOperationMacTests.swift "$tmp/Tests/ProfileTests/"
 swift test --package-path "$tmp"
