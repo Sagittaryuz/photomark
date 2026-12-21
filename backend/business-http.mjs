@@ -27,7 +27,7 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, r
       const transfer = privateRoute?.[2] === 'confirmed-owner-copy';
       const archive = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/owner-archive\/(list|thumbnail|image)$/.exec(new URL(request.url).pathname);
       const listCaptures = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/list$/.exec(new URL(request.url).pathname);
-      const readCapture = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/([A-Za-z0-9_-]{1,128})\/(thumbnail|image)$/.exec(new URL(request.url).pathname);
+      const readCapture = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/([A-Za-z0-9_-]{1,128})\/(thumbnail|image|own-thumbnail|own-image|original)$/.exec(new URL(request.url).pathname);
       const googleStart = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/google-captures\/([A-Za-z0-9_-]{1,128})\/(original|stamped)\/start$/.exec(new URL(request.url).pathname);
       const googleChunk = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/google-captures\/([A-Za-z0-9_-]{1,128})\/(original|stamped)\/chunk$/.exec(new URL(request.url).pathname);
       const googleVerify = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/google-captures\/([A-Za-z0-9_-]{1,128})\/(original|stamped)\/verify$/.exec(new URL(request.url).pathname);
@@ -115,9 +115,14 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, r
           return new Response(body, { headers:{ 'content-type':'image/jpeg', 'cache-control':'private, no-store', 'x-content-type-options':'nosniff' } });
         }
         if (readCapture) {
-          if (Object.keys(payload).length) return reply(400, { error: 'invalid-body' });
-          const body = await service.readCapture(null, readCapture[1], readCapture[2], readCapture[3] === 'thumbnail');
-          return new Response(body, { status: 200, headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
+          const own = readCapture[3].startsWith('own-');
+          if (own ? Object.keys(payload).length !== 1 || typeof payload.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(payload.sha256)
+                  : Object.keys(payload).length !== 0) return reply(400, { error: 'invalid-body' });
+          const original = readCapture[3] === 'original';
+          const thumbnail = readCapture[3] === 'thumbnail' || readCapture[3] === 'own-thumbnail';
+          const body = await service.readCapture(null, readCapture[1], readCapture[2], thumbnail,
+            original ? 'original' : 'stamped', own ? payload.sha256 : null);
+          return new Response(body, { status: 200, headers: { 'content-type': original ? 'application/octet-stream' : 'image/jpeg', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
         }
         if (listCaptures) {
           if (Object.keys(payload).some(key => key !== 'cursor') || (payload.cursor !== undefined && typeof payload.cursor !== 'string')) return reply(400, { error: 'invalid-body' });

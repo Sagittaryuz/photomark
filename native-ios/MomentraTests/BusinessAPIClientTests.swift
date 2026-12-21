@@ -1,7 +1,93 @@
+import CryptoKit
 import XCTest
 @testable import Momentra
 
 final class BusinessAPIClientTests: XCTestCase {
+    func testOriginalReadRequiresTheFrozenBytesAndUsesAuthorRoute() async throws {
+        let capture = UUID(), bytes = Data([1, 2, 3, 4])
+        let expected = CloudFileFingerprint(byteCount: Int64(bytes.count),
+            sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())
+        let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
+            let url = try XCTUnwrap(request.url)
+            XCTAssertEqual(url.path, "/v1/organizations/org/captures/\(capture.uuidString.lowercased())/original")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer token")
+            let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                                       headerFields: ["Content-Type": "application/octet-stream"]))
+            return (bytes, response)
+        }
+        let received = try await client.ownCaptureOriginal(organizationID: "org", captureID: capture,
+                                                          expected: expected, token: "token")
+        XCTAssertEqual(received, bytes)
+        let wrong = CloudFileFingerprint(byteCount: expected.byteCount, sha256: String(repeating: "a", count: 64))
+        do {
+            _ = try await client.ownCaptureOriginal(organizationID: "org", captureID: capture, expected: wrong, token: "token")
+            XCTFail("A different original was accepted")
+        } catch BusinessAPIClient.Failure.invalidResponse { } catch { XCTFail("Unexpected error") }
+    }
+
+    func testOwnCloudReferenceUsesAllPagesAndRejectsOtherAuthor() async throws {
+        let organization = UUID(), capture = UUID(), storage = String(repeating: "c", count: 64)
+        let fingerprint = CloudFileFingerprint(byteCount: 4, sha256: String(repeating: "a", count: 64))
+        let reference = BusinessCloudOnlyReference(id: capture, organizationID: organization, userID: "owner", provider: .googleDrive,
+            storageIdentity: storage, createdAt: Date(timeIntervalSince1970: 100),
+            profile: .init(id: organization, name: "Equipe", organizationID: organization, scope: "organization"),
+            original: fingerprint, stamped: fingerprint)
+        func client(author: String) throws -> BusinessAPIClient {
+            try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
+                let url = try XCTUnwrap(request.url)
+                let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+                if url.path.hasSuffix("/mine") {
+                    let body = "{\"organizations\":[{\"id\":\"\(organization.uuidString)\",\"name\":\"Equipe\",\"role\":\"member\",\"photoAssetId\":\"\",\"captureReady\":true,\"profileReady\":true,\"storageIdentity\":\"\(storage)\",\"storageProvider\":\"googleDrive\"}]}"
+                    return (Data(body.utf8), response)
+                }
+                let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
+                if payload["cursor"] == "" { return (Data(#"{"photos":[],"nextCursor":"next"}"#.utf8), response) }
+                XCTAssertEqual(payload["cursor"], "next")
+                let body = "{\"photos\":[{\"captureId\":\"\(capture.uuidString)\",\"authorId\":\"\(author)\",\"filename\":\"fixture.jpg\",\"createdAt\":100,\"byteCount\":4,\"sha256\":\"\(fingerprint.sha256)\"}],\"nextCursor\":\"\"}"
+                return (Data(body.utf8), response)
+            }
+        }
+        let match = try await client(author: "owner").confirmsOwnCapture(reference, token: "token")
+        let wrong = try await client(author: "other").confirmsOwnCapture(reference, token: "token")
+        XCTAssertTrue(match)
+        XCTAssertFalse(wrong)
+    }
+
+    func testOwnStampedReadChecksTheExactBytes() async throws {
+        let organization = UUID(), capture = UUID(), bytes = Data([1, 2, 3, 4])
+        let fingerprint = CloudFileFingerprint(byteCount: Int64(bytes.count),
+            sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())
+        let reference = BusinessCloudOnlyReference(id: capture, organizationID: organization, userID: "owner", provider: .oneDrive,
+            storageIdentity: String(repeating: "c", count: 64), createdAt: Date(timeIntervalSince1970: 100),
+            profile: .init(id: organization, name: "Equipe", organizationID: organization, scope: "organization"),
+            original: fingerprint, stamped: fingerprint)
+        let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
+            let url = try XCTUnwrap(request.url)
+            XCTAssertTrue(url.path.hasSuffix("/own-image"))
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
+            XCTAssertEqual(payload, ["sha256": fingerprint.sha256])
+            let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                                       headerFields: ["Content-Type": "image/jpeg"]))
+            return (bytes, response)
+        }
+        let received = try await client.ownStampedCapture(reference, thumbnail: false, token: "token")
+        XCTAssertEqual(received, bytes)
+        var wrong = reference
+        // A different expected digest is rejected even if the server replies 200.
+        wrong = .init(id: capture, organizationID: organization, userID: "owner", provider: .oneDrive,
+            storageIdentity: reference.storageIdentity, createdAt: reference.createdAt, profile: reference.profile,
+            original: fingerprint, stamped: .init(byteCount: Int64(bytes.count), sha256: String(repeating: "a", count: 64)))
+        let unexpected = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
+            let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200, httpVersion: nil,
+                                                       headerFields: ["Content-Type": "image/jpeg"]))
+            return (bytes, response)
+        }
+        do {
+            _ = try await unexpected.ownStampedCapture(wrong, thumbnail: false, token: "token")
+            XCTFail("Changed bytes were accepted")
+        } catch BusinessAPIClient.Failure.invalidResponse { } catch { XCTFail("Unexpected error") }
+    }
+
     func testGoogleCaptureOperationsUseGoogleRoutesAndAppAuthorization() async throws {
         let id = UUID()
         let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
@@ -98,7 +184,7 @@ final class BusinessAPIClientTests: XCTestCase {
             let url = try XCTUnwrap(request.url)
             if url.path.hasSuffix("/list") {
                 let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
-                return (Data("{\"photos\":[{\"captureId\":\"\(id)\",\"authorId\":\"user\",\"filename\":\"photo.jpg\",\"createdAt\":1000,\"byteCount\":10}],\"nextCursor\":\"\"}".utf8), response)
+                return (Data("{\"photos\":[{\"captureId\":\"\(id)\",\"authorId\":\"user\",\"filename\":\"photo.jpg\",\"createdAt\":1000,\"byteCount\":10,\"sha256\":\"\(String(repeating: "a", count: 64))\"}],\"nextCursor\":\"\"}".utf8), response)
             }
             XCTAssertTrue(url.path.hasSuffix("/thumbnail"))
             let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "image/jpeg"]))
@@ -106,6 +192,7 @@ final class BusinessAPIClientTests: XCTestCase {
         }
         let page = try await client.listTeamPhotos(organizationID: "org", token: "token")
         XCTAssertEqual(page.photos.first?.id, id)
+        XCTAssertEqual(page.photos.first?.sha256, String(repeating: "a", count: 64))
         let bytes = try await client.teamPhotoData(organizationID: "org", captureID: id, thumbnail: true, token: "token")
         XCTAssertEqual(bytes, Data([1, 2, 3]))
     }

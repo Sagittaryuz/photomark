@@ -177,6 +177,7 @@ struct BusinessGoogleDriveView: View {
 struct BusinessMemberGoogleDriveView: View {
     let api: BusinessAPIClient
     let organizationID: String
+    let viewerID: String
     var didChange: () -> Void = {}
     @State private var oauth = CloudArchiveOAuth()
     @State private var busy = false
@@ -216,7 +217,9 @@ struct BusinessMemberGoogleDriveView: View {
         defer { busy = false }
         do {
             let configuration = try CloudArchiveOAuth.Configuration(provider: .googleDrive, forBusiness: true, googleBusinessStorage: true)
-            pendingAccount = try await oauth.connect(configuration, presenting: window, knownDestinations: [])
+            let account = try await oauth.connect(configuration, presenting: window, knownDestinations: [])
+            try BusinessIdentity.shared.requireCurrentUser(viewerID)
+            pendingAccount = account
             confirmAccount = true
         } catch let error as CloudArchiveOAuth.Failure { message = error.errorDescription }
         catch { message = "Não foi possível conectar a conta. Confira as permissões e tente novamente." }
@@ -227,10 +230,13 @@ struct BusinessMemberGoogleDriveView: View {
         busy = true
         defer { busy = false; pendingAccount = nil }
         do {
-            let token = try await BusinessIdentity.shared.verifiedToken()
+            let identity = BusinessIdentity.shared
+            let token = try await identity.verifiedToken(expectedUserID: viewerID)
             let binding = try await api.bindMemberGoogleDrive(organizationID: organizationID, accessToken: account.credential.accessToken, token: token)
+            try identity.requireCurrentUser(viewerID)
             guard binding.linked else { message = "Não foi possível confirmar a conta."; return }
             let folder = try await api.provisionGoogleMemberStorage(organizationID: organizationID, accessToken: account.credential.accessToken, token: token)
+            try identity.requireCurrentUser(viewerID)
             if folder.ready { didChange() }
             message = folder.ready ? "Conta conectada e pasta da organização preparada." : "Conta confirmada. A pasta ainda está sendo preparada."
         } catch BusinessAPIClient.Failure.storageAccountChangeRequiresMigration {

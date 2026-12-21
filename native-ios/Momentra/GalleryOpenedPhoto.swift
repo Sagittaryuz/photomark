@@ -64,7 +64,7 @@ struct GalleryOpenedPhoto {
                 expectedSHA: owner.photo.sha256, bytes: owner.photo.bytes) != nil
             guard !Task.isCancelled, BusinessIdentity.shared.userID == owner.owner,
                   BusinessIdentity.shared.emailVerified else { throw CancellationError() }
-            let result = try await decode(data, name: nil, variant: "Privada",
+            let result = try await decode(data, name: nil, variant: owner.business == nil ? "Privada" : "Processada",
                                           availability: cached ? .cachedPrivate : .cloud)
             guard !Task.isCancelled, BusinessIdentity.shared.userID == owner.owner,
                   BusinessIdentity.shared.emailVerified else { throw CancellationError() }
@@ -80,23 +80,47 @@ struct GalleryOpenedPhoto {
             switch item.source {
             case .capture(let file):
                 let accounts = Set(CloudArchiveAccounts.shared.accounts.map(\.id))
+                let businessScope: GalleryCaptureRead.BusinessScope? = {
+                    guard BusinessIdentity.shared.emailVerified, let user = BusinessIdentity.shared.userID,
+                          item.profile?.scope == "organization", let org = item.profile?.organizationID else { return nil }
+                    return .init(userID: user, organizationID: org)
+                }()
                 let result = try await Task.detached(priority: .userInitiated) {
                     try GalleryCaptureRead.resolve(url: file.url, stamped: file.isProcessed,
-                        inTrash: file.trashedAt != nil, destinations: accounts)
+                        inTrash: file.trashedAt != nil, destinations: accounts, businessScope: businessScope)
                 }.value
                 let data: Data
                 let availability: Availability
                 let transferredDestination: CloudDeliveryPlan.Destination?
+                let businessOwner: String?
                 switch result {
                 case .local(let local, let pendingSync):
                     data = local
                     availability = pendingSync ? .pendingSync : .device
                     transferredDestination = nil
+                    businessOwner = nil
                 case .transferred(let transfer):
                     availability = .cloud
                     transferredDestination = transfer.destination
+                    businessOwner = nil
                     data = try await GalleryCloudItem.delivered(transfer,
                         root: file.url.deletingLastPathComponent().deletingLastPathComponent())
+                case .business(let reference, let stamped):
+                    guard let api = BusinessAPIClient.configured(), BusinessIdentity.shared.emailVerified,
+                          BusinessIdentity.shared.userID == reference.userID else { throw BusinessAPIClient.Failure.unauthorized }
+                    let token = try await BusinessIdentity.shared.verifiedToken(expectedUserID: reference.userID)
+                    if stamped {
+                        data = try await api.ownStampedCapture(reference, thumbnail: false, token: token)
+                    } else {
+                        data = try await api.ownCaptureOriginal(organizationID: reference.organizationID.uuidString.lowercased(),
+                                                                captureID: reference.id, expected: reference.original, token: token)
+                    }
+                    guard try await api.confirmsOwnCapture(reference, token: token) else { throw BusinessAPIClient.Failure.unauthorized }
+                    guard !Task.isCancelled, BusinessIdentity.shared.emailVerified,
+                          BusinessIdentity.shared.userID == reference.userID else { throw CancellationError() }
+                    availability = .cloud
+                    transferredDestination = nil
+                    businessOwner = reference.userID
                 }
                 let opened = try await decode(data, name: file.url.lastPathComponent,
                                               variant: file.isProcessed ? "Processada" : "Original", availability: availability)
@@ -104,6 +128,10 @@ struct GalleryOpenedPhoto {
                     guard !Task.isCancelled, CloudArchiveAccounts.shared.accounts.contains(where: { $0.id == destination }) else {
                         throw CancellationError()
                     }
+                }
+                if let businessOwner {
+                    guard !Task.isCancelled, BusinessIdentity.shared.emailVerified,
+                          BusinessIdentity.shared.userID == businessOwner else { throw CancellationError() }
                 }
                 return opened
             case .cloud(let cloud):

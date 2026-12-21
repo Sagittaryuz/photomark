@@ -305,3 +305,39 @@ test('capture image route requires authorization and returns a private image str
   assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'private, no-store');
   assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [1, 2]);
 });
+
+test('original route requires authentication and never accepts an identity in the request', async () => {
+  let calls = 0;
+  const handler = createBusinessHandler({ preAuthLimit: async () => true,
+    authenticate: async token => token === 'valid.token' ? { uid: 'author' } : null, rateLimit: async () => true,
+    serviceForIdentity: identity => ({ readCapture: async (_, org, id, thumbnail, variant) => {
+      assert.equal(identity.uid, 'author'); assert.equal(org, 'org'); assert.equal(id, 'capture');
+      assert.equal(thumbnail, false); assert.equal(variant, 'original'); calls++;
+      return new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array([1, 2])); controller.close(); } });
+    } }) });
+  const path = '/v1/organizations/org/captures/capture/original';
+  assert.equal((await handler(request(path, '{}', 'bad'))).status, 401);
+  assert.equal((await handler(request(path, '{"author":"other"}'))).status, 400);
+  const response = await handler(request(path, '{}'));
+  assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.equal(response.headers.get('content-type'), 'application/octet-stream');
+  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [1, 2]);
+  assert.equal(calls, 1);
+});
+
+test('own capture route accepts only a frozen fingerprint and dispatches author-only read', async () => {
+  const digest = 'a'.repeat(64);
+  let calls = 0;
+  const handler = createBusinessHandler({ preAuthLimit: async () => true,
+    authenticate: async () => ({ uid: 'author' }), rateLimit: async () => true,
+    serviceForIdentity: () => ({ readCapture: async (_, org, id, thumbnail, variant, sha256) => {
+      assert.equal(org, 'org'); assert.equal(id, 'capture'); assert.equal(thumbnail, true);
+      assert.equal(variant, 'stamped'); assert.equal(sha256, digest); calls++;
+      return new ReadableStream({ start(controller) { controller.close(); } });
+    } }) });
+  const path = '/v1/organizations/org/captures/capture/own-thumbnail';
+  assert.equal((await handler(request(path, '{}'))).status, 400);
+  assert.equal((await handler(request(path, JSON.stringify({ sha256: digest, author: 'other' })))).status, 400);
+  assert.equal((await handler(request(path, JSON.stringify({ sha256: digest })))).status, 200);
+  assert.equal(calls, 1);
+});

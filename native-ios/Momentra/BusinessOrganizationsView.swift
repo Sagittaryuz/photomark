@@ -62,11 +62,10 @@ struct BusinessOrganizationsView: View {
         if let client, let viewerID = identity.userID {
             let scope = BusinessGalleryScope(organization: org, viewerID: viewerID)
             List {
-                if org.role == "owner" {
-                    NavigationLink("Armazenamento em nuvem") {
-                        BusinessStorageSelectionView(api: client, organizationID: org.id, ownerID: viewerID, didChange: { Task { await load() } })
-                            .id([org.id, viewerID])
-                    }
+                NavigationLink("Armazenamento") {
+                    BusinessStorageSettingsView(api: client, organization: org, viewerID: viewerID,
+                                                didChange: { Task { await load() } })
+                        .id([org.id, viewerID])
                 }
                 NavigationLink("Fotos da organização") {
                     BusinessTeamPhotosView(api: client, scope: scope).id(scope)
@@ -86,15 +85,6 @@ struct BusinessOrganizationsView: View {
                     if org.role == "owner" {
                         NavigationLink("E-mail de convites") {
                             BusinessOrganizationEmailView(api: client, organizationID: org.id)
-                        }
-                    }
-                }
-                if org.role == "member" {
-                    NavigationLink(org.storageProvider == .googleDrive ? "Conectar conta Google" : "Conectar conta Microsoft") {
-                        if org.storageProvider == .googleDrive {
-                            BusinessMemberGoogleDriveView(api: client, organizationID: org.id, didChange: { Task { await load() } })
-                        } else {
-                            BusinessMemberOneDriveView(api: client, organizationID: org.id, didChange: { Task { await load() } })
                         }
                     }
                 }
