@@ -34,6 +34,8 @@ struct BusinessAPIClient {
         let createdAt: Int64
         let byteCount: Int64
         var sha256: String? = nil
+        var storageProvider: CloudDeliveryPlan.Provider? = nil
+        var storageIdentity: String? = nil
         var id: String { captureId }
         var date: Date { Date(timeIntervalSince1970: Double(createdAt) / 1000) }
     }
@@ -276,18 +278,17 @@ struct BusinessAPIClient {
         let organizationID = reference.organizationID.uuidString.lowercased()
         let organizations = try await myOrganizations(token: token).organizations
         guard let organization = organizations.first(where: { UUID(uuidString: $0.id) == reference.organizationID }),
-              organization.profileReady == true, organization.captureReady == true,
-              ["owner", "administrator", "member"].contains(organization.role),
-              organization.storageProvider == reference.provider,
-              CloudStorageIdentity.compare(organization.storageIdentity, reference.storageIdentity) == .same else { throw Failure.unauthorized }
+                organization.profileReady == true,
+                ["owner", "administrator", "member"].contains(organization.role) else { throw Failure.unauthorized }
         var cursor = "", seen = Set<String>(), matches = 0
         repeat {
             try Task.checkCancellation()
             let page = try await listTeamPhotos(organizationID: organizationID, cursor: cursor, token: token)
             guard page.photos.count <= 200 else { throw Failure.invalidResponse }
             for photo in page.photos where UUID(uuidString: photo.captureId) == reference.id {
-                guard photo.authorId == reference.userID, photo.byteCount == reference.stamped.byteCount,
-                      photo.sha256 == reference.stamped.sha256 else { return false }
+                  guard photo.authorId == reference.userID, photo.byteCount == reference.stamped.byteCount,
+                        photo.sha256 == reference.stamped.sha256, photo.storageProvider == reference.provider,
+                        CloudStorageIdentity.compare(photo.storageIdentity, reference.storageIdentity) == .same else { return false }
                 matches += 1
             }
             cursor = page.nextCursor

@@ -90,9 +90,7 @@ enum BusinessCloudOnlyCatalog {
     /// A name, location or bare UUID alone can never promote an item. The
     /// author, tenant, provider identity and stamped fingerprint must all fit.
     static func matched(_ references: [BusinessCloudOnlyReference], photos: [BusinessAPIClient.TeamPhoto],
-                        userID: String, organizationID: UUID, provider: CloudDeliveryPlan.Provider,
-                        storageIdentity: String?) throws -> [BusinessCloudOnlyReference] {
-        guard CloudStorageIdentity.compare(storageIdentity, storageIdentity) == .same else { return [] }
+                        userID: String, organizationID: UUID) throws -> [BusinessCloudOnlyReference] {
         var rows: [UUID: BusinessAPIClient.TeamPhoto] = [:]
         for photo in photos {
             guard let id = UUID(uuidString: photo.captureId) else { throw CocoaError(.fileReadCorruptFile) }
@@ -101,11 +99,11 @@ enum BusinessCloudOnlyCatalog {
         var seen = Set<UUID>(), result: [BusinessCloudOnlyReference] = []
         for reference in references {
             guard reference.valid, reference.userID == userID, reference.organizationID == organizationID,
-                  reference.provider == provider,
-                  CloudStorageIdentity.compare(reference.storageIdentity, storageIdentity) == .same,
                   seen.insert(reference.id).inserted else { throw CocoaError(.fileReadCorruptFile) }
             guard let photo = rows[reference.id], photo.authorId == userID,
-                  photo.byteCount == reference.stamped.byteCount, photo.sha256 == reference.stamped.sha256 else { continue }
+                  photo.byteCount == reference.stamped.byteCount, photo.sha256 == reference.stamped.sha256,
+                  photo.storageProvider == reference.provider,
+                  CloudStorageIdentity.compare(photo.storageIdentity, reference.storageIdentity) == .same else { continue }
             result.append(reference)
         }
         return result

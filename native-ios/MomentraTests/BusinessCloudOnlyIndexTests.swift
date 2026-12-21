@@ -42,22 +42,43 @@ final class BusinessCloudOnlyIndexTests: XCTestCase {
 
     func testOnlyExactAuthorOrganizationStorageAndFingerprintMatch() throws {
         let reference = makeReference()
-        func photo(_ user: String, digest: String) -> BusinessAPIClient.TeamPhoto {
+        func photo(_ user: String, digest: String, provider: CloudDeliveryPlan.Provider = .googleDrive,
+                   identity: String? = nil) -> BusinessAPIClient.TeamPhoto {
             .init(captureId: reference.id.uuidString, authorId: user, filename: "fixture.jpg", createdAt: 200,
-                  byteCount: reference.stamped.byteCount, sha256: digest)
+                  byteCount: reference.stamped.byteCount, sha256: digest, storageProvider: provider,
+                  storageIdentity: identity ?? reference.storageIdentity)
         }
         let good = photo(reference.userID, digest: reference.stamped.sha256)
-        func match(_ photos: [BusinessAPIClient.TeamPhoto], provider: CloudDeliveryPlan.Provider = .googleDrive,
-                   identity: String? = nil) throws -> [BusinessCloudOnlyReference] {
+        func match(_ photos: [BusinessAPIClient.TeamPhoto]) throws -> [BusinessCloudOnlyReference] {
             try BusinessCloudOnlyCatalog.matched([reference], photos: photos, userID: reference.userID,
-                organizationID: reference.organizationID, provider: provider, storageIdentity: identity ?? reference.storageIdentity)
+                organizationID: reference.organizationID)
         }
         XCTAssertEqual(try match([good]), [reference])
         XCTAssertTrue(try match([photo("other", digest: reference.stamped.sha256)]).isEmpty)
         XCTAssertTrue(try match([photo(reference.userID, digest: String(repeating: "d", count: 64))]).isEmpty)
         XCTAssertThrowsError(try match([good, good]))
-        XCTAssertThrowsError(try match([good], provider: .oneDrive))
-        XCTAssertThrowsError(try match([good], identity: String(repeating: "e", count: 64)))
+        XCTAssertTrue(try match([photo(reference.userID, digest: reference.stamped.sha256, provider: .oneDrive)]).isEmpty)
+        XCTAssertTrue(try match([photo(reference.userID, digest: reference.stamped.sha256, identity: String(repeating: "e", count: 64))]).isEmpty)
+    }
+
+    func testPreviousAndCurrentProviderCanCoexistWithoutMergingTheirStorage() throws {
+        let first = makeReference()
+        let second = BusinessCloudOnlyReference(id: UUID(), organizationID: first.organizationID, userID: first.userID,
+            provider: .oneDrive, storageIdentity: String(repeating: "d", count: 64), createdAt: first.createdAt,
+            profile: first.profile, original: first.original, stamped: first.stamped)
+        func photo(_ ref: BusinessCloudOnlyReference) -> BusinessAPIClient.TeamPhoto {
+            .init(captureId: ref.id.uuidString, authorId: ref.userID, filename: "fixture.jpg", createdAt: 200,
+                  byteCount: ref.stamped.byteCount, sha256: ref.stamped.sha256,
+                  storageProvider: ref.provider, storageIdentity: ref.storageIdentity)
+        }
+        let matched = try BusinessCloudOnlyCatalog.matched([first, second], photos: [photo(first), photo(second)],
+            userID: first.userID, organizationID: first.organizationID)
+        XCTAssertEqual(matched, [first, second])
+        var changed = photo(first)
+        changed.storageIdentity = second.storageIdentity
+        let remaining = try BusinessCloudOnlyCatalog.matched([first, second], photos: [changed, photo(second)],
+            userID: first.userID, organizationID: first.organizationID)
+        XCTAssertEqual(remaining, [second])
     }
 
     private func makeReference(id: UUID = UUID(), organization: UUID = UUID(), user: String = "owner") -> BusinessCloudOnlyReference {

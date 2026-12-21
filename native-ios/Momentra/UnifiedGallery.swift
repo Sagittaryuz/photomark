@@ -158,9 +158,8 @@ struct OriginalsView: View {
             guard !Task.isCancelled, archiveRequest?.accepts(request, currentLoad: ownerLoadID, responseLoad: loadID) == true else { return }
             if ownerPhotos.contains(where: { row in
                 guard let org = organizations.first(where: { $0.id.lowercased() == row.organization.lowercased() }) else { return true }
-                if let reference = row.business {
-                    return !request.permitsBusiness(org) || org.storageProvider != reference.provider ||
-                        CloudStorageIdentity.compare(org.storageIdentity, reference.storageIdentity) != .same
+                if row.business != nil {
+                    return !request.permitsBusiness(org) || !row.allowed(by: request)
                 }
                 return !request.permits(org)
             }) {
@@ -182,10 +181,9 @@ struct OriginalsView: View {
                     }
                     photos += page.map { GalleryOwnerPhoto(organization: organization.id, owner: request.owner, photo: $0) }
                 }
-                guard request.permitsBusiness(organization), let orgID = UUID(uuidString: organization.id),
-                      let provider = organization.storageProvider else { continue }
-                let scoped = references.filter { $0.organizationID == orgID && $0.provider == provider &&
-                    CloudStorageIdentity.compare($0.storageIdentity, organization.storageIdentity) == .same &&
+                guard request.permitsBusiness(organization), let orgID = UUID(uuidString: organization.id) else { continue }
+                let scoped = references.filter { $0.organizationID == orgID &&
+                    (request.provider == nil || $0.provider == request.provider) &&
                     !FileManager.default.fileExists(atPath: root.appendingPathComponent("Processed")
                         .appendingPathComponent($0.id.uuidString + ".jpg").path) }
                 if scoped.isEmpty { continue }
@@ -201,8 +199,17 @@ struct OriginalsView: View {
                     guard cursor.isEmpty || seen.insert(cursor).inserted else { throw BusinessAPIClient.Failure.invalidResponse }
                 } while !cursor.isEmpty
                 let matched = try BusinessCloudOnlyCatalog.matched(scoped, photos: team, userID: request.owner,
-                    organizationID: orgID, provider: provider, storageIdentity: organization.storageIdentity)
-                guard matched.count == scoped.count else { throw BusinessCatalogIncomplete() }
+                    organizationID: orgID)
+                if matched.count != scoped.count {
+                    let unmatched = Set(scoped.map(\.id)).subtracting(matched.map(\.id))
+                    ownerPhotos.removeAll { row in
+                        guard let reference = row.business else { return false }
+                        return reference.organizationID == orgID && unmatched.contains(reference.id)
+                    }
+                    if let detail = ownerDetail, !ownerPhotos.contains(where: { $0.id == detail.id }) { ownerDetail = nil }
+                    updateProjection()
+                    throw BusinessCatalogIncomplete()
+                }
                 for reference in matched {
                     guard let row = GalleryOwnerPhoto.fromBusiness(reference) else { throw BusinessAPIClient.Failure.invalidResponse }
                     photos.append(row)

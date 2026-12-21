@@ -153,9 +153,28 @@ export class BusinessService {
       const records = await tx.verifiedCapturesPage(organizationId, cursor, 200);
       if (!Array.isArray(records) || records.length > 200 || records.some(record => record.organizationId !== organizationId ||
           record.state !== 'verified' || typeof record.recordId !== 'string' || !record.recordId)) throw new Error('invalid-read');
-      const photos = records.filter(record => record.variant === 'stamped' && mayAccessPhoto(identity, org, member, record, 'view'))
-        .map(({ captureId, authorId, filename, createdAt, byteCount, sha256 }) => ({ captureId, authorId, filename, createdAt, byteCount,
-          ...(authorId === identity.uid && /^[a-f0-9]{64}$/.test(sha256 ?? '') ? { sha256 } : {}) }));
+      const visible = records.filter(record => record.variant === 'stamped' && mayAccessPhoto(identity, org, member, record, 'view'));
+      const scoped = visible.filter(record => record.authorId === identity.uid && /^[a-f0-9]{64}$/.test(record.storageIdentity ?? '') && record.remoteItemId);
+      const google = scoped.some(record => record.provider === 'google-drive') ? await tx.googleDriveCredential(organizationId) : null;
+      const oneDrive = scoped.some(record => record.provider == null) ? await tx.oneDriveCredential(organizationId) : null;
+      const googleIdentity = google?.providerAccountId && google?.ownerPermissionId
+        ? await storageFingerprint('googleDrive', google.providerAccountId, identity.uid) : null;
+      const oneDriveIdentity = oneDrive?.driveId && oneDrive?.providerAccountId
+        ? await storageFingerprint('oneDrive', oneDrive.driveId, identity.uid) : null;
+      const photos = visible.map(record => {
+        const { captureId, authorId, filename, createdAt, byteCount, sha256 } = record;
+        const own = authorId === identity.uid;
+        const googleMatch = own && record.provider === 'google-drive' && record.remoteItemId && record.googleMarker &&
+          record.ownerProviderId === google?.providerAccountId && record.ownerPermissionId === google?.ownerPermissionId &&
+          !!googleIdentity && record.storageIdentity === googleIdentity;
+        const oneDriveMatch = own && record.provider == null && record.remoteItemId &&
+          record.ownerProviderId === oneDrive?.providerAccountId && record.driveId === oneDrive?.driveId &&
+          !!oneDriveIdentity && record.storageIdentity === oneDriveIdentity;
+        return { captureId, authorId, filename, createdAt, byteCount,
+          ...(own && /^[a-f0-9]{64}$/.test(sha256 ?? '') ? { sha256 } : {}),
+          ...(googleMatch ? { storageProvider: 'googleDrive', storageIdentity: googleIdentity } : {}),
+          ...(oneDriveMatch ? { storageProvider: 'oneDrive', storageIdentity: oneDriveIdentity } : {}) };
+      });
       return { photos, nextCursor: records.length === 200 ? records[records.length - 1].recordId : '' };
     });
   }

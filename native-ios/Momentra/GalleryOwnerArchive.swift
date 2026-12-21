@@ -48,11 +48,8 @@ struct GalleryArchiveRequest: Equatable {
 
     func permitsBusiness(_ organization: BusinessAPIClient.OrganizationSummary) -> Bool {
         guard let id = UUID(uuidString: organization.id), organizations.contains(id),
-              organization.profileReady == true, organization.captureReady == true,
-              ["owner", "administrator", "member"].contains(organization.role),
-              let storageProvider = organization.storageProvider,
-              provider == nil || provider == storageProvider,
-              CloudStorageIdentity.compare(organization.storageIdentity, organization.storageIdentity) == .same else { return false }
+              organization.profileReady == true,
+              ["owner", "administrator", "member"].contains(organization.role) else { return false }
         return true
     }
 }

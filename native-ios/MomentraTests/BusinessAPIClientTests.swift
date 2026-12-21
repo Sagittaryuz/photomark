@@ -32,25 +32,30 @@ final class BusinessAPIClientTests: XCTestCase {
             storageIdentity: storage, createdAt: Date(timeIntervalSince1970: 100),
             profile: .init(id: organization, name: "Equipe", organizationID: organization, scope: "organization"),
             original: fingerprint, stamped: fingerprint)
-        func client(author: String) throws -> BusinessAPIClient {
+        func client(author: String, proofProvider: String = "googleDrive", proofIdentity: String? = nil) throws -> BusinessAPIClient {
             try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
                 let url = try XCTUnwrap(request.url)
                 let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
                 if url.path.hasSuffix("/mine") {
-                    let body = "{\"organizations\":[{\"id\":\"\(organization.uuidString)\",\"name\":\"Equipe\",\"role\":\"member\",\"photoAssetId\":\"\",\"captureReady\":true,\"profileReady\":true,\"storageIdentity\":\"\(storage)\",\"storageProvider\":\"googleDrive\"}]}"
+                    // The organization now uses OneDrive, while the older capture is bound to Google Drive.
+                    let body = "{\"organizations\":[{\"id\":\"\(organization.uuidString)\",\"name\":\"Equipe\",\"role\":\"member\",\"photoAssetId\":\"\",\"captureReady\":true,\"profileReady\":true,\"storageIdentity\":\"\(String(repeating: "d", count: 64))\",\"storageProvider\":\"oneDrive\"}]}"
                     return (Data(body.utf8), response)
                 }
                 let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
                 if payload["cursor"] == "" { return (Data(#"{"photos":[],"nextCursor":"next"}"#.utf8), response) }
                 XCTAssertEqual(payload["cursor"], "next")
-                let body = "{\"photos\":[{\"captureId\":\"\(capture.uuidString)\",\"authorId\":\"\(author)\",\"filename\":\"fixture.jpg\",\"createdAt\":100,\"byteCount\":4,\"sha256\":\"\(fingerprint.sha256)\"}],\"nextCursor\":\"\"}"
+                let body = "{\"photos\":[{\"captureId\":\"\(capture.uuidString)\",\"authorId\":\"\(author)\",\"filename\":\"fixture.jpg\",\"createdAt\":100,\"byteCount\":4,\"sha256\":\"\(fingerprint.sha256)\",\"storageProvider\":\"\(proofProvider)\",\"storageIdentity\":\"\(proofIdentity ?? storage)\"}],\"nextCursor\":\"\"}"
                 return (Data(body.utf8), response)
             }
         }
         let match = try await client(author: "owner").confirmsOwnCapture(reference, token: "token")
         let wrong = try await client(author: "other").confirmsOwnCapture(reference, token: "token")
+        let wrongProvider = try await client(author: "owner", proofProvider: "oneDrive").confirmsOwnCapture(reference, token: "token")
+        let wrongStorage = try await client(author: "owner", proofIdentity: String(repeating: "e", count: 64)).confirmsOwnCapture(reference, token: "token")
         XCTAssertTrue(match)
         XCTAssertFalse(wrong)
+        XCTAssertFalse(wrongProvider)
+        XCTAssertFalse(wrongStorage)
     }
 
     func testOwnStampedReadChecksTheExactBytes() async throws {
