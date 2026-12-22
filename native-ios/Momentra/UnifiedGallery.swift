@@ -19,6 +19,7 @@ struct OriginalsView: View {
     @State private var local: [GalleryItem] = []
     @State private var trackedPhotos: [GalleryItem] = []
     @State private var localTrash: [GalleryItem] = []
+    @State private var businessVideoAccess = BusinessVideoAccess()
     @State private var remote: [GalleryItem] = []
     @State private var remoteTrash: [GalleryItem] = []
     @State private var cloudPages: [CloudDeliveryPlan.Destination: GalleryCloudItem.Page] = [:]
@@ -354,7 +355,7 @@ struct OriginalsView: View {
     }
 
     private func updateProjection() {
-        let source = tab == .trash ? localTrash + remoteTrash : local + trackedPhotos + remote
+        let source = (tab == .trash ? localTrash + remoteTrash : local + trackedPhotos + remote).filter(videoIsVisible)
         let captures = tab == .favorites ? Self.decode(captureFavorites) : []
         let cloud = tab == .favorites ? Self.decode(cloudFavorites) : []
         let ambiguous = profile.map { id in stampProfiles.profiles.contains { $0.id == id } && stampProfiles.organizationProfiles.contains { $0.id == id } } ?? false
@@ -585,6 +586,17 @@ struct OriginalsView: View {
         "\(business.userID ?? "")/\(business.emailVerified)/\(scenePhase == .active)"
     }
 
+    private var videoAccessScope: String {
+        let orgs = stampProfiles.organizationProfiles.map { $0.id.uuidString }.sorted().joined(separator: ",")
+        return "\(business.userID ?? "")/\(business.emailVerified)/\(stampProfiles.organizationIdentityUserID ?? "")/\(orgs)"
+    }
+
+    private func videoIsVisible(_ item: GalleryItem) -> Bool {
+        businessVideoAccess.allows(isVideo: item.isVideo, id: item.captureIDForUpload, profile: item.profile,
+            currentUser: business.userID, verified: business.emailVerified,
+            profileUser: stampProfiles.organizationIdentityUserID, organizations: Set(stampProfiles.organizationProfiles.map(\.id)))
+    }
+
     private func galleryCatalog(items: [GalleryItem]) -> some View {
         galleryPrivateArchive(items: items)
         .task(id: reloadVersion) {
@@ -592,7 +604,7 @@ struct OriginalsView: View {
             await reloadLocal(version: reloadVersion)
         }
         .task(id: projectionVersion) {
-            let all = GalleryItem.grouped(local + trackedPhotos + remote, origin: nil, profile: nil)
+            let all = GalleryItem.grouped((local + trackedPhotos + remote).filter(videoIsVisible), origin: nil, profile: nil)
                 .sorted { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }
             await mapStore.prepare(items: all)
         }
@@ -620,6 +632,10 @@ struct OriginalsView: View {
                 reloadVersion += 1
                 cloudActivation += 1
             }
+        }
+        .onChange(of: videoAccessScope) { _, _ in
+            if let detail, !videoIsVisible(detail) { self.detail = nil }
+            shared = nil; storageBatch = nil; resetSelection(); updateProjection()
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in refreshToday() }
         .onReceive(NotificationCenter.default.publisher(for: CloudGalleryCatalog.deliveryChanged)) { _ in
@@ -1159,13 +1175,15 @@ struct OriginalsView: View {
         loading = true
         defer { if !Task.isCancelled { loading = false } }
         let activeTab = tab
-        let source = await Task.detached(priority: .userInitiated) { () -> (files: [GalleryItem], lookup: PhotoProfileLookup)? in
+        let source = await Task.detached(priority: .userInitiated) { () -> (files: [GalleryItem], lookup: PhotoProfileLookup, access: BusinessVideoAccess)? in
             let lookup = PhotoProfileIndex.load()
             guard let files = try? OriginalStore.files(inTrash: activeTab == .trash) else { return nil }
-            return (files.map { Self.capture($0, lookup: lookup) }, lookup)
+            guard let root = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else { return nil }
+            return (files.map { Self.capture($0, lookup: lookup) }, lookup, BusinessVideoAccess.read(root: root))
         }.value
         guard !Task.isCancelled, activeTab == tab, version == reloadVersion, let source else { return }
         // The files saved by Photomark are visible before any PhotoKit or cloud work.
+        businessVideoAccess = source.access
         if activeTab == .trash { localTrash = source.files }
         else { local = source.files }
         updateProjection()

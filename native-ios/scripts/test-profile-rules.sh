@@ -52,6 +52,7 @@ cp MomentraTests/LockedCameraLaunchRouteTests.swift "$tmp/Tests/ProfileTests/"
 # Exercise the production review journal and scoped capture indexes on macOS;
 # these fixtures use generated JPEGs and never read the photo library.
 cp Momentra/{LockedCaptureMetadata,LockedCaptureReviewStore,PhotoProfileIndex,CloudArchiveJournal,CloudArchiveFilename,BusinessArchiveJournal}.swift "$tmp/Sources/Momentra/"
+cp Momentra/BusinessVideoAccess.swift "$tmp/Sources/Momentra/"
 cp Momentra/{BusinessCloudOnlyIndex,BusinessCloudOnlyCleaner,GalleryCaptureRead}.swift "$tmp/Sources/Momentra/"
 cat > "$tmp/Sources/Momentra/GalleryCaptureReadStubs.swift" <<'SWIFT'
 import Foundation
