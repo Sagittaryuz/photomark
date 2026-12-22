@@ -30,12 +30,18 @@ struct BusinessArchiveJournal {
         var expectsPersonalQueue: Bool? = nil
         var expectsPhotoLibraryCopy: Bool? = nil
         var effectiveProvider: CloudDeliveryPlan.Provider { provider ?? .oneDrive }
-        let original: CloudFileFingerprint?
+        var original: CloudFileFingerprint?
         var stamped: CloudFileFingerprint?
         var originalVerified = false
         var stampedVerified = false
         var deviceCleanupStarted: Bool? = nil
         var deviceCleanupCompleted: Bool? = nil
+        // Absent in historical photo records. Videos stay on device until the
+        // cloud-only viewer has a separately verified recovery path.
+        var video: Bool? = nil
+        var videoNeedsStamp: Bool? = nil
+        var videoUsesOriginal: Bool? = nil
+        var isVideo: Bool { video == true }
         var ready: Bool { stamped != nil }
         var finished: Bool { stampedVerified && (!keepsOriginal || originalVerified) }
     }
@@ -94,6 +100,52 @@ struct BusinessArchiveJournal {
         try write(capture)
     }
 
+    /// Persist identity and destination before the recording starts. Media
+    /// files remain in Videos/ProcessedVideos, not a second full-size copy.
+    func prepareVideo(id: UUID, date: Date, target: BusinessCaptureTarget,
+                      profile: CaptureProfileTag, needsStamp: Bool) throws {
+        guard profile.id == target.organizationID, profile.organizationID == target.organizationID,
+              profile.scope == "organization", !target.userID.isEmpty, target.userID.utf8.count <= 128,
+              target.userID.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil,
+              CloudStorageIdentity.compare(target.storageIdentity, target.storageIdentity) == .same else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        Self.lock.lock(); defer { Self.lock.unlock() }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        if FileManager.default.fileExists(atPath: metadataURL(id).path) {
+            let old = try read(id)
+            guard old.isVideo, old.organizationID == target.organizationID, old.userID == target.userID,
+                  old.createdAt == date, old.effectiveProvider == target.provider,
+                  old.storageIdentity == target.storageIdentity, old.videoNeedsStamp == needsStamp,
+                  old.keepsOriginal == (target.keepsOriginal && needsStamp) else { throw CocoaError(.fileWriteFileExists) }
+            return
+        }
+        guard let originalName = CloudArchiveFilename.renamed(CloudArchiveFilename.make(captureID: id, capturedAt: date,
+                    profile: profile, originalExtension: "mov"), provider: target.provider, timeZone: .current),
+              let stampedName = CloudArchiveFilename.renamed(CloudArchiveFilename.make(captureID: id, capturedAt: date,
+                    profile: profile, originalExtension: nil, stampedExtension: "mov"), provider: target.provider, timeZone: .current)
+        else { throw CocoaError(.fileWriteInvalidFileName) }
+        let item = Capture(id: id, organizationID: target.organizationID, userID: target.userID, createdAt: date,
+            originalExtension: "mov", originalName: originalName, stampedName: stampedName,
+            keepsOriginal: target.keepsOriginal && needsStamp, provider: target.provider, storageIdentity: target.storageIdentity,
+            keepDeviceCopy: true, expectsPersonalQueue: false, expectsPhotoLibraryCopy: false,
+            original: nil, stamped: nil, video: true, videoNeedsStamp: needsStamp, videoUsesOriginal: !needsStamp)
+        try write(item)
+    }
+
+    func markVideoReady(id: UUID) throws {
+        Self.lock.lock(); defer { Self.lock.unlock() }
+        var item = try read(id)
+        guard item.isVideo, item.videoNeedsStamp != nil, item.videoUsesOriginal == !(item.videoNeedsStamp ?? true) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        if item.ready { return }
+        if item.keepsOriginal { item.original = try CloudFileFingerprint.read(originalURL(item), maximumBytes: CloudFileFingerprint.videoLimit) }
+        item.stamped = try CloudFileFingerprint.read(stampedURL(item), maximumBytes: CloudFileFingerprint.videoLimit)
+        try write(item)
+    }
+
     func markReady(id: UUID, stampedSource: URL) throws {
         Self.lock.lock(); defer { Self.lock.unlock() }
         var capture = try read(id)
@@ -111,6 +163,13 @@ struct BusinessArchiveJournal {
         guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
         return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }.compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }
+    }
+
+    /// A pending or unreadable team journal must never lose the only video file.
+    func protectsVideoFromTrash(_ id: UUID) -> Bool {
+        guard FileManager.default.fileExists(atPath: metadataURL(id).path) else { return false }
+        guard let item = try? read(id) else { return true }
+        return item.isVideo && !item.finished
     }
 
     func read(_ id: UUID) throws -> Capture {
@@ -176,8 +235,14 @@ struct BusinessArchiveJournal {
             first.originalVerified == second.originalVerified && first.stampedVerified == second.stampedVerified
     }
 
-    func originalURL(_ capture: Capture) -> URL { originalURL(capture.id, ext: capture.originalExtension) }
-    func stampedURL(_ capture: Capture) -> URL { stampedURL(capture.id) }
+    func originalURL(_ capture: Capture) -> URL {
+        capture.isVideo ? root.appendingPathComponent("Videos").appendingPathComponent(capture.id.uuidString + ".mov") : originalURL(capture.id, ext: capture.originalExtension)
+    }
+    func stampedURL(_ capture: Capture) -> URL {
+        guard capture.isVideo else { return stampedURL(capture.id) }
+        let folder = capture.videoUsesOriginal == true ? "Videos" : "ProcessedVideos"
+        return root.appendingPathComponent(folder).appendingPathComponent(capture.id.uuidString + ".mov")
+    }
     private func originalURL(_ id: UUID, ext: String) -> URL { directory.appendingPathComponent(id.uuidString + "-original." + ext) }
     private func stampedURL(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + "-stamped.jpg") }
     private func metadataURL(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".json") }

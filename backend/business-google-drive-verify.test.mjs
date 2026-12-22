@@ -20,6 +20,14 @@ test('verifies file identity, parent, size and checksum in a private member fold
   }
 });
 
+test('video verification requires the expected QuickTime type and identical bytes', async () => {
+  const video = { ...args, expectedMimeType: 'video/quicktime' };
+  assert.deepEqual(await verifyGoogleDriveUpload({ ...video, fetchImpl: provider({ mimeType: 'video/quicktime' }) }), { verified: true, fileId: 'file' });
+  await assert.rejects(verifyGoogleDriveUpload({ ...video, fetchImpl: provider() }), /upload-integrity-mismatch/);
+  await assert.rejects(verifyGoogleDriveUpload({ ...video, fetchImpl: provider({ mimeType: 'video/quicktime', sha256Checksum: 'b'.repeat(64) }) }), /upload-integrity-mismatch/);
+  await assert.rejects(verifyGoogleDriveUpload({ ...args, fetchImpl: provider({ mimeType: 'video/quicktime' }) }), /upload-integrity-mismatch/);
+});
+
 test('a missing or ambiguous marked file is never assumed safe to retry or verified', async () => {
   let files = [];
   const base = provider();

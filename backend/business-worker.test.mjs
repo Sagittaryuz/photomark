@@ -9,6 +9,7 @@ const req = object => { const body = JSON.stringify(object); return new Request(
 test('recognizes PNG originals without allowing other file extensions', () => {
   assert.equal(googleCaptureMime('capture-original.PNG'), 'image/png');
   assert.equal(googleCaptureMime('capture-original.heic'), 'image/heic');
+  assert.equal(googleCaptureMime('capture-stamped.mov'), 'video/quicktime');
   assert.equal(googleCaptureMime('capture-original.mp4'), undefined);
   assert.equal(googleCaptureMime('capture-original.constructor'), undefined);
   assert.equal(googleCaptureMime(null), undefined);

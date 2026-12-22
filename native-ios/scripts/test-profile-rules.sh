@@ -61,6 +61,9 @@ enum CloudThumbnailCache { static func shareOriginal(root: URL, captureID: UUID)
 SWIFT
 cp scripts/LockedCaptureReviewMacTests.swift "$tmp/Tests/ProfileTests/"
 cp MomentraTests/{BusinessArchiveJournalTests,BusinessCloudOnlyIndexTests,BusinessCloudOnlyCleanerTests}.swift "$tmp/Tests/ProfileTests/"
+cp MomentraTests/BusinessVideoJournalTests.swift "$tmp/Tests/ProfileTests/"
 cp Momentra/VideoExportOperation.swift "$tmp/Sources/Momentra/"
 cp scripts/VideoExportOperationMacTests.swift "$tmp/Tests/ProfileTests/"
+cp Momentra/BusinessMovieValidation.swift "$tmp/Sources/Momentra/"
+cp scripts/BusinessMovieValidationMacTests.swift "$tmp/Tests/ProfileTests/"
 swift test --package-path "$tmp"

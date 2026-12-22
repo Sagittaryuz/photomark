@@ -21,6 +21,13 @@ test('owner lists the organization photos and members only their own captures', 
   assert.deepEqual((await service.listCaptures(identity('bob'), 'org')).photos.map(photo => photo.authorId), ['bob']);
 });
 
+test('uploaded videos are not exposed through photo or RDO listings', async () => {
+  const { service, records } = fixture();
+  records.push({ ...records[0], recordId: 'video-stamped', captureId: 'video', filename: 'capture-stamped.mov' });
+  assert.deepEqual((await service.listCaptures(identity('owner'), 'org')).photos.map(photo => photo.captureId), ['capture-0', 'capture-1']);
+  assert.deepEqual((await service.listCaptures(identity('alice'), 'org')).photos.map(photo => photo.captureId), ['capture-0']);
+});
+
 test('only the capture author receives its frozen content fingerprint', async () => {
   const { service } = fixture();
   const owner = (await service.listCaptures(identity('owner'), 'org')).photos;

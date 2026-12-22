@@ -157,7 +157,9 @@ export class BusinessService {
       const records = await tx.verifiedCapturesPage(organizationId, cursor, 200);
       if (!Array.isArray(records) || records.length > 200 || records.some(record => record.organizationId !== organizationId ||
           record.state !== 'verified' || typeof record.recordId !== 'string' || !record.recordId)) throw new Error('invalid-read');
-      const visible = records.filter(record => record.variant === 'stamped' && mayAccessPhoto(identity, org, member, record, 'view'));
+      // Video is delivered to the author's configured folder but is not a
+      // photo/RDO entry. Existing clients can continue to decode only JPEGs.
+      const visible = records.filter(record => record.variant === 'stamped' && !/-stamped\.mov$/i.test(record.filename ?? '') && mayAccessPhoto(identity, org, member, record, 'view'));
       const scoped = visible.filter(record => record.authorId === identity.uid && /^[a-f0-9]{64}$/.test(record.storageIdentity ?? '') && record.remoteItemId);
       const google = scoped.some(record => record.provider === 'google-drive') ? await tx.googleDriveCredential(organizationId) : null;
       const oneDrive = scoped.some(record => record.provider == null) ? await tx.oneDriveCredential(organizationId) : null;
@@ -198,7 +200,7 @@ export class BusinessService {
       const storage = google ? await tx.googleDriveCredential(organizationId) : await tx.oneDriveCredential(organizationId);
       // A raw original is retrievable only by its author, even when an owner
       // or administrator can view the organization's stamped copy.
-      if (!mayAccessPhoto(identity, org, member, capture, 'view') ||
+      if (!mayAccessPhoto(identity, org, member, capture, 'view') || /-(?:stamped|original)\.mov$/i.test(capture?.filename ?? '') ||
           ((variant === 'original' || expectedSha256 !== null) && capture.authorId !== identity.uid) ||
           (expectedSha256 !== null && capture.sha256 !== expectedSha256) ||
           capture.state !== 'verified' || capture.variant !== variant ||
@@ -805,10 +807,10 @@ export class BusinessService {
   async reserveGoogleCapture(token, organizationId, captureId, filename, byteCount, sha256, expectedStorageIdentity) {
     const identity = await this.verifyToken(token);
     if (!identity?.uid || identity.emailVerified !== true || !validBusinessPhotoName(filename, captureId, organizationId, 'google-drive') ||
-        !Number.isSafeInteger(byteCount) || byteCount < 1 || byteCount > 200 * 1024 * 1024 ||
+        !Number.isSafeInteger(byteCount) || byteCount < 1 || byteCount > (/-(?:stamped|original)\.mov$/i.test(filename) ? 5 * 1024 ** 3 : 200 * 1024 * 1024) ||
         typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256) ||
         (expectedStorageIdentity !== undefined && (typeof expectedStorageIdentity !== 'string' || !/^[0-9a-f]{64}$/.test(expectedStorageIdentity)))) throw new Error('invalid-request');
-    const variant = /-stamped\.jpg$/i.test(filename) ? 'stamped' : 'original';
+    const variant = /-stamped\.(?:jpg|mov)$/i.test(filename) ? 'stamped' : 'original';
     const recordId = `${captureId.toLowerCase()}-${variant}`;
     const marker = await googleCaptureMarker({ organizationId, authorId: identity.uid, captureId, variant });
     return this.transaction(async tx => {
@@ -1006,10 +1008,10 @@ export class BusinessService {
   async reserveCapture(token, organizationId, captureId, filename, byteCount, sha256, expectedStorageIdentity) {
     const identity = await this.verifyToken(token);
     if (!identity?.uid || identity.emailVerified !== true || !validBusinessPhotoName(filename, captureId, organizationId) ||
-        !Number.isSafeInteger(byteCount) || byteCount < 1 || byteCount > 200 * 1024 * 1024 ||
+        !Number.isSafeInteger(byteCount) || byteCount < 1 || byteCount > (/-(?:stamped|original)\.mov$/i.test(filename) ? 5 * 1024 ** 3 : 200 * 1024 * 1024) ||
         typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256) ||
         (expectedStorageIdentity !== undefined && (typeof expectedStorageIdentity !== 'string' || !/^[0-9a-f]{64}$/.test(expectedStorageIdentity)))) throw new Error('invalid-request');
-    const variant = /-stamped\.jpg$/i.test(filename) ? 'stamped' : 'original';
+    const variant = /-stamped\.(?:jpg|mov)$/i.test(filename) ? 'stamped' : 'original';
     const recordId = `${captureId.toLowerCase()}-${variant}`;
     return this.transaction(async tx => {
       const org = await tx.organization(organizationId);

@@ -420,7 +420,8 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         }
     }
 
-    func startRecording(saveToPhotos: Bool, snapshot: StampSnapshot? = nil, profile: CaptureProfileTag? = nil) {
+    func startRecording(saveToPhotos: Bool, snapshot: StampSnapshot? = nil, profile: CaptureProfileTag? = nil,
+                        businessTarget: BusinessCaptureTarget? = nil) {
         guard ready, videoAvailable, !isCapturing, !isSwitching, !isRecording, !isFinishingRecording else { return }
         // Lock immediately, including while the permission sheet is visible.
         isFinishingRecording = true
@@ -450,7 +451,21 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
                     let id = UUID()
                     let file = directory.appendingPathComponent(id.uuidString + ".mov")
-                    if let profile {
+                    if let target = businessTarget {
+                        guard let profile else { throw CocoaError(.fileWriteInvalidFileName) }
+                        BusinessVideoRecordingRegistry.begin(id)
+                        do {
+                            let date = snapshot?.capturedAt ?? Date()
+                            try PhotoProfileIndex.registerReviewed(captureID: id, profile: profile, captureDate: date,
+                                root: base, location: snapshot?.location)
+                            if let snapshot { try BusinessVideoRecipe(snapshot: snapshot).save(root: base, id: id) }
+                            try BusinessArchiveJournal(root: base).prepareVideo(id: id, date: date, target: target,
+                                profile: profile, needsStamp: snapshot != nil)
+                        } catch {
+                            BusinessVideoRecordingRegistry.end(id)
+                            throw error
+                        }
+                    } else if let profile {
                         do { try PhotoProfileIndex.register(captureID: id, profile: profile, captureDate: Date()) }
                         catch { self.report("O vídeo será gravado, mas não foi possível associá-lo ao perfil.") }
                     }
@@ -461,7 +476,9 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                     self.applyCaptureRotation(to: self.movieOutput.connection(with: .video))
                     self.movieOutput.startRecording(to: file, recordingDelegate: self)
                 } catch {
-                    self.report(error.localizedDescription)
+                    if businessTarget != nil {
+                        self.report("Não foi possível preparar a gravação da organização. Confira a conta e o espaço disponível no iPhone.")
+                    } else { self.report(error.localizedDescription) }
                     DispatchQueue.main.async { self.isFinishingRecording = false }
                 }
             }
@@ -503,9 +520,40 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             let snapshot = self.pendingVideoSnapshot
             let saveToPhotos = self.pendingVideoSaveToPhotos
             self.pendingVideoSnapshot = nil
+            let captureID = UUID(uuidString: outputFileURL.deletingPathExtension().lastPathComponent)
+            let businessVideo = captureID.map { BusinessVideoRecordingRegistry.contains($0) } ?? false
             DispatchQueue.main.async { self.recordingStartedAt = nil; self.isFinishingRecording = false }
             guard completed, FileManager.default.fileExists(atPath: outputFileURL.path) else {
+                if let captureID, businessVideo { BusinessVideoRecordingRegistry.end(captureID) }
                 self.report("A gravação não foi concluída. O arquivo disponível permanece no aplicativo.")
+                return
+            }
+            if let captureID, businessVideo {
+                let root = outputFileURL.deletingLastPathComponent().deletingLastPathComponent()
+                DispatchQueue.main.async { self.processingVideos += 1 }
+                Task {
+                    defer {
+                        BusinessVideoRecordingRegistry.end(captureID)
+                        DispatchQueue.main.async { self.processingVideos = max(0, self.processingVideos - 1) }
+                    }
+                    do {
+                        if try await BusinessVideoProcessor.shared.prepare(id: captureID, root: root, allowActiveRecording: true), saveToPhotos {
+                            let item = try BusinessArchiveJournal(root: root).read(captureID)
+                            self.saveVideoToPhotos(BusinessArchiveJournal(root: root).stampedURL(item), captureID: captureID)
+                        }
+                        await MainActor.run {
+                            CloudBackgroundScheduler.scheduleIfNeeded()
+                            NotificationCenter.default.post(name: .momentraCloudCaptureStaged, object: nil)
+                        }
+                    } catch {
+                        if let failure = error as? BusinessVideoProcessor.Failure, case .tooLarge = failure {
+                            self.report("O vídeo supera o limite de envio de 5 GB e permanece no Photomark.")
+                        } else {
+                            self.report("O vídeo está no Photomark, mas ainda não pôde ser preparado para envio. Ele será mantido no aparelho.")
+                        }
+                        await MainActor.run { CloudBackgroundScheduler.scheduleIfNeeded() }
+                    }
+                }
                 return
             }
             guard let snapshot else {

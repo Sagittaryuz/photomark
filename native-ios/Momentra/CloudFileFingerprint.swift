@@ -6,10 +6,12 @@ struct CloudFileFingerprint: Codable, Equatable, Sendable {
     let sha256: String
 
     /// Hash the file incrementally; do not load full-resolution images into memory.
-    static func read(_ url: URL) throws -> CloudFileFingerprint {
+    static let videoLimit: Int64 = 5 * 1024 * 1024 * 1024
+
+    static func read(_ url: URL, maximumBytes: Int64 = 200 * 1024 * 1024) throws -> CloudFileFingerprint {
         let properties = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey])
         guard properties.isRegularFile == true, properties.isSymbolicLink != true,
-              let length = properties.fileSize, length > 0, length <= 200 * 1024 * 1024 else {
+              let length = properties.fileSize, length > 0, Int64(length) <= maximumBytes else {
             throw CocoaError(.fileReadCorruptFile)
         }
         let file = try FileHandle(forReadingFrom: url)
@@ -17,6 +19,7 @@ struct CloudFileFingerprint: Codable, Equatable, Sendable {
         var hasher = SHA256()
         var read: Int64 = 0
         while true {
+            try Task.checkCancellation()
             let block = try file.read(upToCount: 1_048_576) ?? Data()
             if block.isEmpty { break }
             hasher.update(data: block)

@@ -4,7 +4,7 @@ import Foundation
 actor BusinessArchiveDelivery {
     static let shared = BusinessArchiveDelivery()
     enum Issue: Hashable, Sendable {
-        case network, access, configuration, conflict, localFile, localSpace, other
+        case network, access, configuration, conflict, localFile, localSpace, videoTooLarge, other
 
         var message: String {
             switch self {
@@ -14,6 +14,7 @@ actor BusinessArchiveDelivery {
             case .conflict: return "A última tentativa encontrou um conflito no destino empresarial."
             case .localFile: return "Um arquivo ou registro da fila empresarial não pôde ser verificado."
             case .localSpace: return "Não houve espaço no iPhone para preparar o envio empresarial."
+            case .videoTooLarge: return "Um vídeo supera o limite de envio de 5 GB e permanece no aparelho."
             case .other: return "Não foi possível concluir um envio empresarial na última tentativa."
             }
         }
@@ -28,6 +29,7 @@ actor BusinessArchiveDelivery {
     }
 
     nonisolated static func issue(for error: Error) -> Issue {
+        if let video = error as? BusinessVideoProcessor.Failure, case .tooLarge = video { return .videoTooLarge }
         if let url = error as? URLError, [.notConnectedToInternet, .networkConnectionLost].contains(url.code) { return .network }
         if let identity = error as? BusinessIdentity.IdentityError {
             switch identity {
@@ -104,10 +106,24 @@ actor BusinessArchiveDelivery {
                 CloudUploadProgress.shared.prepareBusinessPending(sameUser ? idsToDisplay : [])
                 CloudUploadProgress.shared.prepareBusinessDestinations(sameUser ? capturesToDisplay : [])
             }
-            for (index, item) in captures.enumerated() {
+            for (index, queuedItem) in captures.enumerated() {
+                var item = queuedItem
                 if Task.isCancelled {
                     summary.pending += captures.count - index
                     break
+                }
+                if item.isVideo && !item.ready && item.userID == visibleUser {
+                    do {
+                        try await requireUser(item.userID)
+                        if try await BusinessVideoProcessor.shared.prepare(id: item.id, root: journal.root) {
+                            item = try journal.read(item.id)
+                        }
+                    } catch {
+                        summary.pending += 1
+                        summary.visibleNeedsAttention = true; summary.needsAttention = true
+                        summary.issues.insert(Self.issue(for: error))
+                        continue
+                    }
                 }
                 guard item.ready else {
                     summary.pending += 1; continue
@@ -169,7 +185,8 @@ actor BusinessArchiveDelivery {
     func send(_ item: BusinessArchiveJournal.Capture, variant: String, filename: String, file: URL,
                       fingerprint: CloudFileFingerprint, base: Int64, total: Int64,
                       api: BusinessAPIClient, token: String) async throws {
-        guard try CloudFileFingerprint.read(file) == fingerprint else { throw CocoaError(.fileReadCorruptFile) }
+        let limit = item.isVideo ? CloudFileFingerprint.videoLimit : 200 * 1024 * 1024
+        guard try CloudFileFingerprint.read(file, maximumBytes: limit) == fingerprint else { throw CocoaError(.fileReadCorruptFile) }
         let org = item.organizationID.uuidString.lowercased()
         try await requireUser(item.userID)
         let reservation = try await api.reserveCapture(organizationID: org, captureID: item.id, filename: filename,
@@ -221,6 +238,6 @@ actor BusinessArchiveDelivery {
             try await requireUser(item.userID)
             status = try await api.verifyCapture(organizationID: org, captureID: item.id, variant: variant, token: token, provider: item.effectiveProvider)
         }
-        guard status.state == "verified", try CloudFileFingerprint.read(file) == fingerprint else { throw BusinessAPIClient.Failure.unavailable }
+        guard status.state == "verified", try CloudFileFingerprint.read(file, maximumBytes: limit) == fingerprint else { throw BusinessAPIClient.Failure.unavailable }
     }
 }

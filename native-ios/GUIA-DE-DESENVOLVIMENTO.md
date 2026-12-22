@@ -1,5 +1,9 @@
 # Photomark iOS · Guia de desenvolvimento
 
+### Vídeo empresarial · candidata 0.1.137 (163)
+
+A captura empresarial congela perfil, titular, provedor e identidade do armazenamento antes de gravar. O MOV e a receita do carimbo ficam protegidos no aparelho; se a composição for interrompida, ela pode ser retomada com os dados da captura original. A fila usa envio resumível, valida a identidade em cada tentativa e só marca a captura como confirmada após conferência no destino. A cópia local do vídeo é preservada mesmo com a preferência de liberar espaço, até existir uma rota de reprodução e recuperação em nuvem verificada. O limite atual de envio é de 5 GiB por arquivo; arquivos maiores permanecem no aparelho com aviso. O agendamento em segundo plano depende do iOS. A lista e a leitura de fotos/RDO não incluem vídeos empresariais.
+
 O app nativo em SwiftUI está no repositório `Sagittaryuz/photomark`. Confira a última tag estável, a revisão em `fix/owner-archive-layout-identity` e o diff local antes de alterar o código. Preserve trabalho em andamento com um worktree quando necessário. A linha anterior de integração é `feat/storage-integration`. O instalador fica em `fix/ota-download-recovery`, os testes adicionais em `qa/momentra-016-gallery` e o site institucional em `Sagittaryuz/photomark-site`.
 
 ## Construção e componentes

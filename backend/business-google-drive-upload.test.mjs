@@ -45,6 +45,17 @@ test('accepts a PNG original without accepting unrelated content types', async (
   await assert.rejects(startGoogleDriveUpload({ ...args, mimeType: 'video/mp4', fetchImpl }), /invalid-upload-request/);
 });
 
+test('starts a resumable QuickTime upload without widening the allowed MIME types', async () => {
+  const args = { accessToken: 'private', folderId: 'folder', name: 'capture.mov', mimeType: 'video/quicktime', totalBytes: 600 * 1024 * 1024, marker };
+  const fetchImpl = async (_, options) => {
+    assert.equal(options.headers['x-upload-content-type'], 'video/quicktime');
+    assert.equal(options.headers['x-upload-content-length'], String(args.totalBytes));
+    return { status: 200, headers: new Headers({ location: session }) };
+  };
+  assert.deepEqual(await startGoogleDriveUpload({ ...args, fetchImpl }), { session });
+  await assert.rejects(startGoogleDriveUpload({ ...args, mimeType: 'video/mp4', fetchImpl }), /invalid-upload-request/);
+});
+
 test('reconciles interrupted uploads without assuming completion', async () => {
   const ask = (status, range, body = {}) => async (_, options) => {
     assert.equal(options.headers['content-range'], 'bytes */524288');

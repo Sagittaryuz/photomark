@@ -24,7 +24,9 @@ enum OriginalStore {
         let archive = CloudArchiveJournal(root: root)
         try archive.serializeCleanup {
             if let id = UUID(uuidString: item.url.deletingPathExtension().lastPathComponent),
-               archive.hasPendingDelivery(id: id) { throw CocoaError(.fileWriteFileExists) }
+               archive.hasPendingDelivery(id: id) || BusinessArchiveJournal(root: root).protectsVideoFromTrash(id) {
+                throw CocoaError(.fileWriteFileExists)
+            }
             let key = "\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString)"
             let destination = root.appendingPathComponent("CaptureTrash", isDirectory: true)
                 .appendingPathComponent(folder.lastPathComponent, isDirectory: true)

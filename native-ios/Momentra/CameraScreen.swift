@@ -2111,14 +2111,33 @@ struct CameraScreen: View {
 
     private func startVideoRecording() {
         guard ensureLocationProfileReady() else { quickRecording = false; quickReleasePending = false; quickRecordingLocked = false; return }
-        guard !stampProfiles.isOrganizationSelected else {
-            quickRecording = false; quickReleasePending = false; quickRecordingLocked = false
-            businessCaptureNotice = "O envio de vídeos da equipe ainda não está disponível. Escolha um perfil pessoal para gravar."
-            return
+        let isBusiness = stampProfiles.isOrganizationSelected
+        var target: BusinessCaptureTarget?
+        var saveToPhotos = effectiveLocalStorage
+        if isBusiness {
+            guard let userID = businessIdentity.userID, businessIdentity.emailVerified else {
+                quickRecording = false; quickReleasePending = false; quickRecordingLocked = false
+                businessCaptureNotice = "Entre novamente na sua conta para capturar pela organização."
+                return
+            }
+            guard stampProfiles.organizationIdentityUserID == userID,
+                  let provider = stampProfiles.organizationStorageProviders[stampProfiles.selectedID],
+                  let storageIdentity = stampProfiles.organizationStorageIdentities[stampProfiles.selectedID] else {
+                quickRecording = false; quickReleasePending = false; quickRecordingLocked = false
+                businessCaptureNotice = "Não foi possível confirmar o armazenamento da organização. Atualize a conexão e tente novamente."
+                return
+            }
+            let policy = BusinessDeviceCapturePolicy.freeze(userID: userID, organizationID: stampProfiles.selectedID,
+                keepOriginal: keepArchiveOriginal, personalDestinations: !archiveDestinations.isEmpty,
+                personalPhotosFallback: effectiveLocalStorage)
+            saveToPhotos = policy.saveToPhotos
+            target = BusinessCaptureTarget(organizationID: stampProfiles.selectedID, userID: userID,
+                keepsOriginal: keepArchiveOriginal, provider: provider, storageIdentity: storageIdentity)
         }
         let snapshot = activeStampEnabled ? makeSnapshot(at: Date()) : nil
-        let profile = CaptureProfileTag(id: stampProfiles.selected.id, name: stampProfiles.selected.name, scope: "local")
-        camera.startRecording(saveToPhotos: effectiveLocalStorage, snapshot: snapshot, profile: profile)
+        let profile = CaptureProfileTag(id: stampProfiles.selected.id, name: stampProfiles.selected.name,
+            organizationID: isBusiness ? stampProfiles.selectedID : nil, scope: isBusiness ? "organization" : "local")
+        camera.startRecording(saveToPhotos: saveToPhotos, snapshot: snapshot, profile: profile, businessTarget: target)
     }
 
     private func capturePhoto() {

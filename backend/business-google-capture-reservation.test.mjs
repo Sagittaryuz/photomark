@@ -7,6 +7,49 @@ const orgId = '11111111-1111-4111-8111-111111111111';
 const captureId = '22222222-2222-4222-8222-222222222222';
 const name = `23-11-2026 - Google Drive - 18-35-02 - ${captureId}.1795470002.${orgId}.VGVzdGU-stamped.jpg`;
 const sha = 'a'.repeat(64);
+test('team video reservations keep the author and account binding and remain idempotent', async () => {
+  const { service, captures, members } = fixture();
+  const identity = { uid: 'ana', emailVerified: true };
+  const video = name.replace('-stamped.jpg', '-stamped.mov');
+  const size = 450 * 1024 * 1024;
+  const bound = await storageFingerprint('googleDrive', 'owner-id', 'ana');
+  assert.deepEqual(await service.reserveGoogleCapture(identity, orgId, captureId, video, size, sha, bound),
+    { captureId, variant: 'stamped', state: 'reserved' });
+  assert.deepEqual(await service.reserveGoogleCapture(identity, orgId, captureId, video, size, sha, bound),
+    { captureId, variant: 'stamped', state: 'reserved' });
+  assert.equal(captures.size, 1);
+  await assert.rejects(service.reserveGoogleCapture(identity, orgId, captureId, video, size + 1, sha, bound), /capture-conflict/);
+  await assert.rejects(service.reserveGoogleCapture(identity, orgId, captureId, video, 5 * 1024 ** 3 + 1, sha, bound), /invalid-request/);
+  await assert.rejects(service.reserveGoogleCapture({ uid: 'ana', emailVerified: false }, orgId, captureId, video, size, sha, bound), /invalid-request/);
+  members.get('ana').active = false;
+  await assert.rejects(service.reserveGoogleCapture(identity, orgId, captureId, video, size, sha, bound), /forbidden/);
+});
+
+test('a synthetic team video resumes and is confirmed only after remote verification', async () => {
+  const { service, captures, members } = fixture();
+  const identity = { uid: 'ana', emailVerified: true };
+  const video = name.replace('-stamped.jpg', '-stamped.mov');
+  const bound = await storageFingerprint('googleDrive', 'owner-id', 'ana');
+  await service.reserveGoogleCapture(identity, orgId, captureId, video, 1, sha, bound);
+  service.prepareGoogleUpload = async ({ storage }) => ({
+    session: { version: 1, iv: 'iv', ciphertext: 'sealed' }, expiresAt: 1000, ownerCredential: storage
+  });
+  await service.startGoogleCaptureUpload(identity, orgId, captureId, 'stamped');
+  service.processGoogleUploadChunk = async ({ storage }) => ({ state: 'uploaded-unverified', itemId: 'video-file', ownerCredential: storage });
+  assert.deepEqual(await service.sendGoogleCaptureChunk(identity, orgId, captureId, 'stamped', 0, new Uint8Array([1])),
+    { state: 'verifying', nextOffset: 1 });
+  assert.equal(captures.get(`${captureId}-stamped`).state, 'verifying');
+  service.verifyGoogleUpload = async () => { throw new Error('upload-integrity-mismatch'); };
+  await assert.rejects(service.verifyGoogleCapture(identity, orgId, captureId, 'stamped'), /upload-integrity-mismatch/);
+  assert.equal(captures.get(`${captureId}-stamped`).state, 'verifying');
+  service.verifyGoogleUpload = async ({ storage }) => ({ verified: true, ownerCredential: storage });
+  assert.deepEqual(await service.verifyGoogleCapture(identity, orgId, captureId, 'stamped'), { state: 'verified', nextOffset: 1 });
+  assert.deepEqual(await service.reserveGoogleCapture(identity, orgId, captureId, video, 1, sha, bound),
+    { captureId, variant: 'stamped', state: 'verified' });
+  assert.equal(captures.size, 1);
+  members.get('ana').active = false;
+  await assert.rejects(service.reserveGoogleCapture(identity, orgId, captureId, video, 1, sha, bound), /forbidden/);
+});
 function fixture() {
   const org = { id: orgId, ownerId: 'owner' };
   const members = new Map([['ana', { organizationId: orgId, userId: 'ana', role: 'member', active: true,

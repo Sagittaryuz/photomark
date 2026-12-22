@@ -151,7 +151,7 @@ test('Google capture reservation and verification commit through Firestore trans
   await assert.rejects(service.readCapture(otherIdentity, org, capture, false), /forbidden/);
 });
 
-test('Google HTTP retry confirms an interrupted receipt without retransmitting bytes', { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
+for (const mediaExtension of ['jpg', 'mov']) test(`Google HTTP retry confirms an interrupted ${mediaExtension} receipt without retransmitting bytes`, { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
   const origin = `http://${process.env.FIRESTORE_EMULATOR_HOST}`, projectId = 'demo-photomark-business';
   const transaction = firestoreTransactions({ projectId, accessToken: async () => 'owner', emulatorOrigin: origin });
   const owner = 'owner-' + randomUUID(), org = randomUUID(), capture = randomUUID();
@@ -187,7 +187,7 @@ test('Google HTTP retry confirms an interrupted receipt without retransmitting b
           : { 'content-type': 'application/json' }) }, body,
     }), { waitUntil: work => retained.push(work) });
   };
-  const reservation = { captureId: capture, filename: `23-11-2026 - Google Drive - 18-35-02 - ${capture}.1795470002.${org}.VGVzdGU-stamped.jpg`,
+  const reservation = { captureId: capture, filename: `23-11-2026 - Google Drive - 18-35-02 - ${capture}.1795470002.${org}.VGVzdGU-stamped.${mediaExtension}`,
     byteCount: 3, sha256: 'a'.repeat(64), storageIdentity: await storageFingerprint('googleDrive', account.providerAccountId, owner) };
   const record = () => transaction(tx => tx.capture(org, capture + '-stamped'));
   assert.equal((await (await send('reserve', reservation)).json()).state, 'reserved');

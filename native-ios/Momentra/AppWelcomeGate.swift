@@ -3,10 +3,10 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.136"
+    static let version = "0.1.137"
     static let items = [
-        "Fotos feitas com o iPhone bloqueado podem ser confirmadas em Armazenamento quando o perfil precisar de revisão.",
-        "A sincronização e as informações das fotos distinguem espera, cache e disponibilidade offline."
+        "O perfil empresarial pode gravar vídeos e enviá-los ao armazenamento da organização.",
+        "O vídeo permanece no Photomark durante a preparação e a sincronização."
     ]
 
     static func items(for version: String) -> [String] {

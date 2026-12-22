@@ -1,5 +1,5 @@
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value);
-const validSize = value => Number.isSafeInteger(value) && value > 0 && value <= 1024 * 1024 * 1024;
+const validSize = value => Number.isSafeInteger(value) && value > 0 && value <= 5 * 1024 ** 3;
 const markerPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function googleDriveUploadSessionURL(value) {
   let url;
@@ -16,7 +16,7 @@ export function googleDriveUploadSessionURL(value) {
 export async function startGoogleDriveUpload({ accessToken, folderId, name, mimeType, totalBytes, marker, fetchImpl = fetch }) {
   if (typeof accessToken !== 'string' || !accessToken || accessToken.length > 16384 || !validId(folderId) ||
       typeof name !== 'string' || !name.trim() || name.length > 200 || /[\x00-\x1f\x7f/\\]/.test(name) ||
-      !['image/jpeg', 'image/heic', 'image/heif', 'image/png'].includes(mimeType) || !validSize(totalBytes) || !markerPattern.test(marker ?? '')) throw new Error('invalid-upload-request');
+      !['image/jpeg', 'image/heic', 'image/heif', 'image/png', 'video/quicktime'].includes(mimeType) || !validSize(totalBytes) || !markerPattern.test(marker ?? '')) throw new Error('invalid-upload-request');
   let response;
   try { response = await fetchImpl('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable', {
     method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000),

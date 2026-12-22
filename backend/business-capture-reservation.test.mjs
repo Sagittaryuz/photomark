@@ -33,6 +33,20 @@ function fixture() {
   return { service, captures, members, setStorage: value => { ownerStorage = value; } };
 }
 
+test('OneDrive video reservations are scoped and retry without creating duplicates', async () => {
+  const { service, captures } = fixture();
+  const user = { uid: 'member', emailVerified: true };
+  const video = name.replace('-stamped.jpg', '-stamped.mov');
+  const bound = await storageFingerprint('oneDrive', 'drive', 'member');
+  assert.deepEqual(await service.reserveCapture(user, orgId, captureId, video, 500 * 1024 * 1024, sha, bound),
+    { captureId, variant: 'stamped', state: 'reserved' });
+  assert.deepEqual(await service.reserveCapture(user, orgId, captureId, video, 500 * 1024 * 1024, sha, bound),
+    { captureId, variant: 'stamped', state: 'reserved' });
+  assert.equal(captures.size, 1);
+  await assert.rejects(service.reserveCapture({ uid: 'other', emailVerified: true }, orgId, captureId, video, 500 * 1024 * 1024, sha), /capture-conflict/);
+  await assert.rejects(service.reserveCapture(user, orgId, captureId, video, 5 * 1024 ** 3 + 1, sha, bound), /invalid-request/);
+});
+
 test('OneDrive upload cannot change the account bound at capture time', async () => {
   const { service, captures, setStorage } = fixture();
   const user = { uid: 'member', emailVerified: true };

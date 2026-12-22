@@ -24,6 +24,15 @@ test('only authorized members receive verified capture streams', async () => {
   await assert.rejects(service.readCapture(user, 'org', captureId, true), /forbidden/);
 });
 
+test('video never passes through photo-only read routes', async () => {
+  const { service, photo } = fixture();
+  photo.filename = 'capture-stamped.mov';
+  await assert.rejects(service.readCapture(user, 'org', captureId, true), /forbidden/);
+  await assert.rejects(service.readCapture({ uid: 'owner', emailVerified: true }, 'org', captureId, false), /forbidden/);
+  Object.assign(photo, { variant: 'original', recordId: `${captureId}-original`, filename: 'capture-original.mov' });
+  await assert.rejects(service.readCapture(user, 'org', captureId, false, 'original'), /forbidden/);
+});
+
 test('Google photos follow member ownership and remain visible to the owner after author removal', async () => {
   const { service, photo } = fixture();
   Object.assign(photo, { provider: 'google-drive', ownerPermissionId: 'owner-permission', googleMarker: 'marker', authorId: 'bob' });

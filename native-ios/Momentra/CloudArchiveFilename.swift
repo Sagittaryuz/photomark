@@ -5,6 +5,7 @@ struct CloudArchiveFilename {
     let capturedAt: Date?
     let profile: CaptureProfileTag?
     let isOriginal: Bool
+    let isVideo: Bool
 
     /// Keep the existing identity suffix so renamed archives remain discoverable.
     static func renamed(_ existingName: String, provider: CloudDeliveryPlan.Provider,
@@ -41,8 +42,8 @@ struct CloudArchiveFilename {
     }
 
     static func make(captureID: UUID, capturedAt: Date, profile: CaptureProfileTag?,
-                     originalExtension: String?) -> String {
-        let suffix = originalExtension.map { "-original." + $0 } ?? "-stamped.jpg"
+                     originalExtension: String?, stampedExtension: String = "jpg") -> String {
+        let suffix = originalExtension.map { "-original." + $0 } ?? "-stamped." + stampedExtension
         let seconds = Int64(capturedAt.timeIntervalSince1970.rounded(.down))
         var identifier = "\(captureID.uuidString).\(seconds)"
         if let profile {
@@ -67,11 +68,12 @@ struct CloudArchiveFilename {
         let isOriginal = name[separator] == "-original."
         let validExtension = (1...12).contains(extensionPart.utf8.count) &&
             extensionPart.utf8.allSatisfy { (48...57).contains($0) || (97...122).contains($0) }
-        guard (isOriginal ? validExtension : extensionPart == "jpg"),
+        guard (isOriginal ? validExtension : ["jpg", "mov"].contains(extensionPart)),
               separator.lowerBound >= name.index(name.startIndex, offsetBy: 36) else { return nil }
         let middle = name[name.index(name.startIndex, offsetBy: 36)..<separator.lowerBound]
         self.captureID = captureID
         self.isOriginal = isOriginal
+        self.isVideo = extensionPart == "mov"
         if middle.isEmpty {
             capturedAt = nil
             profile = nil

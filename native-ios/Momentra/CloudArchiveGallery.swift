@@ -61,7 +61,7 @@ fileprivate struct ArchiveGalleryPhoto: Identifiable {
     var inTrash = false
 
     init?(id: String, name: String, date: Date?, thumbnailLink: String? = nil, revision: String? = nil, providerCaptureDate: Date? = nil) {
-        guard let metadata = CloudArchiveFilename(name) else { return nil }
+        guard let metadata = CloudArchiveFilename(name), !metadata.isVideo else { return nil }
         self.id = id
         self.name = name
         self.date = metadata.capturedAt ?? providerCaptureDate ?? date

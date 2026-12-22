@@ -30,7 +30,7 @@ import { openBusinessPhoto } from './business-onedrive-download.mjs';
 export function googleCaptureMime(filename) {
   if (typeof filename !== 'string') return undefined;
   const extension = filename.split('.').at(-1).toLowerCase();
-  const types = { jpg: 'image/jpeg', jpeg: 'image/jpeg', heic: 'image/heic', heif: 'image/heif', png: 'image/png' };
+  const types = { jpg: 'image/jpeg', jpeg: 'image/jpeg', heic: 'image/heic', heif: 'image/heif', png: 'image/png', mov: 'video/quicktime' };
   return Object.hasOwn(types, extension) ? types[extension] : undefined;
 }
 
@@ -206,7 +206,8 @@ export function createBusinessWorker(env, overrides = {}) {
       throw new Error('provider-identity-mismatch');
     await verifyGoogleDriveUpload({ accessToken: verified.accessToken, fileId: capture.remoteItemId, folderId: capture.folderId,
       parentId: capture.parentId, ownerPermissionId: storage.ownerPermissionId, memberPermissionId: capture.memberPermissionId || undefined,
-      expectedBytes: capture.byteCount, expectedSha256: capture.sha256, marker: capture.googleMarker, fetchImpl: fetcher });
+      expectedBytes: capture.byteCount, expectedSha256: capture.sha256, marker: capture.googleMarker,
+      expectedMimeType: googleCaptureMime(capture.filename), fetchImpl: fetcher });
     const sealed = await vault.seal(organizationId, org.ownerId,
       { refreshToken: verified.refreshToken, providerAccountId: verified.providerAccountId }, 'google-drive');
     return { verified: true, ownerCredential: { ...sealed, providerAccountId: verified.providerAccountId, ownerPermissionId: verified.ownerPermissionId } };
@@ -239,7 +240,8 @@ export function createBusinessWorker(env, overrides = {}) {
       throw new Error('provider-identity-mismatch');
     const query = { accessToken: verified.accessToken, folderId: capture.folderId, parentId: capture.parentId,
       ownerPermissionId: storage.ownerPermissionId, memberPermissionId: capture.memberPermissionId || undefined,
-      expectedBytes: capture.byteCount, expectedSha256: capture.sha256, marker: capture.googleMarker, fetchImpl: fetcher };
+      expectedBytes: capture.byteCount, expectedSha256: capture.sha256, marker: capture.googleMarker,
+      expectedMimeType: googleCaptureMime(capture.filename), fetchImpl: fetcher };
     const found = await findVerifiedGoogleDriveUpload(query);
     let result;
     if (found.state === 'verified') result = { state: 'verified', itemId: found.fileId };
