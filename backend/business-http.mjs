@@ -1,5 +1,5 @@
 /** HTTP boundary for the business service. All dependencies are supplied by trusted server code. */
-export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, readArchive, readGoogleOwnerStatus, copyPrivate, serviceForIdentity }) {
+export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, readArchive, readGoogleOwnerStatus, copyPrivate, serviceForIdentity, notifyRdoPhoto }) {
   const reply = (status, body) => new Response(JSON.stringify(body), { status,
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
   return async (request, ctx) => {
@@ -37,10 +37,11 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, r
       const verifyCapture = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/([A-Za-z0-9_-]{1,128})\/(original|stamped)\/verify$/.exec(new URL(request.url).pathname) || googleVerify;
       const reconcileCapture = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/captures\/([A-Za-z0-9_-]{1,128})\/(original|stamped)\/reconcile$/.exec(new URL(request.url).pathname) || googleReconcile;
       const asset = /^\/v1\/organizations\/([A-Za-z0-9_-]{1,128})\/assets\/(upload|[A-Za-z0-9_-]{1,128}\/read)$/.exec(new URL(request.url).pathname);
+      const rdoPhotoEvent = new URL(request.url).pathname === '/v1/rdo/photo-event';
       const createOrganization = new URL(request.url).pathname === '/v1/organizations';
       const mine = new URL(request.url).pathname === '/v1/organizations/mine';
       const bootstrapOwner = new URL(request.url).pathname === '/v1/organizations/bootstrap-owner';
-      if (!match && !createOrganization && !profile && !asset && !settings && !members && !mine && !bootstrapOwner && !connectOneDrive && !connectGoogleDrive && !selectStorage && !provisionOwnerFolder && !provisionGoogleOwner && !bindMicrosoftMember && !bindGoogleDriveMember && !provisionMemberFolder && !provisionGoogleMember && !connectGoogleMail && !connectMicrosoftMail && !removeMember && !reserveCapture && !privateRoute && !archive && !listCaptures && !readCapture && !startUpload && !uploadChunk && !verifyCapture && !reconcileCapture) return reply(404, { error: 'not-found' });
+      if (!rdoPhotoEvent && !match && !createOrganization && !profile && !asset && !settings && !members && !mine && !bootstrapOwner && !connectOneDrive && !connectGoogleDrive && !selectStorage && !provisionOwnerFolder && !provisionGoogleOwner && !bindMicrosoftMember && !bindGoogleDriveMember && !provisionMemberFolder && !provisionGoogleMember && !connectGoogleMail && !connectMicrosoftMail && !removeMember && !reserveCapture && !privateRoute && !archive && !listCaptures && !readCapture && !startUpload && !uploadChunk && !verifyCapture && !reconcileCapture) return reply(404, { error: 'not-found' });
       const auth = /^Bearer ([A-Za-z0-9_.-]{1,16384})$/.exec(request.headers.get('authorization') ?? '');
       if (!auth) return reply(401, { error: 'unauthorized' });
       if (typeof preAuthLimit !== 'function') return reply(503, { error: 'unavailable' });
@@ -78,6 +79,12 @@ export function createBusinessHandler({ authenticate, preAuthLimit, rateLimit, r
       if (!uploadChunk && !transfer) {
         try { payload = JSON.parse(new TextDecoder().decode(bytes)); } catch { return reply(400, { error: 'invalid-body' }); }
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return reply(400, { error: 'invalid-body' });
+      }
+      if (rdoPhotoEvent) {
+        if (typeof notifyRdoPhoto !== 'function') return reply(503, { error: 'unavailable' });
+        try { return reply(200, await notifyRdoPhoto(identity, payload)); }
+        catch (error) { return reply(error?.message === 'forbidden' ? 403 : 503,
+          { error: error?.message === 'forbidden' ? 'forbidden' : 'unavailable' }); }
       }
       const service = serviceForIdentity(identity);
       // Hold the very same authenticated operation across a disconnect. The

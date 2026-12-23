@@ -155,6 +155,9 @@ actor CloudArchiveDelivery {
                 let token = try await CloudArchiveAccounts.shared.accessToken(for: destination)
                 switch destination.provider {
                 case .googleDrive:
+                    let rdoUserID = await MainActor.run {
+                        BusinessIdentity.shared.emailVerified ? BusinessIdentity.shared.userID : nil
+                    }
                     let mime = UTType(filenameExtension: item.originalExtension)?.preferredMIMEType ?? "application/octet-stream"
                     let reservation: CloudArchiveJournal.Capture.Reservation
                     if let existing = item.reservations.first(where: { $0.destination == destination }) {
@@ -186,6 +189,16 @@ actor CloudArchiveDelivery {
                         let second = try await google.upload(file: stampedURL, id: reservation.stamped, folderID: reservation.folder, name: stampedName, mimeType: "image/jpeg", fingerprint: stamped, accessToken: token, progress: stampedProgress)
                         try confirm(&item, destination: destination, original: first, stamped: second, journal: journal)
                         changedDestinations.insert(destination)
+                        // Best-effort hint only after Drive verification and durable confirmation.
+                        // Never hold the upload or cleanup hostage to the notification.
+                        let photoID = item.id
+                        let folderID = reservation.folder
+                        let expectedUserID = item.plan.organizationDedup?.userID ?? rdoUserID
+                        Task {
+                            guard let expectedUserID, let api = BusinessAPIClient.configured(),
+                                  let token = try? await BusinessIdentity.shared.verifiedToken(expectedUserID: expectedUserID) else { return }
+                            try? await api.notifyRDOPhoto(photoID: photoID, driveFileID: second, folderID: folderID, token: token)
+                        }
                     }
                 case .oneDrive:
                     if delivery.phase == .verified {

@@ -32,3 +32,7 @@ Only app-created folders are used and checked for unexpected grants. Creation is
 reconciled by stored markers, not by folder name. A pre-existing ready hierarchy stays
 in place, and queued OneDrive photos remain pinned to their original destination.
 An account connection is not confirmation that its folder or an upload is ready.
+
+## RDO event bridge (opt-in, owner only)
+
+The app dispatches a best-effort hint after the Google Drive stamped image is verified and the delivery journal is saved. The active upload and cleanup never depend on the event. The Worker checks the Firebase owner and the exact configured RDO folder. Configure only on a validated deployment: `BUSINESS_RDO_FOLDER_ID`, `BUSINESS_RDO_SITE_URL` (the exact private Site webhook URL), and secret `BUSINESS_RDO_SITE_TOKEN` (owner-only service credential). Never put these values in source, the IPA, GitHub Actions logs or the client. No photo bytes, profile data, or Google token are forwarded. The Dot independently validates Drive membership and RDO deduplication. Keep the scheduled fallback until a real event and receipt are verified. No replay of old photos on upgrade.

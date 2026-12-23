@@ -341,3 +341,21 @@ test('own capture route accepts only a frozen fingerprint and dispatches author-
   assert.equal((await handler(request(path, JSON.stringify({ sha256: digest })))).status, 200);
   assert.equal(calls, 1);
 });
+
+test('RDO event route authenticates and rate-limits before forwarding, never creates a capture', async () => {
+  let n=0;
+  const handler = createBusinessHandler({
+    preAuthLimit: async () => true,
+    authenticate: async token => token === 'valid.token' ? { uid:'owner', emailVerified:true } : null,
+    rateLimit: async uid=>uid==='owner',
+    serviceForIdentity: ()=>{ throw Error('no capture operation'); },
+    notifyRdoPhoto: async (identity,payload)=>{
+      assert.equal(identity.uid,'owner'); assert.deepEqual(payload,{photoID:'p',driveFileID:'f',folderID:'folder'});
+      n++; return {accepted:true};
+    }});
+  const payload=JSON.stringify({photoID:'p',driveFileID:'f',folderID:'folder'});
+  assert.equal((await handler(request('/v1/rdo/photo-event',payload,'bad'))).status,401);
+  assert.equal(n,0);
+  assert.deepEqual(await (await handler(request('/v1/rdo/photo-event',payload))).json(),{accepted:true});
+  assert.equal(n,1);
+});

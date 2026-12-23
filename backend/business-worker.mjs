@@ -1,4 +1,5 @@
 import { createBusinessApp } from './business-app.mjs';
+import { createRdoNotifier } from './business-rdo-events.mjs';
 import { createFirebaseVerifier } from './business-firebase-identity.mjs';
 import { googleServiceAccountToken } from './business-google-credential.mjs';
 import { createCredentialVault } from './business-credential-vault.mjs';
@@ -481,7 +482,9 @@ export function createBusinessWorker(env, overrides = {}) {
     const nextOffset = await businessUploadOffset({ uploadUrl: session.uploadUrl, total: capture.byteCount, fetchImpl: boundedFetch });
     return { state: 'uploading', nextOffset, ownerCredential };
   });
-  const api = createBusinessApp({ projectId, authenticate, serverAccessToken, preAuthLimit, rateLimit, authorizeArchive,
+  const notifyRdoPhoto = createRdoNotifier({ ownerEmail, folderID: env.BUSINESS_RDO_FOLDER_ID,
+    serviceToken: env.BUSINESS_RDO_SITE_TOKEN, bridgeURL: env.BUSINESS_RDO_SITE_URL, fetchImpl: overrides.fetchImpl ?? fetch });
+  const api = createBusinessApp({ projectId, authenticate, serverAccessToken, preAuthLimit, rateLimit, authorizeArchive, notifyRdoPhoto,
     prepareOneDrive, prepareGoogleDrive, prepareGoogleOwnerHierarchy, prepareGoogleMemberStorage, grantGoogleMemberStorage, revokeGoogleMemberStorage, prepareGoogleUpload, processGoogleUploadChunk, verifyGoogleUpload, reconcileGoogleUpload, openGoogleCapture,
     prepareOwnerFolder, prepareMemberFolder, grantMemberFolder, openCapture,
     verifyMicrosoftMember: overrides.verifyMicrosoftMember ?? (token => verifiedMicrosoftMember(token, { fetchImpl: overrides.fetchImpl ?? fetch })),

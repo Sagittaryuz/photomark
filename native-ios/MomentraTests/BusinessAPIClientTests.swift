@@ -336,4 +336,17 @@ final class BusinessAPIClientTests: XCTestCase {
         let settings = try await client.updateOrganization(organizationID: "org", name: "Equipe", contactEmail: "team@example.com", photoAssetID: "logo-1", token: "token")
         XCTAssertEqual(settings.photoAssetId, "logo-1")
     }
+    func testRDOEventSendsOnlyOpaqueIDsAndRequiresReceipt() async throws {
+        let photo = UUID()
+        let client = try BusinessAPIClient(endpoint: XCTUnwrap(URL(string: "https://business.example"))) { request in
+            XCTAssertEqual(request.url?.path, "/v1/rdo/photo-event")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer token")
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
+            XCTAssertEqual(payload, ["photoID": photo.uuidString, "driveFileID": "file-id", "folderID": "folder-id"])
+            let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil))
+            return (Data(#"{"accepted":true}"#.utf8), response)
+        }
+        try await client.notifyRDOPhoto(photoID: photo, driveFileID: "file-id", folderID: "folder-id", token: "token")
+    }
+
 }

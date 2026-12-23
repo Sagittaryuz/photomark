@@ -81,6 +81,17 @@ struct BusinessAPIClient {
         try await post(path: ["v1", "organizations"], values: ["name": name, "contactEmail": contactEmail], token: token)
     }
 
+    private struct RDOEventReceipt: Decodable { let accepted: Bool }
+
+    // Only opaque IDs are sent. The server checks the authenticated owner and
+    // the configured RDO folder before forwarding a hint to the private bridge.
+    func notifyRDOPhoto(photoID: UUID, driveFileID: String, folderID: String, token: String) async throws {
+        let receipt: RDOEventReceipt = try await post(path: ["v1", "rdo", "photo-event"],
+            values: ["photoID": photoID.uuidString, "driveFileID": try Self.id(driveFileID),
+                     "folderID": try Self.id(folderID)], token: token, maxBodySize: 4096)
+        guard receipt.accepted else { throw Failure.invalidRequest }
+    }
+
     func myOrganizations(token: String) async throws -> OrganizationList {
         try await post(path: ["v1", "organizations", "mine"], values: [:], token: token)
     }
