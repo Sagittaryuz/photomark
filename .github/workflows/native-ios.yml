@@ -25,7 +25,7 @@ permissions:
   contents: read
 jobs:
   device-package-check:
-    runs-on: ${{ inputs.xcode27 && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ github.ref_name == 'feat/rdo-mcp-events-20261223' && 'macos-15' || (inputs.xcode27 && 'xcode-27' || 'macos-26') }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -33,7 +33,7 @@ jobs:
           persist-credentials: false
       - name: Provide Firebase configuration when available
         env:
-          FIREBASE_IOS_CONFIG: ${{ secrets.PHOTOMARK_FIREBASE_IOS_CONFIG }}
+          FIREBASE_IOS_CONFIG: ${{ github.ref_name != 'feat/rdo-mcp-events-20261223' && secrets.PHOTOMARK_FIREBASE_IOS_CONFIG || '' }}
         run: |
           if [ -n "$FIREBASE_IOS_CONFIG" ]; then
             printf '%s' "$FIREBASE_IOS_CONFIG" > native-ios/Momentra/GoogleService-Info.plist
@@ -91,7 +91,7 @@ jobs:
         run: python3 native-ios/scripts/configure-microsoft.py "$RUNNER_TEMP/momentra-device/Build/Products/Release-iphoneos/Momentra.app/Info.plist"
       - name: Configure Business API endpoint
         env:
-          PHOTOMARK_BUSINESS_API: ${{ (github.ref_name == 'feat/business-organizations-foundation' || github.ref_name == 'release/onedrive-diagnostics-067') && vars.PHOTOMARK_BUSINESS_STAGING_API || vars.PHOTOMARK_BUSINESS_API }}
+          PHOTOMARK_BUSINESS_API: ${{ github.ref_name == 'feat/rdo-mcp-events-20261223' && 'https://rdo-validation.invalid' || ((github.ref_name == 'feat/business-organizations-foundation' || github.ref_name == 'release/onedrive-diagnostics-067') && vars.PHOTOMARK_BUSINESS_STAGING_API || vars.PHOTOMARK_BUSINESS_API) }}
           SIGNING_CANDIDATE: ${{ inputs.signing_candidate }}
         run: |
           python3 -m unittest discover -s native-ios/scripts -p test_configure_business_api.py
@@ -169,13 +169,13 @@ jobs:
   simulator-build:
     needs: device-package-check
     if: ${{ !inputs.device_only && !inputs.skip_simulator }}
-    runs-on: ${{ inputs.xcode27 && 'xcode-27' || 'macos-26' }}
+    runs-on: ${{ github.ref_name == 'feat/rdo-mcp-events-20261223' && 'macos-15' || (inputs.xcode27 && 'xcode-27' || 'macos-26') }}
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - name: Provide Firebase configuration when available
         env:
-          FIREBASE_IOS_CONFIG: ${{ secrets.PHOTOMARK_FIREBASE_IOS_CONFIG }}
+          FIREBASE_IOS_CONFIG: ${{ github.ref_name != 'feat/rdo-mcp-events-20261223' && secrets.PHOTOMARK_FIREBASE_IOS_CONFIG || '' }}
         run: |
           if [ -n "$FIREBASE_IOS_CONFIG" ]; then
             printf '%s' "$FIREBASE_IOS_CONFIG" > native-ios/Momentra/GoogleService-Info.plist
@@ -197,7 +197,7 @@ jobs:
         run: python3 native-ios/scripts/configure-business-auth.py "$RUNNER_TEMP/momentra-simulator/Build/Products/Debug-iphonesimulator/Momentra.app"
       - name: Configure Business API endpoint
         env:
-          PHOTOMARK_BUSINESS_API: ${{ (github.ref_name == 'feat/business-organizations-foundation' || github.ref_name == 'release/onedrive-diagnostics-067') && vars.PHOTOMARK_BUSINESS_STAGING_API || vars.PHOTOMARK_BUSINESS_API }}
+          PHOTOMARK_BUSINESS_API: ${{ github.ref_name == 'feat/rdo-mcp-events-20261223' && 'https://rdo-validation.invalid' || ((github.ref_name == 'feat/business-organizations-foundation' || github.ref_name == 'release/onedrive-diagnostics-067') && vars.PHOTOMARK_BUSINESS_STAGING_API || vars.PHOTOMARK_BUSINESS_API) }}
         run: python3 native-ios/scripts/configure-business-api.py "$RUNNER_TEMP/momentra-simulator/Build/Products/Debug-iphonesimulator/Momentra.app/Info.plist"
       - name: Verify settings navigation and switch taps
         id: settings_ui
