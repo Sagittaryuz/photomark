@@ -1,7 +1,7 @@
 name: Validate native iOS draft
 on:
   push:
-    branches: [feat/native-ios, feat/native-camera-control, feat/native-direct-updates, feat/native-icons, feat/native-camera-redesign, feat/native-address-zoom, feat/native-one-tap-update, feat/stamp-models]
+    branches: [feat/rdo-mcp-events-20261223, feat/native-ios, feat/native-camera-control, feat/native-direct-updates, feat/native-icons, feat/native-camera-redesign, feat/native-address-zoom, feat/native-one-tap-update, feat/stamp-models]
     paths: ['native-ios/**', '.github/workflows/native-ios.yml']
   workflow_dispatch:
     inputs:
