@@ -25,7 +25,7 @@ permissions:
   contents: read
 jobs:
   device-package-check:
-    runs-on: ${{ github.ref_name == 'feat/rdo-mcp-events-20261223' && 'macos-15' || (inputs.xcode27 && 'xcode-27' || 'macos-26') }}
+    runs-on: ${{ github.ref_name == 'feat/rdo-mcp-events-20261223' && 'macos-15-intel' || (inputs.xcode27 && 'xcode-27' || 'macos-26') }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -169,7 +169,7 @@ jobs:
   simulator-build:
     needs: device-package-check
     if: ${{ !inputs.device_only && !inputs.skip_simulator }}
-    runs-on: ${{ github.ref_name == 'feat/rdo-mcp-events-20261223' && 'macos-15' || (inputs.xcode27 && 'xcode-27' || 'macos-26') }}
+    runs-on: ${{ github.ref_name == 'feat/rdo-mcp-events-20261223' && 'macos-15-intel' || (inputs.xcode27 && 'xcode-27' || 'macos-26') }}
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
