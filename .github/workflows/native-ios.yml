@@ -26,7 +26,7 @@ permissions:
 jobs:
   device-package-check:
     runs-on: ${{ github.ref_name == 'feat/rdo-mcp-events-20261223' && 'macos-15-intel' || (inputs.xcode27 && 'xcode-27' || 'macos-26') }}
-    timeout-minutes: 20
+    timeout-minutes: ${{ github.ref_name == 'feat/rdo-mcp-events-20261223' && 50 || 20 }}
     steps:
       - uses: actions/checkout@v4
         with:
