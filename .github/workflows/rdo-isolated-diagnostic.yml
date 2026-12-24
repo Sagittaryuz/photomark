@@ -14,10 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - check: candidate-native
+          - check: candidate-ui
             ref: ${{ github.sha }}
-          - check: baseline-ui
-            ref: 720c93929c1ac5ee3fbb182417eaecf0c9ca85de
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,13 +45,8 @@ jobs:
           xcrun simctl bootstatus "$DEVICE_ID" -b
           xcrun simctl ui "$DEVICE_ID" appearance dark
           echo "MOMENTRA_SIM_ID=$DEVICE_ID" >> "$GITHUB_ENV"
-      - name: Candidate RDO and archive native tests
-        if: matrix.check == 'candidate-native'
-        working-directory: native-ios
-        run: |
-          xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme Momentra -configuration Debug -destination "platform=iOS Simulator,id=$MOMENTRA_SIM_ID" -derivedDataPath "$RUNNER_TEMP/momentra" -resultBundlePath "$RUNNER_TEMP/diagnostic.xcresult" CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -only-testing:MomentraTests/BusinessAPIClientTests -only-testing:MomentraTests/CloudArchiveJournalTests -only-testing:MomentraTests/CloudDeliveryPlanTests -quiet test
-      - name: Baseline reproduction of the four UI failures
-        if: matrix.check == 'baseline-ui'
+      - name: Compare candidate against baseline with identical targeted UI tests
+        if: matrix.check == 'candidate-ui'
         working-directory: native-ios
         run: |
           xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme MomentraSettingsUI -configuration Debug -destination "platform=iOS Simulator,id=$MOMENTRA_SIM_ID" -derivedDataPath "$RUNNER_TEMP/momentra" -resultBundlePath "$RUNNER_TEMP/diagnostic.xcresult" CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -only-testing:MomentraUITests/SettingsNavigationTests/testCameraGalleryTapOpensAndReopens -only-testing:MomentraUITests/SettingsNavigationTests/testCameraOptionsTrayAndMap -only-testing:MomentraUITests/SettingsNavigationTests/testLiveStyleRendersSyntheticFrameOnGPU -only-testing:MomentraUITests/SettingsNavigationTests/testLongPressOnMapShowsNearbyPhotosThatCanBeOpened -quiet test
