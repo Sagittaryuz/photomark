@@ -1,0 +1,65 @@
+name: RDO isolated diagnostic
+on:
+  push:
+    branches: [feat/rdo-mcp-events-20261223]
+    paths: ['.github/workflows/rdo-isolated-diagnostic.yml']
+permissions:
+  contents: read
+jobs:
+  targeted:
+    name: ${{ matrix.check }}
+    runs-on: macos-15-intel
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: candidate-native
+            ref: ${{ github.sha }}
+          - check: baseline-ui
+            ref: 720c93929c1ac5ee3fbb182417eaecf0c9ca85de
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - name: Select Xcode 26.3
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+      - name: Install XcodeGen from pinned release
+        run: |
+          package="$RUNNER_TEMP/xcodegen.artifactbundle.zip"
+          curl --fail --silent --show-error --location --retry 2 --output "$package" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.artifactbundle.zip
+          echo "06e03a845e559e433f7f74e44c95f40e098ce0a0b9eb55a46fccabd83ed0db18  $package" | shasum -a 256 --check --status
+          unzip -q "$package" -d "$RUNNER_TEMP/photomark-tools"
+          tool=$(find "$RUNNER_TEMP/photomark-tools" -type f -path '*/bin/xcodegen' -print -quit)
+          test -n "$tool"
+          chmod +x "$tool"
+          if "$tool" --version; then dirname "$tool" >> "$GITHUB_PATH"; else brew install xcodegen; fi
+      - name: Generate isolated project
+        working-directory: native-ios
+        run: |
+          test ! -f Momentra/GoogleService-Info.plist
+          xcodegen generate
+      - name: Boot identical simulator
+        run: |
+          DEVICE_ID=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; data=json.load(sys.stdin); print(next(d["udid"] for runtime, devices in data["devices"].items() if "iOS" in runtime for d in devices if "iPhone" in d["name"]))')
+          xcrun simctl boot "$DEVICE_ID" || true
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+          xcrun simctl ui "$DEVICE_ID" appearance dark
+          echo "MOMENTRA_SIM_ID=$DEVICE_ID" >> "$GITHUB_ENV"
+      - name: Candidate RDO and archive native tests
+        if: matrix.check == 'candidate-native'
+        working-directory: native-ios
+        run: |
+          xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme Momentra -configuration Debug -destination "platform=iOS Simulator,id=$MOMENTRA_SIM_ID" -derivedDataPath "$RUNNER_TEMP/momentra" -resultBundlePath "$RUNNER_TEMP/diagnostic.xcresult" CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -only-testing:MomentraTests/BusinessAPIClientTests -only-testing:MomentraTests/CloudArchiveJournalTests -only-testing:MomentraTests/CloudDeliveryPlanTests -quiet test
+      - name: Baseline reproduction of the four UI failures
+        if: matrix.check == 'baseline-ui'
+        working-directory: native-ios
+        run: |
+          xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme MomentraSettingsUI -configuration Debug -destination "platform=iOS Simulator,id=$MOMENTRA_SIM_ID" -derivedDataPath "$RUNNER_TEMP/momentra" -resultBundlePath "$RUNNER_TEMP/diagnostic.xcresult" CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -only-testing:MomentraUITests/SettingsNavigationTests/testCameraGalleryTapOpensAndReopens -only-testing:MomentraUITests/SettingsNavigationTests/testCameraOptionsTrayAndMap -only-testing:MomentraUITests/SettingsNavigationTests/testLiveStyleRendersSyntheticFrameOnGPU -only-testing:MomentraUITests/SettingsNavigationTests/testLongPressOnMapShowsNearbyPhotosThatCanBeOpened -quiet test
+      - name: Summarize diagnostic result
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/diagnostic.xcresult/Info.plist" ]; then
+            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/diagnostic.xcresult"
+          fi
