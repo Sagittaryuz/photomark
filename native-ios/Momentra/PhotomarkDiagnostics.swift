@@ -9,7 +9,10 @@ struct PhotomarkDiagnostics: View {
     let locationStatus: CLAuthorizationStatus
 #if FRONT_CAMERA_PROBE
     let cameraProbe: (@escaping (String) -> Void) -> Void
+    let camera: CameraService
+    let photoAspect: String
     @State private var cameraReport: String?
+    @State private var showingComparison = false
 #endif
     @ObservedObject private var accounts = CloudArchiveAccounts.shared
     @ObservedObject private var identity = BusinessIdentity.shared
@@ -32,6 +35,7 @@ struct PhotomarkDiagnostics: View {
 #if FRONT_CAMERA_PROBE
             Section {
                 Button("Consultar câmera frontal") { cameraProbe { cameraReport = $0 } }
+                Button("Comparar câmera de alta resolução") { showingComparison = true }
                 if let cameraReport {
                     Button("Copiar relatório da câmera") { UIPasteboard.general.string = cameraReport }
                     Text(cameraReport).font(.caption.monospaced()).textSelection(.enabled)
@@ -51,6 +55,11 @@ struct PhotomarkDiagnostics: View {
             }
         }
         .navigationTitle("Diagnóstico")
+#if FRONT_CAMERA_PROBE
+        .sheet(isPresented: $showingComparison) {
+            FrontCameraComparisonView(camera: camera, aspect: photoAspect)
+        }
+#endif
         .task(id: destinations) { await refresh(destinations) }
         .refreshable { await refresh(destinations) }
     }

@@ -1,0 +1,437 @@
+#if FRONT_CAMERA_PROBE
+import AVFoundation
+import ImageIO
+import SwiftUI
+import UIKit
+
+// The reference contains capability numbers only, never an image or identity.
+struct FrontCameraComparisonReference {
+    let token: UUID
+    let zoom: Double
+    let fieldOfView: Double
+    let rotation: CGFloat
+    let videoWidth: Int32
+    let videoHeight: Int32
+    let photoWidth: Int32
+    let photoHeight: Int32
+}
+
+private struct ComparisonFrame {
+    let thumbnail: UIImage
+    let requested: String
+    let resolved: String
+    let width: Int
+    let height: Int
+    let zoom: Double
+    let fieldOfView: Double
+}
+
+private enum ComparisonError: LocalizedError {
+    case unsupported, cameraUnavailable, configuration, zoom, capture, timeout
+
+    var errorDescription: String? {
+        switch self {
+        case .unsupported: return "O modo frontal de alta resolução não está disponível nesta configuração."
+        case .cameraUnavailable: return "A câmera frontal não está disponível."
+        case .configuration: return "Não foi possível preparar a câmera de teste."
+        case .zoom: return "Não foi possível propor um zoom equivalente com este formato."
+        case .capture: return "Não foi possível obter a foto de teste."
+        case .timeout: return "A câmera não concluiu o teste no tempo esperado."
+        }
+    }
+}
+
+// This is a separate, explicitly opened diagnostic session. Camera data stays
+// in memory: it does not touch Photos, the capture journal, or a cloud provider.
+private final class FrontCameraComparisonRunner: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
+    @Published private(set) var status = "Abra a câmera frontal em 4:3 e prepare a comparação."
+    @Published private(set) var busy = false
+    @Published private(set) var ready = false
+    @Published private(set) var previewSession: AVCaptureSession?
+    @Published private(set) var previewDevice: AVCaptureDevice?
+    @Published private(set) var referenceImage: UIImage?
+    @Published private(set) var alternativeImage: UIImage?
+    @Published private(set) var report: String?
+
+    private enum Step { case reference, alternative }
+    private let camera: CameraService
+    private let aspect: String
+    private let queue = DispatchQueue(label: "br.com.momentra.front-comparison")
+    // Accessed on the main queue; prevents a delayed acquisition from reviving
+    // a dismissed or superseded comparison.
+    private var requestID = UUID()
+    private var reference: FrontCameraComparisonReference?
+    private var session: AVCaptureSession?
+    private var output: AVCapturePhotoOutput?
+    private var step: Step = .reference
+    private var frame: ComparisonFrame?
+    private var referenceFrame: ComparisonFrame?
+    private var requested = "—"
+    private var activeZoom = 1.0
+    private var activeFieldOfView = 0.0
+    private var captureID: Int64?
+    private var generation = 0
+    private var activeRequestID: UUID?
+
+    init(camera: CameraService, aspect: String) {
+        self.camera = camera
+        self.aspect = aspect
+    }
+
+    func prepare() {
+        guard !busy else { return }
+        let currentRequest = UUID()
+        requestID = currentRequest
+        busy = true
+        ready = false
+        referenceImage = nil
+        alternativeImage = nil
+        report = nil
+        status = "Preparando a câmera de referência…"
+        camera.suspendForFrontComparison(aspect: aspect) { [self] reference in
+            guard let reference else {
+                if requestID == currentRequest {
+                    busy = false
+                    status = "Selecione a câmera frontal em 4:3 e tente novamente."
+                }
+                return
+            }
+            guard requestID == currentRequest else {
+                camera.resumeAfterFrontComparison(token: reference.token)
+                return
+            }
+            queue.async {
+                self.activeRequestID = currentRequest
+                self.reference = reference
+                self.generation += 1
+                self.referenceFrame = nil
+                do { try self.configure(.reference) }
+                catch { self.finish(error: error) }
+            }
+        }
+    }
+
+    func compare() {
+        guard ready else { return }
+        ready = false
+        status = "Capturando a referência…"
+        queue.async { self.capture() }
+    }
+
+    func cancel() {
+        requestID = UUID()
+        busy = false
+        ready = false
+        status = "Teste cancelado."
+        referenceImage = nil
+        alternativeImage = nil
+        report = nil
+        previewSession = nil
+        previewDevice = nil
+        queue.async {
+            self.generation += 1
+            self.stopSession()
+            self.releaseCamera()
+            self.frame = nil
+            self.referenceFrame = nil
+        }
+    }
+
+    private func configure(_ next: Step) throws {
+        guard let reference else { throw ComparisonError.configuration }
+        guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { throw ComparisonError.cameraUnavailable }
+        let type: AVCaptureDevice.DeviceType = next == .reference ? .builtInWideAngleCamera : .builtInUltraWideCamera
+        guard let device = AVCaptureDevice.default(type, for: .video, position: .front) else { throw ComparisonError.unsupported }
+        let input = try AVCaptureDeviceInput(device: device)
+        let nextSession = AVCaptureSession()
+        let nextOutput = AVCapturePhotoOutput()
+        nextSession.beginConfiguration()
+        guard nextSession.canSetSessionPreset(.photo), nextSession.canAddInput(input), nextSession.canAddOutput(nextOutput) else {
+            nextSession.commitConfiguration()
+            throw ComparisonError.configuration
+        }
+        nextSession.sessionPreset = .photo
+        nextSession.addInput(input)
+        nextSession.addOutput(nextOutput)
+        do {
+            try device.lockForConfiguration()
+            do {
+            defer { device.unlockForConfiguration() }
+            if next == .alternative {
+                guard #available(iOS 26.0, *) else { throw ComparisonError.unsupported }
+                let candidates = device.formats.filter { format in
+                    let video = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+                    let largePhoto = format.supportedMaxPhotoDimensions.contains {
+                        Int64($0.width) * Int64($0.height) > 16_000_000
+                    }
+                    return video.width == video.height && largePhoto && format.supportedDynamicAspectRatios.contains(.ratio4x3)
+                }
+                guard let format = candidates.max(by: { a, b in
+                    let left = a.supportedMaxPhotoDimensions.map { Int64($0.width) * Int64($0.height) }.max() ?? 0
+                    let right = b.supportedMaxPhotoDimensions.map { Int64($0.width) * Int64($0.height) }.max() ?? 0
+                    return left < right
+                }) else { throw ComparisonError.unsupported }
+                device.activeFormat = format
+                device.setDynamicAspectRatio(.ratio4x3, completionHandler: nil)
+                let fov = Double(format.videoFieldOfView(for: .ratio4x3, geometricDistortionCorrected: false))
+                guard let zoom = FrontCameraComparisonGeometry.zoomMatchingHorizontalField(
+                    referenceDegrees: reference.fieldOfView, referenceZoom: reference.zoom,
+                    candidateDegrees: fov, minimum: Double(device.minAvailableVideoZoomFactor),
+                    maximum: Double(device.maxAvailableVideoZoomFactor)) else { throw ComparisonError.zoom }
+                device.videoZoomFactor = CGFloat(zoom)
+                activeZoom = zoom
+                activeFieldOfView = fov
+            } else {
+                let video = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
+                guard video.width == reference.videoWidth, video.height == reference.videoHeight,
+                      abs(Double(device.activeFormat.videoFieldOfView) - reference.fieldOfView) < 0.01 else {
+                    throw ComparisonError.configuration
+                }
+                guard reference.zoom >= Double(device.minAvailableVideoZoomFactor),
+                      reference.zoom <= Double(device.maxAvailableVideoZoomFactor) else { throw ComparisonError.zoom }
+                device.videoZoomFactor = CGFloat(reference.zoom)
+                activeZoom = reference.zoom
+                activeFieldOfView = Double(device.activeFormat.videoFieldOfView)
+            }
+            }
+            nextOutput.maxPhotoQualityPrioritization = .quality
+            // This experiment deliberately tests direct delivery only. Deferred
+            // proxies require the Photos library and are not enabled here.
+            if nextOutput.isAutoDeferredPhotoDeliverySupported {
+                nextOutput.isAutoDeferredPhotoDeliveryEnabled = false
+            }
+            guard let maximum = PhotoResolution.largest(device.activeFormat.supportedMaxPhotoDimensions,
+                    dimensions: { ($0.width, $0.height) }) else { throw ComparisonError.unsupported }
+            if next == .reference && (maximum.width != reference.photoWidth || maximum.height != reference.photoHeight) {
+                throw ComparisonError.configuration
+            }
+            nextOutput.maxPhotoDimensions = maximum
+            requested = "\(maximum.width)x\(maximum.height)"
+        } catch {
+            nextSession.commitConfiguration()
+            throw error
+        }
+        nextSession.commitConfiguration()
+        session = nextSession
+        output = nextOutput
+        step = next
+        frame = nil
+        nextSession.startRunning()
+        guard nextSession.isRunning else { throw ComparisonError.cameraUnavailable }
+        let expected = generation
+        let currentRequest = activeRequestID
+        DispatchQueue.main.async {
+            guard self.requestID == currentRequest else { return }
+            self.previewSession = nextSession
+            self.previewDevice = device
+            self.status = next == .reference ? "Posicione o iPhone e mantenha-o imóvel. Depois toque em Comparar." : "Capturando o modo de alta resolução…"
+            self.ready = next == .reference
+        }
+        if next == .alternative {
+            queue.asyncAfter(deadline: .now() + 1.5) {
+                guard self.generation == expected else { return }
+                if #available(iOS 26.0, *), device.dynamicAspectRatio != .ratio4x3 {
+                    self.finish(error: ComparisonError.configuration)
+                    return
+                }
+                self.capture()
+            }
+        }
+    }
+
+    private func capture() {
+        guard let output, let session, session.isRunning,
+              let connection = output.connection(with: .video), connection.isActive, connection.isEnabled,
+              let reference else { finish(error: ComparisonError.configuration); return }
+        if connection.isVideoRotationAngleSupported(reference.rotation) { connection.videoRotationAngle = reference.rotation }
+        if connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = false
+        }
+        let settings = AVCapturePhotoSettings()
+        settings.photoQualityPrioritization = .quality
+        settings.maxPhotoDimensions = output.maxPhotoDimensions
+        captureID = settings.uniqueID
+        let expected = generation
+        output.capturePhoto(with: settings, delegate: self)
+        queue.asyncAfter(deadline: .now() + 20) {
+            guard self.generation == expected, self.captureID == settings.uniqueID else { return }
+            self.finish(error: ComparisonError.timeout)
+        }
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
+        let id = photo.resolvedSettings.uniqueID
+        let dimensions = photo.resolvedSettings.photoDimensions
+        let data = error == nil ? photo.fileDataRepresentation() : nil
+        queue.async {
+            guard self.captureID == id, let data,
+                  let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
+                  let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
+                  let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
+                  let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 1200
+                  ] as CFDictionary) else { return }
+            let portrait = self.step == .alternative
+                ? (self.referenceFrame.map { $0.thumbnail.size.height > $0.thumbnail.size.width } ?? true)
+                : thumbnail.height >= thumbnail.width
+            guard let cropped = Self.standardCrop(thumbnail, portrait: portrait) else { return }
+            self.frame = ComparisonFrame(thumbnail: UIImage(cgImage: cropped), requested: self.requested,
+                resolved: "\(dimensions.width)x\(dimensions.height)", width: width, height: height,
+                zoom: self.activeZoom, fieldOfView: self.activeFieldOfView)
+        }
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor settings: AVCaptureResolvedPhotoSettings, error: Error?) {
+        queue.async {
+            guard self.captureID == settings.uniqueID else { return }
+            self.captureID = nil
+            guard error == nil, let frame = self.frame else { self.finish(error: ComparisonError.capture); return }
+            self.stopSession()
+            if self.step == .reference {
+                self.referenceFrame = frame
+                let currentRequest = self.activeRequestID
+                DispatchQueue.main.async {
+                    guard self.requestID == currentRequest else { return }
+                    self.referenceImage = frame.thumbnail
+                }
+                do { try self.configure(.alternative) }
+                catch { self.finish(error: error) }
+            } else {
+                guard let original = self.referenceFrame else { self.finish(error: ComparisonError.capture); return }
+                let description = Self.describe(reference: original, alternative: frame)
+                let currentRequest = self.activeRequestID
+                DispatchQueue.main.async {
+                    guard self.requestID == currentRequest else { return }
+                    self.alternativeImage = frame.thumbnail
+                    self.report = description
+                }
+                self.finish(error: nil)
+            }
+        }
+    }
+
+    private static func standardCrop(_ image: CGImage, portrait: Bool) -> CGImage? {
+        guard let rect = FrontCameraComparisonGeometry.crop4x3(width: image.width, height: image.height,
+                                                                 portrait: portrait) else { return nil }
+        return image.cropping(to: rect)
+    }
+
+    private static func describe(reference: ComparisonFrame, alternative: ComparisonFrame) -> String {
+        func line(_ label: String, _ frame: ComparisonFrame) -> String {
+            let short = min(frame.width, frame.height), long = max(frame.width, frame.height)
+            let cropLong = min(long, short * 4 / 3)
+            let cropShort = min(short, long * 3 / 4)
+            let mp = Double(cropLong * cropShort) / 1_000_000
+            return String(format: "%@: pedida=%@; recebida=%@; arquivo=%dx%d; recorte 4:3 calculado=%dx%d (%.2f MP); zoom=%.3f; fov=%.3f",
+                          locale: Locale(identifier: "en_US_POSIX"), label, frame.requested, frame.resolved,
+                          frame.width, frame.height, cropLong, cropShort, mp, frame.zoom, frame.fieldOfView)
+        }
+        return ["Photomark: comparação frontal sem salvar foto", line("Atual", reference),
+                line("Alternativa", alternative), "Enquadramento: comparar visualmente as duas imagens de teste."].joined(separator: "\n")
+    }
+
+    private func stopSession() {
+        captureID = nil
+        if let session, session.isRunning { session.stopRunning() }
+        session = nil
+        output = nil
+        let currentRequest = activeRequestID
+        DispatchQueue.main.async {
+            guard self.requestID == currentRequest else { return }
+            self.previewSession = nil
+            self.previewDevice = nil
+        }
+    }
+
+    private func releaseCamera() {
+        guard let token = reference?.token else { return }
+        reference = nil
+        camera.resumeAfterFrontComparison(token: token)
+    }
+
+    private func finish(error: Error?) {
+        let currentRequest = activeRequestID
+        generation += 1
+        stopSession()
+        releaseCamera()
+        frame = nil
+        referenceFrame = nil
+        DispatchQueue.main.async {
+            guard self.requestID == currentRequest else { return }
+            self.busy = false
+            self.ready = false
+            self.status = error?.localizedDescription ?? "Compare as imagens alternando entre Atual e Alternativa."
+        }
+    }
+}
+
+private struct FrontComparisonPreview: UIViewRepresentable {
+    let session: AVCaptureSession
+    let device: AVCaptureDevice?
+
+    func makeUIView(context: Context) -> PreviewView { PreviewView(frame: .zero) }
+    func updateUIView(_ view: PreviewView, context: Context) {
+        view.previewLayer.session = session
+        view.previewLayer.videoGravity = .resizeAspect
+        view.update(device: device, onCaptureRotation: { _ in })
+    }
+}
+
+struct FrontCameraComparisonView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var runner: FrontCameraComparisonRunner
+    @State private var showingAlternative = false
+
+    init(camera: CameraService, aspect: String) {
+        _runner = StateObject(wrappedValue: FrontCameraComparisonRunner(camera: camera, aspect: aspect))
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    Text("Use uma cena sem dados pessoais, com referências nos quatro cantos. Apoie o iPhone e não o mova durante a comparação.")
+                        .font(.subheadline)
+                    Text("As imagens ficam só na memória durante o teste. Elas não são salvas, enviadas ou adicionadas ao Fotos.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if let session = runner.previewSession {
+                        FrontComparisonPreview(session: session, device: runner.previewDevice)
+                            .aspectRatio(3 / 4, contentMode: .fit).frame(maxHeight: 430).background(.black)
+                    } else if let original = runner.referenceImage, let alternative = runner.alternativeImage {
+                        Image(uiImage: showingAlternative ? alternative : original).resizable().scaledToFit()
+                            .frame(maxHeight: 430).background(.black)
+                        Picker("Imagem de teste", selection: $showingAlternative) {
+                            Text("Atual").tag(false)
+                            Text("Alternativa").tag(true)
+                        }.pickerStyle(.segmented)
+                    }
+                    Text(runner.status).font(.subheadline)
+                    if runner.ready {
+                        Button("Comparar agora") { runner.compare() }.buttonStyle(.borderedProminent)
+                    } else if !runner.busy {
+                        Button("Preparar comparação") { runner.prepare() }.buttonStyle(.borderedProminent)
+                    } else {
+                        ProgressView()
+                    }
+                    if let report = runner.report {
+                        Button("Copiar resultado técnico") { UIPasteboard.general.string = report }
+                        Text(report).font(.caption.monospaced()).textSelection(.enabled)
+                        Text("A equivalência de enquadramento deve ser conferida nas imagens; a contagem calculada não confirma a foto final processada.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }.padding()
+            }
+            .navigationTitle("Teste da câmera frontal")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Concluído") { dismiss() } }
+        }
+        .onDisappear { runner.cancel() }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { runner.cancel() } }
+    }
+}
+#endif

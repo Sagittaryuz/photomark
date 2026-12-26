@@ -1893,7 +1893,7 @@ struct CameraScreen: View {
 #if FRONT_CAMERA_PROBE
                             PhotomarkDiagnostics(locationStatus: location.authorizationStatus, cameraProbe: { completion in
                                 camera.frontCameraProbe(aspect: photoAspect, completion: completion)
-                            })
+                            }, camera: camera, photoAspect: photoAspect)
 #else
                             PhotomarkDiagnostics(locationStatus: location.authorizationStatus)
 #endif

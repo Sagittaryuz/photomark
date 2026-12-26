@@ -18,8 +18,8 @@ settings:
   base:
     SWIFT_VERSION: '5.0'
     TARGETED_DEVICE_FAMILY: '1'
-    MARKETING_VERSION: '0.1.139'
-    CURRENT_PROJECT_VERSION: '165'
+    MARKETING_VERSION: '0.1.140'
+    CURRENT_PROJECT_VERSION: '166'
 targets:
   Momentra:
     type: application

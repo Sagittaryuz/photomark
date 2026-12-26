@@ -90,12 +90,45 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
 
 #if FRONT_CAMERA_PROBE
     private var probeLastCapture: FrontCameraProbeReport.Capture?
+    // A supervised comparison borrows the camera while the normal session is
+    // paused. It never changes the normal input, zoom, profile or output.
+    private var frontComparisonLease = FrontCameraComparisonLease()
 
     func frontCameraProbe(aspect: String, completion: @escaping (String) -> Void) {
         queue.async {
             let report = FrontCameraProbeReport.read(input: self.input, output: self.photoOutput, aspect: aspect,
                                                      capture: self.probeLastCapture).text
             DispatchQueue.main.async { completion(report) }
+        }
+    }
+
+    func suspendForFrontComparison(aspect: String, completion: @escaping (FrontCameraComparisonReference?) -> Void) {
+        queue.async {
+            guard self.frontComparisonLease.token == nil, self.wantsSession,
+                  self.pendingPhoto == nil, !self.movieOutput.isRecording, !self.startingRecording,
+                  let device = self.input?.device, device.position == .front, aspect == "4:3" else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            guard let token = self.frontComparisonLease.acquire() else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            let video = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
+            let maximum = self.photoOutput.maxPhotoDimensions
+            let reference = FrontCameraComparisonReference(token: token, zoom: Double(device.videoZoomFactor),
+                fieldOfView: Double(device.activeFormat.videoFieldOfView), rotation: self.captureRotation,
+                videoWidth: video.width, videoHeight: video.height,
+                photoWidth: maximum.width, photoHeight: maximum.height)
+            if self.session.isRunning { self.session.stopRunning() }
+            DispatchQueue.main.async { self.ready = false; completion(reference) }
+        }
+    }
+
+    func resumeAfterFrontComparison(token: UUID) {
+        queue.async {
+            guard self.frontComparisonLease.release(token) else { return }
+            if self.wantsSession { self.startAuthorizedSession() }
         }
     }
 #endif
@@ -119,6 +152,9 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
     // All camera changes and readiness publication are serialized with capture.
     private func startAuthorizedSession(requestedUptime: TimeInterval? = nil) {
         guard wantsSession, AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { return }
+#if FRONT_CAMERA_PROBE
+        guard frontComparisonLease.token == nil else { return }
+#endif
         if needsRearWideReset && (pendingPhoto != nil || movieOutput.isRecording || startingRecording || stopRequested) { return }
         do {
             if !configured {

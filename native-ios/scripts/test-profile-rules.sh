@@ -24,6 +24,10 @@ sed '/^#if canImport(AVFoundation)/,$d' Momentra/PhotoResolution.swift > "$tmp/S
 cp MomentraTests/PhotoResolutionTests.swift "$tmp/Tests/ProfileTests/"
 cp Momentra/FrontCameraProbe.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/FrontCameraProbeTests.swift "$tmp/Tests/ProfileTests/"
+cp Momentra/FrontCameraComparisonGeometry.swift "$tmp/Sources/Momentra/"
+cp MomentraTests/FrontCameraComparisonGeometryTests.swift "$tmp/Tests/ProfileTests/"
+cp Momentra/FrontCameraComparisonLease.swift "$tmp/Sources/Momentra/"
+cp MomentraTests/FrontCameraComparisonLeaseTests.swift "$tmp/Tests/ProfileTests/"
 # Verify photo information and locale formatting without reading a photo library.
 cp Momentra/{PhotomarkLocalization,GalleryPhotoMetadata}.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/PhotomarkLocalizationTests.swift "$tmp/Tests/ProfileTests/"
