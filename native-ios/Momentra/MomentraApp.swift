@@ -29,6 +29,8 @@ struct MomentraApp: App {
                 CameraStylePreviewFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--test-stamp-editor-layout") {
                 StampEditorLayoutFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--test-photo-info-ptbr") {
+                PhotoInformationLocalizationFixture()
             } else {
                 applicationContent
             }

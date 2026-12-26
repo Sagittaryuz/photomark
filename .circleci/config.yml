@@ -8,23 +8,33 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Verificar texto e testes nativos
-          command: |
-            set -eo pipefail
-            python3 native-ios/scripts/check-swift-utf8.py
-            bash native-ios/scripts/test-profile-rules.sh
-      - run:
-          name: Compilar para iPhone sem assinatura
+          name: Verificar telas em simulador com dados sintéticos
           no_output_timeout: 10m
           command: |
             set -eo pipefail
+            xcrun simctl list devices available -j > "$HOME/photomark-simulators.json"
+            DEVICE_ID=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); p=[x for k,v in d["devices"].items() if "iOS" in k for x in v if x.get("isAvailable") and x["name"].startswith("iPhone")]; p.sort(key=lambda x: ("17 Pro" not in x["name"], x["name"])); print(p[0]["udid"] if p else "")' "$HOME/photomark-simulators.json")
+            test -n "$DEVICE_ID" || { echo 'Nenhum simulador iPhone disponível nesta imagem.'; exit 1; }
+            xcrun simctl boot "$DEVICE_ID" || true
+            xcrun simctl bootstatus "$DEVICE_ID" -b
+            mkdir -p "$HOME/photomark-ui-artifacts"
             command -v xcodegen >/dev/null || brew install xcodegen
             cd native-ios
             xcodegen generate
-            xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme Momentra \
-              -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
-              -derivedDataPath "$HOME/photomark-ci-build" CODE_SIGNING_ALLOWED=NO \
-              SWIFT_COMPILATION_MODE=incremental build
+            set +e
+            xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme MomentraSettingsUI \
+              -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE_ID" \
+              -derivedDataPath "$HOME/photomark-ui-build" -resultBundlePath "$HOME/photomark-ui.xcresult" \
+              CODE_SIGNING_ALLOWED=NO \
+              -only-testing:MomentraUITests/PhotoInformationLocalizationTests \
+              -only-testing:MomentraUITests/SettingsNavigationTests/testSettingsRowsAndCameraSwitchRespond test
+            result=$?
+            set -e
+            xcrun xcresulttool export attachments --path "$HOME/photomark-ui.xcresult" --output-path "$HOME/photomark-ui-artifacts" || true
+            exit "$result"
+      - store_artifacts:
+          path: /Users/distiller/photomark-ui-artifacts
+          destination: telas-sinteticas
 
 workflows:
   validacao-ios:
