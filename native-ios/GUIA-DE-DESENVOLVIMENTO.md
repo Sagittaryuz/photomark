@@ -4,7 +4,7 @@
 
 A build de diagnóstico foi publicada a pedido no [atualizador privado](https://github.com/Sagittaryuz/momentra-distribution/releases/tag/native-ios-v0.1.139-build165) a partir do commit `d00ab429cf0aa755e83c251c0ed0ab49ece8f4a9`. Ela não altera lente, formato ou zoom e não corrige ainda a resolução. Após uma captura frontal, o relatório numérico pode ser copiado em Ajustes → Sobre → Diagnóstico → Consultar câmera frontal; não inclui imagem, EXIF, localização ou conta. Detalhes e limites estão em [FRONT-CAMERA-PROBE.md](FRONT-CAMERA-PROBE.md).
 
-Na revisão do pacote, 114 testes Swift/macOS passaram e a compilação para iPhone foi concluída; o simulador não foi usado. A assinatura, o conteúdo e o SHA-256 do IPA foram verificados e o instalador foi testado localmente com a release publicada. A instalação pelo atualizador autenticado e a medição da câmera no iPhone físico ainda aguardam confirmação.
+Na revisão do pacote, 114 testes Swift/macOS passaram e a compilação para iPhone foi concluída; o simulador não foi usado. A assinatura, o conteúdo e o SHA-256 do IPA foram verificados e o instalador foi testado localmente com a release publicada. O responsável confirmou que a versão apareceu no atualizador e foi instalada no iPhone; a medição da câmera física ainda aguarda o relatório.
 
 ### Idioma e metadados da foto · candidata 0.1.138 (164)
 
