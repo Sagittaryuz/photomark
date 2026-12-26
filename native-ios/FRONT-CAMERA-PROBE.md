@@ -5,3 +5,11 @@ Esta candidata isolada mede o formato ativo, os formatos frontais anunciados, o 
 É uma ferramenta de investigação, **não é a correção da resolução**. A versão 0.1.139 (165) foi publicada no atualizador privado a pedido do responsável para permitir a medição no iPhone. O resultado precisa ser comparado com o enquadramento e a resolução reais antes de escolher e publicar uma correção funcional.
 
 Para a candidata experimental, `FRONT_CAMERA_PROBE` habilita o relatório em Ajustes → Sobre → Diagnóstico. Na versão funcional, não incluir a flag nem o código de diagnóstico transitório sem uma decisão de produto específica.
+
+## Medição recebida do iPhone
+
+Na captura relatada, a câmera frontal angular estava em 1,5× e 4:3. O formato ativo anunciava 4032 × 3024, a saída e a captura pediram essa dimensão, e o callback a confirmou com prioridade de qualidade. Entre os formatos da mesma câmera relatados, nenhum anunciou área de foto maior. Isso confirma as dimensões recebidas naquela captura, sem provar a resolução óptica efetiva do zoom ou as dimensões de todos os arquivos finais.
+
+O relatório também lista uma câmera frontal ultra-angular com formato de vídeo quadrado e dimensão máxima de foto 4896 × 4896. É uma capacidade de outro dispositivo lógico, não uma captura comprovada nem evidência de que o enquadramento atual possa ser mantido. A [Apple](https://developer.apple.com/videos/play/wwdc2026/341/) identifica esse dispositivo como entrada para Center Stage e documenta ajustes próprios de formato e proporção; sua [orientação para alta resolução](https://developer.apple.com/videos/play/wwdc2026/304/) descreve captura de 18 MP e processamento diferido. Antes de adotá-lo, comprovar no iPhone o enquadramento, a resolução recebida e final e a preservação da política de armazenamento; o [proxy diferido](https://developer.apple.com/documentation/avfoundation/avcapturedeferredphotoproxy) interage com a biblioteca Fotos.
+
+A função real de seleção e o recorte 4:3 foram exercitados no PH315 com as dimensões relatadas e em ambas as orientações; passaram. O fluxo da câmera não foi modificado nem uma nova versão funcional publicada com base apenas nesta medição.
