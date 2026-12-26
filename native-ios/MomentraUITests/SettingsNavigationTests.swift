@@ -291,6 +291,13 @@ final class SettingsNavigationTests: XCTestCase {
         let settings = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Configurações")).firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 30))
         settings.tap()
+        // First-launch camera permission and the simulator's unavailable-camera
+        // alert can consume the original tap while their monitors dismiss them.
+        // Retry the same user action only when the app is still on the camera.
+        if !app.navigationBars["Configurações"].waitForExistence(timeout: 3), settings.exists {
+            settings.tap()
+        }
+        XCTAssertTrue(app.navigationBars["Configurações"].waitForExistence(timeout: 10))
 
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Configurações principais"
