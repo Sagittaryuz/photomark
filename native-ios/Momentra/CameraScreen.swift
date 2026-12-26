@@ -1890,7 +1890,13 @@ struct CameraScreen: View {
                         if let status = updates.status { Text(status).font(.footnote).foregroundStyle(.secondary) }
                         if let message = directUpdate.message { Text(message).font(.footnote).foregroundStyle(.secondary) }
                         NavigationLink {
+#if FRONT_CAMERA_PROBE
+                            PhotomarkDiagnostics(locationStatus: location.authorizationStatus, cameraProbe: { completion in
+                                camera.frontCameraProbe(aspect: photoAspect, completion: completion)
+                            })
+#else
                             PhotomarkDiagnostics(locationStatus: location.authorizationStatus)
+#endif
                         } label: { settingsRowLabel("Diagnóstico") }
                         Link(destination: URL(string: "https://momentra-camera.vercel.app/privacidade.html")!) {
                             settingsRowLabel("Privacidade e créditos")

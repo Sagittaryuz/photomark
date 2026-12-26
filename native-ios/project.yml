@@ -18,8 +18,8 @@ settings:
   base:
     SWIFT_VERSION: '5.0'
     TARGETED_DEVICE_FAMILY: '1'
-    MARKETING_VERSION: '0.1.138'
-    CURRENT_PROJECT_VERSION: '164'
+    MARKETING_VERSION: '0.1.139'
+    CURRENT_PROJECT_VERSION: '165'
 targets:
   Momentra:
     type: application
@@ -55,6 +55,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: br.com.momentra.camera
         PRODUCT_NAME: Momentra
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: '$(inherited) FRONT_CAMERA_PROBE'
         OTHER_LDFLAGS: '$(inherited) -ObjC'
         MOMENTRA_INSTALLER_HOST: momentra-atualizacoes.mrpires72.workers.dev
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

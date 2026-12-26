@@ -88,6 +88,18 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
     @Published private(set) var activeDevice: AVCaptureDevice?
     @Published var flashMode: AVCaptureDevice.FlashMode = .off
 
+#if FRONT_CAMERA_PROBE
+    private var probeLastCapture: FrontCameraProbeReport.Capture?
+
+    func frontCameraProbe(aspect: String, completion: @escaping (String) -> Void) {
+        queue.async {
+            let report = FrontCameraProbeReport.read(input: self.input, output: self.photoOutput, aspect: aspect,
+                                                     capture: self.probeLastCapture).text
+            DispatchQueue.main.async { completion(report) }
+        }
+    }
+#endif
+
     func start(resetToRearWide: Bool = false) {
         let requestedUptime = ProcessInfo.processInfo.systemUptime
         queue.async {
@@ -247,6 +259,13 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             }
             let settings = AVCapturePhotoSettings()
             PhotoResolution.prepare(settings, output: self.photoOutput, device: self.input?.device)
+#if FRONT_CAMERA_PROBE
+            if let device = self.input?.device, device.position == .front {
+                let size = settings.maxPhotoDimensions
+                self.probeLastCapture = .init(zoom: Double(device.videoZoomFactor), aspect: aspect.rawValue,
+                                              requested: "\(size.width)x\(size.height)", resolved: nil)
+            }
+#endif
             self.pendingPhoto = PhotoRequest(settingsID: settings.uniqueID, id: UUID(), capturedAt: capturedAt,
                                              requestedUptime: requestedUptime, snapshot: snapshot, aspect: aspect, style: style, styleAdjustments: styleAdjustments, saveToPhotos: saveToPhotos,
                                              profile: profile, archivePlan: archivePlan, businessTarget: businessTarget, sessionID: sessionID)
@@ -609,9 +628,17 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         let settingsID = photo.resolvedSettings.uniqueID
         PhotoResolution.resolved(photo)
+#if FRONT_CAMERA_PROBE
+        let probeDimensions = photo.resolvedSettings.photoDimensions
+#endif
         let data = error == nil ? photo.fileDataRepresentation() : nil
         queue.async {
             guard self.pendingPhoto?.settingsID == settingsID else { return }
+#if FRONT_CAMERA_PROBE
+            if self.input?.device.position == .front {
+                self.probeLastCapture?.resolved = "\(probeDimensions.width)x\(probeDimensions.height)"
+            }
+#endif
             self.pendingPhotoData = data
             if let request = self.pendingPhoto, let data {
                 Self.photoTiming.info("photo_callback_ms=\(Self.milliseconds(since: request.requestedUptime), privacy: .public) captured_bytes=\(data.count, privacy: .public)")

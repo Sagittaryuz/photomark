@@ -1,9 +1,16 @@
 import SwiftUI
 import AVFoundation
 import CoreLocation
+#if FRONT_CAMERA_PROBE
+import UIKit
+#endif
 
 struct PhotomarkDiagnostics: View {
     let locationStatus: CLAuthorizationStatus
+#if FRONT_CAMERA_PROBE
+    let cameraProbe: (@escaping (String) -> Void) -> Void
+    @State private var cameraReport: String?
+#endif
     @ObservedObject private var accounts = CloudArchiveAccounts.shared
     @ObservedObject private var identity = BusinessIdentity.shared
     @State private var pending: Int?
@@ -22,6 +29,19 @@ struct PhotomarkDiagnostics: View {
                 LabeledContent("Câmera", value: cameraState)
                 LabeledContent("Localização", value: locationState)
             }
+#if FRONT_CAMERA_PROBE
+            Section {
+                Button("Consultar câmera frontal") { cameraProbe { cameraReport = $0 } }
+                if let cameraReport {
+                    Button("Copiar relatório da câmera") { UIPasteboard.general.string = cameraReport }
+                    Text(cameraReport).font(.caption.monospaced()).textSelection(.enabled)
+                }
+            } header: {
+                Text("Diagnóstico de resolução")
+            } footer: {
+                Text("O relatório contém apenas informações técnicas da câmera; não inclui imagens, localização nem contas.")
+            }
+#endif
             Section("Conexões") {
                 LabeledContent("Google Drive", value: connection(.googleDrive))
                 LabeledContent("OneDrive", value: connection(.oneDrive))
