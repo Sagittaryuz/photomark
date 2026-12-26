@@ -157,7 +157,7 @@ struct BusinessTeamPhotosView: View {
                 NavigationStack {
                     Form {
                         if authorized {
-                            LabeledContent("Data", value: photoDate(photo).formatted())
+                            LabeledContent("Data", value: PhotomarkLocalization.abbreviatedDate(photoDate(photo)))
                             if case .team(let item) = photo.source {
                                 LabeledContent("Arquivo", value: item.filename)
                                 LabeledContent("Tamanho", value: ByteCountFormatter.string(fromByteCount: item.byteCount, countStyle: .file))

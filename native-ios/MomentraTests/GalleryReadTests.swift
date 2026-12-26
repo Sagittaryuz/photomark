@@ -74,7 +74,7 @@ final class GalleryReadTests: XCTestCase {
             bytes: 5_600_000, format: "JPEG")
         XCTAssertEqual(info.summary, "12 MP • 3000 × 4000 • 5,6 MB")
         XCTAssertEqual(info.camera, "Test Optics")
-        XCTAssertEqual(info.lens, "24 mm equiv.")
+        XCTAssertEqual(info.lens, "24 mm (equiv. em 35 mm)")
         XCTAssertEqual(info.exposure, ["ISO 160", "5,4 mm", "0 EV", "ƒ/2", "1/250 s"])
         XCTAssertNil(info.coordinates)
         XCTAssertTrue(GalleryPhotoMetadata(properties: [:], bytes: 0, format: nil).exposure.isEmpty)

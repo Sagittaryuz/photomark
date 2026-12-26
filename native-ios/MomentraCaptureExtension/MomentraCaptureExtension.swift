@@ -9,6 +9,7 @@ struct MomentraCaptureExtension: LockedCameraCaptureExtension {
     var body: some LockedCameraCaptureExtensionScene {
         LockedCameraCaptureUIScene { session in
             LockedCameraScreen(session: session)
+                .environment(\.locale, PhotomarkLocalization.locale)
         }
     }
 }

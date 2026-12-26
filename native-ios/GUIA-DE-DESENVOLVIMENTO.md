@@ -1,5 +1,9 @@
 # Photomark iOS · Guia de desenvolvimento
 
+### Idioma e metadados da foto · candidata 0.1.138 (164)
+
+A interface nativa e a câmera bloqueada usam localidade pt-BR; horários continuam no fuso do aparelho. Descrições de lente vindas do EXIF são adaptadas apenas para apresentação, preservando nomes desconhecidos e sem alterar os arquivos. Os formatos técnicos e marcas permanecem identificáveis. O CircleCI executa os testes sintéticos e compila o app sem assinatura; a candidata de distribuição continua usando a rota de release existente, que configura as integrações antes da assinatura.
+
 ### Vídeo empresarial · candidata 0.1.137 (163)
 
 A captura empresarial congela perfil, titular, provedor e identidade do armazenamento antes de gravar. O MOV e a receita do carimbo ficam protegidos no aparelho; se a composição for interrompida, ela pode ser retomada com os dados da captura original. A fila usa envio resumível, valida a identidade em cada tentativa e só marca a captura como confirmada após conferência no destino. A cópia local do vídeo é preservada mesmo com a preferência de liberar espaço, até existir uma rota de reprodução e recuperação em nuvem verificada. O limite atual de envio é de 5 GiB por arquivo; arquivos maiores permanecem no aparelho com aviso. O agendamento em segundo plano depende do iOS. A lista e a leitura de fotos/RDO não incluem vídeos empresariais.

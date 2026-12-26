@@ -3,10 +3,9 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.137"
+    static let version = "0.1.138"
     static let items = [
-        "O perfil empresarial pode gravar vídeos e enviá-los ao armazenamento da organização.",
-        "O vídeo permanece no Photomark durante a preparação e a sincronização."
+        "Datas e informações da câmera aparecem em português brasileiro nas telas do Photomark."
     ]
 
     static func items(for version: String) -> [String] {

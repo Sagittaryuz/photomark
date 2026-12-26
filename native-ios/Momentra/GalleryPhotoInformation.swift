@@ -23,8 +23,7 @@ struct GalleryPhotoInformation<Controls: View>: View {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 5) {
                             if let date {
-                                Text(date, format: .dateTime.weekday(.wide).day().month(.wide).year().hour().minute()
-                                    .locale(GalleryDateSelection.brazilianLocale)).font(.headline)
+                                Text(PhotomarkLocalization.detailedDate(date)).font(.headline)
                             } else { Text(photo?.details.date ?? "Informações").font(.headline) }
                             if let filename = photo?.filename { Text(filename).font(.subheadline).foregroundStyle(.secondary) }
                             if let availability = photo?.availability {

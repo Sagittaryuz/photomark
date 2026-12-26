@@ -548,7 +548,10 @@ private struct ArchiveAccountGallery: View {
                 if removed.count != items.count {
                     actionError = "Nem todos os arquivos foram movidos para a lixeira. Confira o acesso à conta e se há envios pendentes."
                 }
-            } catch { actionError = error.localizedDescription }
+            } catch {
+                actionError = (error as? CloudArchiveOAuth.Failure)?.errorDescription
+                    ?? "Não foi possível concluir a operação. Confira a conexão e tente novamente."
+            }
         }
     }
 

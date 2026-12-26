@@ -53,6 +53,7 @@ struct MomentraApp: App {
                     Task { await DirectUpdateAccess.shared.activate(url) }
                 } else if NativeGoogleAuth.configured { _ = GIDSignIn.sharedInstance.handle(url) }
             }
+            .environment(\.locale, PhotomarkLocalization.locale)
     }
 }
 

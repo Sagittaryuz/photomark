@@ -97,7 +97,7 @@ struct AppIconPicker: View {
         app.setAlternateIconName(choice.id) { error in
             DispatchQueue.main.async {
                 changing = false
-                if let error { message = error.localizedDescription }
+                if error != nil { message = "Não foi possível alterar o ícone. Tente novamente." }
                 else {
                     lastApplied = choice.id
                     selected = choice.id

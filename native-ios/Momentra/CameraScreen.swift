@@ -1647,12 +1647,12 @@ struct CameraScreen: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                     }
-                    Toggle("Upload automático", isOn: Binding(
+                    Toggle("Envio automático", isOn: Binding(
                         get: { archiveAccounts.accounts.first(where: { $0.id == account.id })?.enabled ?? false },
                         set: { applyArchivePolicy(keepLocal: keepArchiveLocal, destination: account.id, enabled: $0) }
                     ))
                     .disabled(pendingArchivePolicy != nil)
-                    .accessibilityLabel("Upload automático: \(service), \(account.label)")
+                    .accessibilityLabel("Envio automático: \(service), \(account.label)")
                 }
             }
             if let archivePolicyNotice {
@@ -2242,7 +2242,8 @@ struct CameraScreen: View {
                 archiveNotice = provider == .oneDrive ? "Conta OneDrive conectada." : "Conta Google Drive conectada."
             }
             catch {
-                archiveNotice = error.localizedDescription
+                archiveNotice = (error as? CloudArchiveOAuth.Failure)?.errorDescription
+                    ?? "Não foi possível conectar a conta. Confira a conexão e tente novamente."
                 if let failure = error as? CloudArchiveOAuth.Failure, case .cancelled = failure { return }
                 archiveConnectionError = archiveNotice
             }

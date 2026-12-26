@@ -1,0 +1,32 @@
+version: 2.1
+
+jobs:
+  validar-ios:
+    macos:
+      xcode: "27.1"
+    resource_class: m4pro.medium
+    steps:
+      - checkout
+      - run:
+          name: Verificar texto e testes nativos
+          command: |
+            set -eo pipefail
+            python3 native-ios/scripts/check-swift-utf8.py
+            bash native-ios/scripts/test-profile-rules.sh
+      - run:
+          name: Compilar para iPhone sem assinatura
+          no_output_timeout: 10m
+          command: |
+            set -eo pipefail
+            command -v xcodegen >/dev/null || brew install xcodegen
+            cd native-ios
+            xcodegen generate
+            xcodebuild -jobs 2 -project Fotomarco.xcodeproj -scheme Momentra \
+              -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+              -derivedDataPath "$HOME/photomark-ci-build" CODE_SIGNING_ALLOWED=NO \
+              SWIFT_COMPILATION_MODE=incremental build
+
+workflows:
+  validacao-ios:
+    jobs:
+      - validar-ios

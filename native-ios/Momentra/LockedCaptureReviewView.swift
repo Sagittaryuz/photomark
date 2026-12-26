@@ -35,7 +35,7 @@ struct LockedCaptureReviewList: View {
                                 Text("Entre na conta que iniciou a confirmação.")
                                     .font(.footnote).foregroundStyle(.secondary)
                             } else {
-                                Text(record.capturedAt.formatted(date: .abbreviated, time: .shortened))
+                                Text(PhotomarkLocalization.abbreviatedDate(record.capturedAt))
                                 Text(record.decision == nil ? "Escolher perfil" : "Confirmar operação pendente")
                                     .font(.footnote).foregroundStyle(.secondary)
                             }

@@ -18,7 +18,7 @@ struct GalleryDateFilter: Equatable {
 }
 
 enum GalleryDateSelection {
-    static let brazilianLocale = Locale(identifier: "pt_BR")
+    static let brazilianLocale = PhotomarkLocalization.locale
 
     static func brazilianCalendar(basedOn calendar: Calendar = .current) -> Calendar {
         var result = calendar

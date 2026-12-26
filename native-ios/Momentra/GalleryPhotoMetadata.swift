@@ -46,8 +46,8 @@ struct GalleryPhotoMetadata {
         let make = text(tiff["Make"]), model = text(tiff["Model"])
         camera = make.map { model?.lowercased().hasPrefix($0.lowercased()) == true } == true
             ? model : join([make, model], separator: " ")
-        let equivalent = number(exif["FocalLenIn35mmFilm"]).flatMap { $0 > 0 ? "\(decimal($0)) mm equiv." : nil }
-        lens = join([text(exif["LensModel"]), equivalent])
+        let equivalent = number(exif["FocalLenIn35mmFilm"]).flatMap { $0 > 0 ? "\(decimal($0)) mm (equiv. em 35 mm)" : nil }
+        lens = join([text(exif["LensModel"]).map(PhotomarkLocalization.lensDescription), equivalent])
         date = text(exif["DateTimeOriginal"])
         var dimensions: String?
         if let width = properties["PixelWidth"] as? Int, let height = properties["PixelHeight"] as? Int,

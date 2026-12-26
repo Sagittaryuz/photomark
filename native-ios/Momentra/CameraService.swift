@@ -132,7 +132,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             DispatchQueue.main.async { self.ready = running }
         } catch {
             DispatchQueue.main.async { self.ready = false }
-            report(error.localizedDescription)
+            report((error as? CameraError)?.errorDescription ?? "Não foi possível iniciar a câmera. Tente novamente.")
         }
     }
 
@@ -478,7 +478,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                 } catch {
                     if businessTarget != nil {
                         self.report("Não foi possível preparar a gravação da organização. Confira a conta e o espaço disponível no iPhone.")
-                    } else { self.report(error.localizedDescription) }
+                    } else { self.report("Não foi possível preparar a gravação. Confira o espaço disponível no iPhone e tente novamente.") }
                     DispatchQueue.main.async { self.isFinishingRecording = false }
                 }
             }
