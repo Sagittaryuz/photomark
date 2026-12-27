@@ -58,7 +58,8 @@ private actor DeferredPhotoRecoveryWorker {
     func resumePending() {
         guard let (journal, _) = try? resources(), let ids = try? journal.ids() else { return }
         for id in ids {
-            guard let entry = try? journal.read(id), entry.phase != .awaitingProxy, entry.phase != .delivered else { continue }
+            guard let entry = try? journal.read(id), entry.phase != .awaitingProxy,
+                  entry.phase != .delivered, entry.libraryEdit != .rejected else { continue }
             if entry.phase == .proxyReady { Task { await self.registerImmediately(id) } }
             else { enqueue(id) }
         }
@@ -71,6 +72,7 @@ private actor DeferredPhotoRecoveryWorker {
             if Task.isCancelled { return false }
             guard let entry = try? journal.read(id) else { complete = false; continue }
             guard entry.phase != .awaitingProxy && entry.phase != .delivered else { continue }
+            guard entry.libraryEdit != .rejected else { complete = false; continue }
             do { if try await coordinator.resume(id) != .delivered { complete = false } }
             catch { complete = false }
         }
@@ -98,7 +100,8 @@ private actor DeferredPhotoRecoveryWorker {
 
     private func finished(_ id: UUID, delivered: Bool) {
         running.remove(id)
-        if !delivered, retryScheduled.insert(id).inserted {
+        let rejected = (try? resources().0.read(id).libraryEdit) == .rejected
+        if !delivered, !rejected, retryScheduled.insert(id).inserted {
             Task {
                 try? await Task.sleep(for: .seconds(30))
                 self.retryScheduled.remove(id)

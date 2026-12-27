@@ -30,7 +30,10 @@ struct PhotoKitDeferredEditor {
               !current.hasAdjustments else { throw Failure.unavailable }
         // Never launch another Photos transaction if its previous result is
         // uncertain. A later pass can recognize our adjustment above.
-        guard try journal.beginLibraryEdit(captureID) else { throw Failure.uncertain }
+        guard try journal.beginLibraryEdit(captureID) else {
+            if try journal.read(captureID).libraryEdit == .rejected { throw Failure.rejected }
+            throw Failure.uncertain
+        }
         let output = PHContentEditingOutput(contentEditingInput: input)
         output.adjustmentData = PHAdjustmentData(formatIdentifier: DeferredPhotoEditPolicy.identifier,
                                                  formatVersion: "1", data: Data(captureID.uuidString.utf8))
@@ -43,7 +46,7 @@ struct PhotoKitDeferredEditor {
             try await commit(output, asset: current)
             try journal.confirmLibraryEdit(captureID)
         } catch Failure.rejected {
-            try journal.recordLibraryEditFailure(captureID)
+            try journal.recordLibraryEditRejection(captureID)
             throw Failure.rejected
         } catch {
             // An interrupted change may still commit. Keep its reservation.

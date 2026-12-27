@@ -6,7 +6,7 @@ struct DeferredPhotoJournal: @unchecked Sendable {
     enum Phase: String, Codable {
         case awaitingProxy, proxyReady, registeringAsset, awaitingFinal, ready, delivered
     }
-    enum LibraryEditPhase: String, Codable { case uncertain, confirmed }
+    enum LibraryEditPhase: String, Codable { case uncertain, confirmed, rejected }
 
     struct Entry: Codable {
         let id: UUID
@@ -245,6 +245,16 @@ struct DeferredPhotoJournal: @unchecked Sendable {
         var entry = try read(id)
         guard entry.phase == .ready, entry.libraryEdit == .uncertain else { throw CocoaError(.fileReadCorruptFile) }
         entry.libraryEdit = nil
+        try write(entry)
+    }
+
+    /// A failed Photos transaction may represent a refusal. Keep that result
+    /// across launches instead of repeatedly asking the user for permission.
+    func recordLibraryEditRejection(_ id: UUID) throws {
+        Self.lock.lock(); defer { Self.lock.unlock() }
+        var entry = try read(id)
+        guard entry.phase == .ready, entry.libraryEdit == .uncertain else { throw CocoaError(.fileReadCorruptFile) }
+        entry.libraryEdit = .rejected
         try write(entry)
     }
 

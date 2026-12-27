@@ -63,4 +63,19 @@ final class DeferredPhotoLocalStoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), Data([5]))
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("Originals").appendingPathComponent(id.uuidString + ".heic").path))
     }
+
+#if !os(Windows)
+    func testMatchingSymlinkCannotStandInForCapture() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID(), store = DeferredPhotoLocalStore(root: root)
+        let processed = root.appendingPathComponent("Processed", isDirectory: true)
+        try FileManager.default.createDirectory(at: processed, withIntermediateDirectories: true)
+        let target = root.appendingPathComponent("other.jpg")
+        try Data([7]).write(to: target)
+        try FileManager.default.createSymbolicLink(at: processed.appendingPathComponent(id.uuidString + ".jpg"), withDestinationURL: target)
+        XCTAssertThrowsError(try store.publishPreview(id: id, rendered: Data([7])))
+        XCTAssertEqual(try Data(contentsOf: target), Data([7]))
+    }
+#endif
 }

@@ -77,6 +77,24 @@ final class DeferredPhotoJournalTests: XCTestCase {
         XCTAssertThrowsError(try reopened.recordLibraryEditFailure(id))
     }
 
+    func testRejectedLibraryEditDoesNotPromptAgainAfterRestart() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID(), journal = DeferredPhotoJournal(root: root)
+        try journal.prepare(id: id, recipe: Data("owner-A".utf8), capturedAt: Date(timeIntervalSince1970: 100))
+        try journal.storeProxy(id: id, bytes: Data([1]), expectedWidth: 3672, expectedHeight: 4896)
+        XCTAssertTrue(try journal.beginAssetRegistration(id))
+        try journal.reserveAsset(id, identifier: "asset-A")
+        try journal.confirmAsset(id, identifier: "asset-A")
+        try journal.recordFinal(id, identifier: "asset-A", bytes: Data([2]), width: 3672, height: 4896, isDegraded: false, sha256: fingerprint)
+        XCTAssertTrue(try journal.beginLibraryEdit(id))
+        try journal.recordLibraryEditRejection(id)
+        let reopened = DeferredPhotoJournal(root: root)
+        XCTAssertEqual(try reopened.read(id).libraryEdit, .rejected)
+        XCTAssertFalse(try reopened.beginLibraryEdit(id))
+        XCTAssertTrue(reopened.protectsFromCleanup(id))
+    }
+
     func testCaptureRecipePersistsAndRejectsAnotherIdentity() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }

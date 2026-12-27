@@ -24,7 +24,7 @@ struct DeferredPhotoLocalStore {
         let stamped = processed.appendingPathComponent(id.uuidString + ".jpg")
         let prefix = id.uuidString + "."
         let otherOriginal = try manager.contentsOfDirectory(at: originals, includingPropertiesForKeys: nil)
-            .contains { $0.lastPathComponent.hasPrefix(prefix) && $0 != original }
+            .contains { $0.lastPathComponent.hasPrefix(prefix) && $0.lastPathComponent != original.lastPathComponent }
         guard !otherOriginal else { throw CocoaError(.fileWriteFileExists) }
         try checkExisting(original, matches: final)
         let alreadyFinal = try matchesExisting(stamped, bytes: rendered)
@@ -75,8 +75,11 @@ struct DeferredPhotoLocalStore {
 
     private func checkExisting(_ url: URL, matches bytes: Data) throws {
         guard FileManager.default.fileExists(atPath: url.path) else { return }
-        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-        guard values.isRegularFile == true, values.isSymbolicLink != true, values.fileSize == bytes.count,
+        // URL resource values may be cached across an atomic replacement.
+        // Read fresh file attributes and reject symlinks on every retry.
+        let values = try FileManager.default.attributesOfItem(atPath: url.path)
+        guard values[.type] as? FileAttributeType == .typeRegular,
+              (values[.size] as? NSNumber)?.intValue == bytes.count,
               try Data(contentsOf: url, options: .mappedIfSafe) == bytes else { throw CocoaError(.fileWriteFileExists) }
     }
 
