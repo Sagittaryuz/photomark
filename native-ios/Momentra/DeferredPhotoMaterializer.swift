@@ -130,6 +130,35 @@ struct DeferredPhotoMaterializer: DeferredPhotoSink, @unchecked Sendable {
         }
     }
 
+    func finalize(captureID: UUID, recipe bytes: Data, journal: DeferredPhotoJournal) async throws {
+        let recipe = try DeferredPhotoRecipe.decodeValidated(bytes)
+        guard recipe.id == captureID, journal.root.standardizedFileURL == root.standardizedFileURL else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        try await requireOwner(recipe.businessTarget)
+        let originals = root.appendingPathComponent("Originals", isDirectory: true)
+        let processed = root.appendingPathComponent("Processed", isDirectory: true)
+            .appendingPathComponent(captureID.uuidString + ".jpg")
+        let candidates = (try? FileManager.default.contentsOfDirectory(at: originals, includingPropertiesForKeys: nil))?
+            .filter { $0.lastPathComponent.hasPrefix(captureID.uuidString + ".") } ?? []
+        var pruned = false
+        try CloudArchiveJournal(root: root).serializeCleanup {
+            try journal.markDelivered(captureID)
+            if candidates.count == 1 {
+                do {
+                    try journal.pruneDeliveredDuplicates(captureID, original: candidates[0], processed: processed)
+                    pruned = true
+                } catch { /* Keep journal copies when either published file differs. */ }
+            }
+        }
+        if pruned, let expected = recipe.stampSnapshotHash {
+            let snapshot = BusinessVideoRecipe.url(root: root, id: captureID)
+            if (try? CloudFileFingerprint.read(snapshot, maximumBytes: 52_000_000).sha256) == expected {
+                try? FileManager.default.removeItem(at: snapshot)
+            }
+        }
+    }
+
     private func announce(file: URL, sessionID: UUID?) async {
         await MainActor.run {
             NotificationCenter.default.post(name: .momentraLocalCaptureChanged, object: nil)

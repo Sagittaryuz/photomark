@@ -194,6 +194,41 @@ struct DeferredPhotoJournal: @unchecked Sendable {
         try write(entry)
     }
 
+    /// Call while holding the cloud cleanup lock. Only journal-owned copies
+    /// are removed, and only after both published files match byte for byte.
+    func pruneDeliveredDuplicates(_ id: UUID, original: URL, processed: URL) throws {
+        Self.lock.lock(); defer { Self.lock.unlock() }
+        let entry = try read(id)
+        let originalDirectory = root.appendingPathComponent("Originals", isDirectory: true).resolvingSymlinksInPath().path
+        let processedFile = root.appendingPathComponent("Processed", isDirectory: true)
+            .appendingPathComponent(id.uuidString + ".jpg").standardizedFileURL.path
+        guard entry.phase == .delivered, entry.finalPublished == true,
+              original.deletingLastPathComponent().resolvingSymlinksInPath().path == originalDirectory,
+              original.lastPathComponent.hasPrefix(id.uuidString + "."),
+              processed.standardizedFileURL.path == processedFile else { throw CocoaError(.fileReadCorruptFile) }
+
+        func bytes(_ url: URL) throws -> Data {
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+            guard attributes[.type] as? FileAttributeType == .typeRegular,
+                  let length = (attributes[.size] as? NSNumber)?.intValue,
+                  (1...200_000_000).contains(length) else { throw CocoaError(.fileReadCorruptFile) }
+            return try Data(contentsOf: url, options: .mappedIfSafe)
+        }
+        guard try bytes(finalURL(id)) == bytes(original),
+              try bytes(renderedURL(id)) == bytes(processed) else { throw CocoaError(.fileReadCorruptFile) }
+        let duplicates = [proxyURL(id), finalURL(id), previewURL(id), renderedURL(id)]
+        for file in duplicates where FileManager.default.fileExists(atPath: file.path) {
+            let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+            guard attributes[.type] as? FileAttributeType == .typeRegular else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        // Remove the journal first. If interrupted, unreferenced temporary
+        // copies may remain, but a published photo cannot be lost.
+        try FileManager.default.removeItem(at: metadataURL(id))
+        for file in duplicates where FileManager.default.fileExists(atPath: file.path) {
+            try FileManager.default.removeItem(at: file)
+        }
+    }
+
     /// A finished render is reused after interruption so that retries do not
     /// silently change the map, address, stamp, or other captured content.
     func storeRendered(_ id: UUID, bytes: Data) throws {

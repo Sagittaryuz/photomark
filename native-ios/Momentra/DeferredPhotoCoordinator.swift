@@ -27,6 +27,13 @@ protocol DeferredPhotoSink: Sendable {
     func preparePreview(captureID: UUID, recipe: Data, proxyURL: URL) async throws
     /// Delivery must be idempotent for the same capture identity and recipe.
     func deliver(captureID: UUID, recipe: Data, finalURL: URL, assetID: String) async throws
+    func finalize(captureID: UUID, recipe: Data, journal: DeferredPhotoJournal) async throws
+}
+
+extension DeferredPhotoSink {
+    func finalize(captureID: UUID, recipe: Data, journal: DeferredPhotoJournal) async throws {
+        try journal.markDelivered(captureID)
+    }
 }
 
 actor DeferredPhotoCoordinator {
@@ -82,6 +89,11 @@ actor DeferredPhotoCoordinator {
     func resume(_ id: UUID) async throws -> Outcome {
         guard running.insert(id).inserted else { return .running }
         defer { running.remove(id) }
+        let existing = try journal.read(id)
+        if existing.phase == .delivered {
+            try await sink.finalize(captureID: id, recipe: existing.recipe, journal: journal)
+            return .delivered
+        }
         var entry: DeferredPhotoJournal.Entry
         do { entry = try await registerAssetIfNeeded(id) }
         catch {
@@ -114,7 +126,7 @@ actor DeferredPhotoCoordinator {
             guard let identifier = entry.assetIdentifier else { return .pending }
             try await sink.deliver(captureID: id, recipe: entry.recipe,
                                    finalURL: journal.finalURL(id), assetID: identifier)
-            try journal.markDelivered(id)
+            try await sink.finalize(captureID: id, recipe: entry.recipe, journal: journal)
             return .delivered
         }
         return entry.phase == .delivered ? .delivered : .pending

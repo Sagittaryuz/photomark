@@ -508,9 +508,10 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                     minimum: Double(candidate.0.minAvailableVideoZoomFactor), maximum: Double(candidate.0.maxAvailableVideoZoomFactor)),
                   photoOutput.isAutoDeferredPhotoDeliverySupported else { throw CameraError.configuration }
             candidate.0.videoZoomFactor = CGFloat(closer)
-            candidate.0.setDynamicAspectRatio(.ratio4x3) { [weak self] _ in
+            candidate.0.setDynamicAspectRatio(.ratio4x3) { [weak self] _, error in
                 guard let self else { return }
-                self.queue.async { self.completeHighResolutionFront(token: token, device: candidate.0) }
+                let failed = error != nil
+                self.queue.async { self.completeHighResolutionFront(token: token, device: candidate.0, failed: failed) }
             }
             photoOutput.isAutoDeferredPhotoDeliveryEnabled = true
             PhotoResolution.configure(photoOutput, for: candidate.0)
@@ -536,10 +537,10 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
     }
 
     @available(iOS 26.0, *)
-    private func completeHighResolutionFront(token: UUID, device: AVCaptureDevice) {
+    private func completeHighResolutionFront(token: UUID, device: AVCaptureDevice, failed: Bool) {
         guard highResolutionTransition == token else { return }
         highResolutionTransition = nil
-        if !wantsHighResolutionFront || !wantsSession || input?.device !== device || device.dynamicAspectRatio != .ratio4x3 {
+        if failed || !wantsHighResolutionFront || !wantsSession || input?.device !== device || device.dynamicAspectRatio != .ratio4x3 {
             if wantsHighResolutionFront && wantsSession { highResolutionFrontUnavailable = true }
             _ = restoreStandardFront()
         }
@@ -968,7 +969,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             if request.deferredPrepared {
                 // This is a normal callback or a failed shutter. Never discard
                 // a record that already contains a proxy.
-                try? DeferredPhotoJournal.documents().discardUncaptured(request.id)
+                self.discardUncapturedDeferredPreparation(request.id)
             }
             guard error == nil, let data else {
                 self.report("Não foi possível capturar a foto.")
@@ -980,6 +981,21 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             }
             self.photoStagingQueue.async { self.stagePhoto(data, request: request) }
         }
+    }
+
+    private func discardUncapturedDeferredPreparation(_ id: UUID) {
+        guard let journal = try? DeferredPhotoJournal.documents(),
+              let entry = try? journal.read(id),
+              let recipe = try? DeferredPhotoRecipe.decodeValidated(entry.recipe) else { return }
+        do {
+            try journal.discardUncaptured(id)
+            if let expected = recipe.stampSnapshotHash {
+                let snapshotURL = BusinessVideoRecipe.url(root: journal.root, id: id)
+                if try CloudFileFingerprint.read(snapshotURL, maximumBytes: 52_000_000).sha256 == expected {
+                    try FileManager.default.removeItem(at: snapshotURL)
+                }
+            }
+        } catch { /* A partially captured proxy and its recipe remain intact. */ }
     }
 
     @MainActor private func beginPhotoWork() {

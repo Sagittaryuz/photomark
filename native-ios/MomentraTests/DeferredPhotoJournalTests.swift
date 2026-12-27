@@ -95,6 +95,39 @@ final class DeferredPhotoJournalTests: XCTestCase {
         XCTAssertTrue(reopened.protectsFromCleanup(id))
     }
 
+    func testTemporaryCopiesArePrunedOnlyAfterMatchingPublishedFilesExist() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID(), journal = DeferredPhotoJournal(root: root)
+        let final = Data([1, 2]), rendered = Data([3, 4])
+        try journal.prepare(id: id, recipe: Data("owner-A".utf8), capturedAt: Date(timeIntervalSince1970: 100))
+        try journal.storeProxy(id: id, bytes: Data([8]), expectedWidth: 3672, expectedHeight: 4896)
+        XCTAssertTrue(try journal.beginAssetRegistration(id))
+        try journal.reserveAsset(id, identifier: "asset-A")
+        try journal.confirmAsset(id, identifier: "asset-A")
+        try journal.recordFinal(id, identifier: "asset-A", bytes: final, width: 3672, height: 4896, isDegraded: false, sha256: fingerprint)
+        try journal.storeRendered(id, bytes: rendered)
+        try journal.markFinalPublished(id)
+        try journal.markDelivered(id)
+        let originals = root.appendingPathComponent("Originals", isDirectory: true)
+        let processed = root.appendingPathComponent("Processed", isDirectory: true)
+        try FileManager.default.createDirectory(at: originals, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: processed, withIntermediateDirectories: true)
+        let original = originals.appendingPathComponent(id.uuidString + ".heic")
+        let stamped = processed.appendingPathComponent(id.uuidString + ".jpg")
+        try final.write(to: original)
+        try Data([9]).write(to: stamped)
+        XCTAssertThrowsError(try journal.pruneDeliveredDuplicates(id, original: original, processed: stamped))
+        XCTAssertEqual(try journal.read(id).phase, .delivered)
+        try rendered.write(to: stamped, options: .atomic)
+        try journal.pruneDeliveredDuplicates(id, original: original, processed: stamped)
+        XCTAssertEqual(try Data(contentsOf: original), final)
+        XCTAssertEqual(try Data(contentsOf: stamped), rendered)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: journal.finalURL(id).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: journal.renderedURL(id).path))
+        XCTAssertFalse(try journal.ids().contains(id))
+    }
+
     func testCaptureRecipePersistsAndRejectsAnotherIdentity() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
