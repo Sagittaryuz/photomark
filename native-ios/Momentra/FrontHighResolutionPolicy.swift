@@ -18,13 +18,11 @@ enum FrontHighResolutionPolicy {
 
     /// The user asked for a slightly tighter view than the comparison frame.
     /// The actual field of view remains a device-dependent hardware result.
-    static func closerZoom(matched: Double, minimum: Double, maximum: Double, videoUpscaleLimit: Double) -> Double? {
-        guard [matched, minimum, maximum, videoUpscaleLimit].allSatisfy(\.isFinite), minimum > 0,
-              maximum >= minimum, matched >= minimum, matched <= maximum, videoUpscaleLimit >= minimum else { return nil }
-        let target = min(maximum, matched * 1.1)
-        // This is the documented limit for the video format; it is not proof
-        // of independent optical pixels in the later processed photo.
-        guard target <= videoUpscaleLimit else { return nil }
-        return target
+    static func closerZoom(matched: Double, minimum: Double, maximum: Double) -> Double? {
+        guard [matched, minimum, maximum].allSatisfy(\.isFinite), minimum > 0,
+              maximum >= minimum, matched >= minimum, matched <= maximum else { return nil }
+        // The owner chose the tighter framing even when the video format may
+        // upscale. The final photo's optical detail is device-dependent.
+        return min(maximum, matched * 1.1)
     }
 }

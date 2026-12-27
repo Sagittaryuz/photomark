@@ -506,8 +506,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                 referenceDegrees: referenceFOV, referenceZoom: referenceZoom, candidateDegrees: fov,
                 minimum: Double(candidate.0.minAvailableVideoZoomFactor), maximum: Double(candidate.0.maxAvailableVideoZoomFactor)),
                   let closer = FrontHighResolutionPolicy.closerZoom(matched: matching,
-                    minimum: Double(candidate.0.minAvailableVideoZoomFactor), maximum: Double(candidate.0.maxAvailableVideoZoomFactor),
-                    videoUpscaleLimit: Double(candidate.1.videoZoomFactorUpscaleThreshold)),
+                    minimum: Double(candidate.0.minAvailableVideoZoomFactor), maximum: Double(candidate.0.maxAvailableVideoZoomFactor)),
                   photoOutput.isAutoDeferredPhotoDeliverySupported else { throw CameraError.configuration }
             candidate.0.videoZoomFactor = CGFloat(closer)
             aspectAlreadyApplied = candidate.0.dynamicAspectRatio == .ratio4x3
