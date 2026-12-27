@@ -21,8 +21,13 @@ final class FrontHighResolutionPolicyTests: XCTestCase {
     }
 
     func testCloserZoomRemainsWithinTheDeviceRange() {
-        XCTAssertEqual(FrontHighResolutionPolicy.closerZoom(matched: 1.366, minimum: 1, maximum: 2)!, 1.5026, accuracy: 0.0001)
-        XCTAssertEqual(FrontHighResolutionPolicy.closerZoom(matched: 1.9, minimum: 1, maximum: 2), 2)
-        XCTAssertNil(FrontHighResolutionPolicy.closerZoom(matched: .nan, minimum: 1, maximum: 2))
+        XCTAssertEqual(FrontHighResolutionPolicy.closerZoom(matched: 1.366, minimum: 1, maximum: 2, videoUpscaleLimit: 2)!, 1.5026, accuracy: 0.0001)
+        XCTAssertEqual(FrontHighResolutionPolicy.closerZoom(matched: 1.9, minimum: 1, maximum: 2, videoUpscaleLimit: 2), 2)
+        XCTAssertNil(FrontHighResolutionPolicy.closerZoom(matched: .nan, minimum: 1, maximum: 2, videoUpscaleLimit: 2))
+    }
+
+    func testCloserZoomDoesNotCrossKnownVideoUpscaleLimit() {
+        XCTAssertNil(FrontHighResolutionPolicy.closerZoom(matched: 1.366, minimum: 1, maximum: 2, videoUpscaleLimit: 1.214))
+        XCTAssertNil(FrontHighResolutionPolicy.closerZoom(matched: 1.0, minimum: 1, maximum: 2, videoUpscaleLimit: .nan))
     }
 }

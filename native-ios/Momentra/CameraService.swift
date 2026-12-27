@@ -494,6 +494,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         let token = UUID()
         highResolutionTransition = token
         var configured = false
+        var aspectAlreadyApplied = false
         session.beginConfiguration()
         do {
             try candidate.0.lockForConfiguration()
@@ -505,13 +506,17 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                 referenceDegrees: referenceFOV, referenceZoom: referenceZoom, candidateDegrees: fov,
                 minimum: Double(candidate.0.minAvailableVideoZoomFactor), maximum: Double(candidate.0.maxAvailableVideoZoomFactor)),
                   let closer = FrontHighResolutionPolicy.closerZoom(matched: matching,
-                    minimum: Double(candidate.0.minAvailableVideoZoomFactor), maximum: Double(candidate.0.maxAvailableVideoZoomFactor)),
+                    minimum: Double(candidate.0.minAvailableVideoZoomFactor), maximum: Double(candidate.0.maxAvailableVideoZoomFactor),
+                    videoUpscaleLimit: Double(candidate.1.videoZoomFactorUpscaleThreshold)),
                   photoOutput.isAutoDeferredPhotoDeliverySupported else { throw CameraError.configuration }
             candidate.0.videoZoomFactor = CGFloat(closer)
-            candidate.0.setDynamicAspectRatio(.ratio4x3) { [weak self] _, error in
-                guard let self else { return }
-                let failed = error != nil
-                self.queue.async { self.completeHighResolutionFront(token: token, device: candidate.0, failed: failed) }
+            aspectAlreadyApplied = candidate.0.dynamicAspectRatio == .ratio4x3
+            if !aspectAlreadyApplied {
+                candidate.0.setDynamicAspectRatio(.ratio4x3) { [weak self] _, error in
+                    guard let self else { return }
+                    let failed = error != nil
+                    self.queue.async { self.completeHighResolutionFront(token: token, device: candidate.0, failed: failed) }
+                }
             }
             photoOutput.isAutoDeferredPhotoDeliveryEnabled = true
             PhotoResolution.configure(photoOutput, for: candidate.0)
@@ -527,6 +532,10 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             return
         }
         publishZoom(for: candidate.0)
+        if aspectAlreadyApplied {
+            completeHighResolutionFront(token: token, device: candidate.0, failed: false)
+            return
+        }
         queue.asyncAfter(deadline: .now() + 8) { [weak self] in
             guard let self, self.highResolutionTransition == token else { return }
             self.highResolutionTransition = nil
@@ -540,7 +549,9 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
     private func completeHighResolutionFront(token: UUID, device: AVCaptureDevice, failed: Bool) {
         guard highResolutionTransition == token else { return }
         highResolutionTransition = nil
-        if failed || !wantsHighResolutionFront || !wantsSession || input?.device !== device || device.dynamicAspectRatio != .ratio4x3 {
+        // A newer camera request may already have replaced this input.
+        guard input?.device === device else { finishCameraTransition(); return }
+        if failed || !wantsHighResolutionFront || !wantsSession || device.dynamicAspectRatio != .ratio4x3 {
             if wantsHighResolutionFront && wantsSession { highResolutionFrontUnavailable = true }
             _ = restoreStandardFront()
         }
@@ -578,6 +589,10 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         let device = replacement.device
         session.beginConfiguration()
         if highResolutionFrontActive {
+            if highResolutionTransition != nil {
+                highResolutionTransition = nil
+                DispatchQueue.main.async { self.isSwitching = false }
+            }
             if photoOutput.isAutoDeferredPhotoDeliveryEnabled { photoOutput.isAutoDeferredPhotoDeliveryEnabled = false }
             if session.canSetSessionPreset(.photo) { session.sessionPreset = .photo }
             highResolutionFrontActive = false
