@@ -65,3 +65,9 @@ A implementação funcional foi publicada na [release privada 0.1.142 (168)](htt
 Passaram 33 testes sintéticos locais de política, associação, persistência, retomada, duplicação e preservação de arquivos, além dos testes nativos e da compilação para iPhone no [CircleCI #15](https://app.circleci.com/pipelines/circleci/XT3xgNEDZ3BfEEHiPZRxC8/e0f68c27-e375-442c-b9c1-02b8732df87b/15/details). Sem simulador nem novos testes físicos, por pedido do responsável. O IPA assinado foi comparado ao candidato e à versão anterior quanto a seções de código, certificado, direitos e perfil. Tem 72.960.722 bytes e SHA-256 `4ede9db8e9a0f8bbab5a65c0c9fcdf76524f19dbd04732611b84c322b26dabc3`.
 
 O instalador executado localmente consultou a release publicada, validou manifesto e nove intervalos e conferiu o hash integral do download; a rota de produção recusou acesso anônimo. A configuração de produção foi consultada em leitura e não fixava release. Isso não é uma consulta autenticada do iPhone: instalação, enquadramento, dimensões reais do arquivo final, edição no Fotos e entrega aos destinos no aparelho permanecem sem validação física nesta versão.
+
+## Retorno ao comportamento anterior
+
+Após instalar a 0.1.142 (168), o responsável relatou distorção no enquadramento inicial em 4:3 e pediu o retorno ao comportamento anterior. A versão seguinte restaura o `CameraService.swift`, a prévia e as regras de proporção e resolução da 0.1.141 (167), desativa a troca para o formato frontal experimental e retira sua seleção de zoom. O código de recuperação das fotos que a 168 possa ter iniciado permanece, assim como a proteção dos arquivos e das filas; não se presumiu que existam ou não capturas pendentes no aparelho.
+
+A comparação do código confirmou a identidade desses arquivos com a 0.1.141, e 29 testes sintéticos da recuperação passaram. A aparência e o processamento no iPhone físico ainda não foram confirmados nesta reversão.

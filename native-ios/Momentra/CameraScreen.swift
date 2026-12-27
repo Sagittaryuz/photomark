@@ -1290,9 +1290,6 @@ struct CameraScreen: View {
 
     private var modeTrackedCamera: some View {
         recognitionTrackedCamera
-        .onChange(of: frontHighResolutionAllowed, initial: true) { _, allowed in
-            camera.setHighResolutionFrontAllowed(allowed)
-        }
         .onChange(of: mode) { _, _ in
             FotomarcoHaptics.play(.mode)
             refreshAddress()
@@ -2195,7 +2192,7 @@ struct CameraScreen: View {
                        profile: CaptureProfileTag(id: stampProfiles.selected.id, name: stampProfiles.selected.name,
                                                   organizationID: isBusiness ? stampProfiles.selectedID : nil,
                                                   scope: isBusiness ? "organization" : "local"),
-                       personalProfileID: stampProfiles.personalID, archivePlan: archivePlan, businessTarget: target, sessionID: captureSessionID,
+                       archivePlan: archivePlan, businessTarget: target, sessionID: captureSessionID,
                        mirrorFrontPhoto: mirrorFrontPhoto)
         if camera.isCapturing { sessionStartedCount += 1 }
     }
@@ -2205,21 +2202,6 @@ struct CameraScreen: View {
     }
 
     private var effectiveLocalStorage: Bool { keepArchiveLocal || archiveDestinations.isEmpty }
-
-    private var frontHighResolutionAllowed: Bool {
-        let photosCopy: Bool
-        if stampProfiles.isOrganizationSelected {
-            guard let userID = businessIdentity.userID, businessIdentity.emailVerified,
-                  stampProfiles.organizationIdentityUserID == userID,
-                  stampProfiles.organizationStorageProviders[stampProfiles.selectedID] != nil,
-                  stampProfiles.organizationStorageIdentities[stampProfiles.selectedID] != nil else { return false }
-            photosCopy = BusinessDeviceCapturePolicy.freeze(userID: userID, organizationID: stampProfiles.selectedID,
-                keepOriginal: keepArchiveOriginal, personalDestinations: !archiveDestinations.isEmpty,
-                personalPhotosFallback: effectiveLocalStorage).saveToPhotos
-        } else { photosCopy = effectiveLocalStorage }
-        return FrontHighResolutionPolicy.allows(photoMode: mode == .photo,
-            standardAspect: photoAspect == PhotoAspect.standard.rawValue, photosCopy: photosCopy)
-    }
 
     private var currentArchivePlan: CloudDeliveryPlan? {
         CloudDeliveryPlan(keepLocal: effectiveLocalStorage, destinations: archiveDestinations, keepOriginal: keepArchiveOriginal)
