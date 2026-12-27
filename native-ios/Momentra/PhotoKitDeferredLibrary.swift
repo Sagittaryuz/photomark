@@ -78,9 +78,13 @@ final class PhotoKitDeferredLibrary: DeferredPhotoLibrary, @unchecked Sendable {
             let once = DeferredPhotoOnce()
             let options = PHImageRequestOptions()
             options.version = .original
+            options.deliveryMode = .highQualityFormat
             options.isNetworkAccessAllowed = true
             let manager = PHImageManager.default()
             let request = manager.requestImageDataAndOrientation(for: asset, options: options) { data, _, orientation, info in
+                // PhotoKit may call back with a provisional image before the
+                // final one. Do not consume the one-shot completion for it.
+                guard (info?[PHImageResultIsDegradedKey] as? Bool) != true else { return }
                 let result: DeferredPhotoRepresentation?
                 if let data, !data.isEmpty, data.count <= 200_000_000,
                    (info?[PHImageCancelledKey] as? Bool) != true,

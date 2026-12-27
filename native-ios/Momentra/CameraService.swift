@@ -24,6 +24,12 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
     private var needsRearWideReset = false
     private var startingRecording = false
     private var stopRequested = false
+    // Accessed on the session queue; the setting follows the current profile,
+    // aspect and Photos-copy choice, never a late profile change.
+    private var wantsHighResolutionFront = false
+    private var highResolutionFrontActive = false
+    private var highResolutionTransition: UUID?
+    private var highResolutionFrontUnavailable = false
     private struct PhotoRequest {
         let settingsID: Int64
         let id: UUID
@@ -38,6 +44,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         let archivePlan: CloudDeliveryPlan?
         let businessTarget: BusinessCaptureTarget?
         let sessionID: UUID?
+        let deferredPrepared: Bool
     }
 
     private struct StagedPhoto {
@@ -50,6 +57,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
 
     private var pendingPhoto: PhotoRequest?
     private var pendingPhotoData: Data?
+    private var pendingDeferredStored = false
     private let photoStagingQueue = DispatchQueue(label: "br.com.momentra.photo.staging", qos: .userInitiated)
     private let photoRenderQueue = DispatchQueue(label: "br.com.momentra.photo.render", qos: .utility)
     private var stagedPhotos: [StagedPhoto] = []
@@ -146,6 +154,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         let requestedUptime = ProcessInfo.processInfo.systemUptime
         queue.async {
             if resetToRearWide { self.needsRearWideReset = true }
+            if !self.wantsSession { self.highResolutionFrontUnavailable = false }
             self.wantsSession = true
             AVCaptureDevice.requestAccess(for: .video) { [weak self] allowed in
                 guard let self else { return }
@@ -187,6 +196,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                 Self.photoTiming.info("camera_ready_ms=\(Self.milliseconds(since: requestedUptime), privacy: .public)")
             }
             DispatchQueue.main.async { self.ready = running }
+            if running { reconcileHighResolutionFront() }
         } catch {
             DispatchQueue.main.async { self.ready = false }
             report((error as? CameraError)?.errorDescription ?? "Não foi possível iniciar a câmera. Tente novamente.")
@@ -287,19 +297,32 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         return true
     }
 
-    func capture(snapshot: StampSnapshot?, aspect: PhotoAspect, saveToPhotos: Bool, style: MomentraPhotoStyle = .natural, styleAdjustments: PhotoStyleAdjustments = .init(), profile: CaptureProfileTag? = nil, archivePlan: CloudDeliveryPlan? = nil, businessTarget: BusinessCaptureTarget? = nil, sessionID: UUID? = nil, mirrorFrontPhoto: Bool = false) {
+    func capture(snapshot: StampSnapshot?, aspect: PhotoAspect, saveToPhotos: Bool, style: MomentraPhotoStyle = .natural, styleAdjustments: PhotoStyleAdjustments = .init(), profile: CaptureProfileTag? = nil, personalProfileID: UUID? = nil, archivePlan: CloudDeliveryPlan? = nil, businessTarget: BusinessCaptureTarget? = nil, sessionID: UUID? = nil, mirrorFrontPhoto: Bool = false) {
         guard canStartPhoto() else { return }
         isCapturing = true
         let requestedUptime = ProcessInfo.processInfo.systemUptime
         let selectedFlash = flashMode
         let capturedAt = snapshot?.capturedAt ?? Date()
         queue.async {
-            guard self.wantsSession, self.session.isRunning, !self.session.isInterrupted,
-                  let connection = self.photoOutput.connection(with: .video), connection.isActive, connection.isEnabled else {
+            guard self.wantsSession, self.session.isRunning, !self.session.isInterrupted else {
                 DispatchQueue.main.async {
                     self.isCapturing = false
                     self.errorMessage = "A câmera foi interrompida. Volte ao visor e tente fotografar novamente."
                 }
+                return
+            }
+            let photosAuthorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+            if self.photoOutput.isAutoDeferredPhotoDeliveryEnabled &&
+                (!saveToPhotos || aspect != .standard || (photosAuthorization != .authorized && photosAuthorization != .limited)) {
+                self.highResolutionFrontUnavailable = true
+                guard self.restoreStandardFront() else {
+                    DispatchQueue.main.async { self.isCapturing = false }
+                    return
+                }
+            }
+            guard let connection = self.photoOutput.connection(with: .video), connection.isActive, connection.isEnabled else {
+                self.report("A câmera foi interrompida. Volte ao visor e tente fotografar novamente.")
+                DispatchQueue.main.async { self.isCapturing = false }
                 return
             }
             let settings = AVCapturePhotoSettings()
@@ -311,9 +334,37 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                                               requested: "\(size.width)x\(size.height)", resolved: nil)
             }
 #endif
-            self.pendingPhoto = PhotoRequest(settingsID: settings.uniqueID, id: UUID(), capturedAt: capturedAt,
+            let captureID = UUID()
+            let deferred = self.photoOutput.isAutoDeferredPhotoDeliveryEnabled
+            if deferred {
+                do {
+                    guard saveToPhotos, let profile, let personalProfileID else { throw CameraError.configuration }
+                    let root = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                           appropriateFor: nil, create: true)
+                    let snapshotHash: String?
+                    if let snapshot {
+                        try BusinessVideoRecipe(snapshot: snapshot).save(root: root, id: captureID)
+                        snapshotHash = try CloudFileFingerprint.read(BusinessVideoRecipe.url(root: root, id: captureID),
+                                                                     maximumBytes: 52_000_000).sha256
+                    } else { snapshotHash = nil }
+                    let recipe = DeferredPhotoRecipe(id: captureID, capturedAt: capturedAt, profile: profile,
+                        personalProfileID: personalProfileID, archivePlan: archivePlan, businessTarget: businessTarget,
+                        saveToPhotos: saveToPhotos, aspect: aspect.rawValue, style: style.rawValue,
+                        tone: styleAdjustments.tone, color: styleAdjustments.color, palette: styleAdjustments.palette,
+                        stampSnapshotHash: snapshotHash, sessionID: sessionID)
+                    guard recipe.isValid else { throw CameraError.configuration }
+                    try DeferredPhotoJournal(root: root).prepare(id: captureID, recipe: JSONEncoder().encode(recipe), capturedAt: capturedAt)
+                } catch {
+                    self.report("Não foi possível preparar a captura. Confira o armazenamento e tente novamente.")
+                    DispatchQueue.main.async { self.isCapturing = false }
+                    return
+                }
+            }
+            self.pendingDeferredStored = false
+            self.pendingPhoto = PhotoRequest(settingsID: settings.uniqueID, id: captureID, capturedAt: capturedAt,
                                              requestedUptime: requestedUptime, snapshot: snapshot, aspect: aspect, style: style, styleAdjustments: styleAdjustments, saveToPhotos: saveToPhotos,
-                                             profile: profile, archivePlan: archivePlan, businessTarget: businessTarget, sessionID: sessionID)
+                                             profile: profile, archivePlan: archivePlan, businessTarget: businessTarget, sessionID: sessionID,
+                                             deferredPrepared: deferred)
             self.applyCaptureRotation(to: connection)
             if connection.isVideoMirroringSupported {
                 connection.automaticallyAdjustsVideoMirroring = false
@@ -331,28 +382,205 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         guard ready, !isCapturing, !isSwitching, !isRecording, !isFinishingRecording else { return }
         isSwitching = true
         queue.async {
-            defer {
-                self.applyCaptureRotation(to: self.recognitionOutput.connection(with: .video))
-                self.applyRecognitionDemand()
-                DispatchQueue.main.async { self.isSwitching = false }
-            }
-            guard self.wantsSession, let previous = self.input else { return }
+            guard self.wantsSession, let previous = self.input else { self.finishCameraTransition(); return }
             let position: AVCaptureDevice.Position = previous.device.position == .back ? .front : .back
             guard let device = self.preferredCamera(position: position),
                   let replacement = try? AVCaptureDeviceInput(device: device) else {
                 self.report("A outra câmera não está disponível.")
+                self.finishCameraTransition()
                 return
             }
-            if !self.replaceCameraInput(previous, with: replacement) {
+            if self.highResolutionFrontActive && self.session.isRunning { self.session.stopRunning() }
+            let changed = self.replaceCameraInput(previous, with: replacement)
+            if self.wantsSession && !self.session.isRunning { self.session.startRunning() }
+            if !changed {
                 self.report("Não foi possível trocar de câmera.")
+                self.finishCameraTransition()
+            } else if position == .front && self.wantsHighResolutionFront {
+                self.beginHighResolutionFront()
+            } else {
+                self.finishCameraTransition()
             }
         }
+    }
+
+    func setHighResolutionFrontAllowed(_ allowed: Bool) {
+        queue.async {
+            if allowed != self.wantsHighResolutionFront { self.highResolutionFrontUnavailable = false }
+            self.wantsHighResolutionFront = allowed
+            self.reconcileHighResolutionFront()
+        }
+    }
+
+    private func reconcileHighResolutionFront() {
+        guard wantsSession, session.isRunning, input?.device.position == .front,
+              pendingPhoto == nil, !movieOutput.isRecording, !startingRecording,
+              highResolutionTransition == nil else { return }
+        if wantsHighResolutionFront && !highResolutionFrontActive && !highResolutionFrontUnavailable {
+            DispatchQueue.main.async { self.isSwitching = true }
+            beginHighResolutionFront()
+        } else if !wantsHighResolutionFront && highResolutionFrontActive {
+            DispatchQueue.main.async { self.isSwitching = true }
+            _ = restoreStandardFront()
+            finishCameraTransition()
+        }
+    }
+
+    private func beginHighResolutionFront() {
+        guard #available(iOS 26.0, *), wantsHighResolutionFront,
+              let candidate = highResolutionFrontCandidate() else {
+            highResolutionFrontUnavailable = true
+            finishCameraTransition(); return
+        }
+        let authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if authorization == .notDetermined {
+            let token = UUID()
+            highResolutionTransition = token
+            PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] status in
+                guard let self else { return }
+                self.queue.async {
+                    guard self.highResolutionTransition == token else { return }
+                    self.highResolutionTransition = nil
+                    guard self.wantsSession, self.wantsHighResolutionFront,
+                          status == .authorized || status == .limited else {
+                        self.highResolutionFrontUnavailable = true
+                        self.finishCameraTransition(); return
+                    }
+                    self.activateHighResolutionFront(candidate)
+                }
+            }
+        } else if authorization == .authorized || authorization == .limited {
+            activateHighResolutionFront(candidate)
+        } else { highResolutionFrontUnavailable = true; finishCameraTransition() }
+    }
+
+    @available(iOS 26.0, *)
+    private func highResolutionFrontCandidate() -> (AVCaptureDevice, AVCaptureDevice.Format)? {
+        guard let device = AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .front) else { return nil }
+        let baseline = input?.device.activeFormat.supportedMaxPhotoDimensions
+            .map { Int64($0.width) * Int64($0.height) }.max() ?? Int64(4032 * 3024)
+        let formats = device.formats.filter { format in
+            let video = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+            return format.supportedMaxPhotoDimensions.contains { photo in
+                FrontHighResolutionPolicy.isCandidate(videoWidth: video.width, videoHeight: video.height,
+                    supportsStandardAspect: format.supportedDynamicAspectRatios.contains(.ratio4x3),
+                    photoWidth: photo.width, photoHeight: photo.height, baselinePixels: baseline)
+            }
+        }
+        guard let best = formats.max(by: { left, right in
+            (left.supportedMaxPhotoDimensions.map { Int64($0.width) * Int64($0.height) }.max() ?? 0) <
+            (right.supportedMaxPhotoDimensions.map { Int64($0.width) * Int64($0.height) }.max() ?? 0)
+        }) else { return nil }
+        return (device, best)
+    }
+
+    @available(iOS 26.0, *)
+    private func activateHighResolutionFront(_ candidate: (AVCaptureDevice, AVCaptureDevice.Format)) {
+        guard wantsSession, wantsHighResolutionFront, let previous = input, previous.device.position == .front,
+              pendingPhoto == nil, !movieOutput.isRecording, !startingRecording else { finishCameraTransition(); return }
+        let old = previous.device
+        guard let referenceFOV = FrontCameraComparisonGeometry.fieldOfView(
+            uncorrected: Double(old.activeFormat.videoFieldOfView),
+            corrected: Double(old.activeFormat.geometricDistortionCorrectedVideoFieldOfView),
+            correctionEnabled: old.isGeometricDistortionCorrectionEnabled),
+              let replacement = try? AVCaptureDeviceInput(device: candidate.0) else { finishCameraTransition(); return }
+        let referenceZoom = Double(old.videoZoomFactor)
+        if session.isRunning { session.stopRunning() }
+        guard replaceCameraInput(previous, with: replacement) else {
+            if wantsSession { session.startRunning() }
+            finishCameraTransition(); return
+        }
+        highResolutionFrontActive = true // Also ensures rollback restores the photo preset.
+        let token = UUID()
+        highResolutionTransition = token
+        var configured = false
+        session.beginConfiguration()
+        do {
+            try candidate.0.lockForConfiguration()
+            defer { candidate.0.unlockForConfiguration() }
+            candidate.0.activeFormat = candidate.1
+            let fov = Double(candidate.1.videoFieldOfView(for: .ratio4x3,
+                geometricDistortionCorrected: candidate.0.isGeometricDistortionCorrectionEnabled))
+            guard let matching = FrontCameraComparisonGeometry.zoomMatchingHorizontalField(
+                referenceDegrees: referenceFOV, referenceZoom: referenceZoom, candidateDegrees: fov,
+                minimum: Double(candidate.0.minAvailableVideoZoomFactor), maximum: Double(candidate.0.maxAvailableVideoZoomFactor)),
+                  let closer = FrontHighResolutionPolicy.closerZoom(matched: matching,
+                    minimum: Double(candidate.0.minAvailableVideoZoomFactor), maximum: Double(candidate.0.maxAvailableVideoZoomFactor)),
+                  photoOutput.isAutoDeferredPhotoDeliverySupported else { throw CameraError.configuration }
+            candidate.0.videoZoomFactor = CGFloat(closer)
+            candidate.0.setDynamicAspectRatio(.ratio4x3) { [weak self] _ in
+                guard let self else { return }
+                self.queue.async { self.completeHighResolutionFront(token: token, device: candidate.0) }
+            }
+            photoOutput.isAutoDeferredPhotoDeliveryEnabled = true
+            PhotoResolution.configure(photoOutput, for: candidate.0)
+            configured = true
+        } catch { configured = false }
+        session.commitConfiguration()
+        if configured && wantsSession { session.startRunning() }
+        guard configured, session.isRunning else {
+            highResolutionTransition = nil
+            highResolutionFrontUnavailable = true
+            _ = restoreStandardFront()
+            finishCameraTransition()
+            return
+        }
+        publishZoom(for: candidate.0)
+        queue.asyncAfter(deadline: .now() + 8) { [weak self] in
+            guard let self, self.highResolutionTransition == token else { return }
+            self.highResolutionTransition = nil
+            self.highResolutionFrontUnavailable = true
+            _ = self.restoreStandardFront()
+            self.finishCameraTransition()
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private func completeHighResolutionFront(token: UUID, device: AVCaptureDevice) {
+        guard highResolutionTransition == token else { return }
+        highResolutionTransition = nil
+        if !wantsHighResolutionFront || !wantsSession || input?.device !== device || device.dynamicAspectRatio != .ratio4x3 {
+            if wantsHighResolutionFront && wantsSession { highResolutionFrontUnavailable = true }
+            _ = restoreStandardFront()
+        }
+        finishCameraTransition()
+    }
+
+    @discardableResult
+    private func restoreStandardFront() -> Bool {
+        guard let previous = input, previous.device.position == .front,
+              let standard = preferredCamera(position: .front),
+              let replacement = try? AVCaptureDeviceInput(device: standard) else {
+            if session.isRunning { session.stopRunning() }
+            report("Não foi possível restaurar a câmera frontal. Tente abrir a câmera novamente.")
+            return false
+        }
+        if session.isRunning { session.stopRunning() }
+        let restored = replaceCameraInput(previous, with: replacement)
+        guard restored else {
+            report("Não foi possível restaurar a câmera frontal. Tente abrir a câmera novamente.")
+            return false
+        }
+        if wantsSession { session.startRunning() }
+        return !wantsSession || session.isRunning
+    }
+
+    private func finishCameraTransition() {
+        applyCaptureRotation(to: recognitionOutput.connection(with: .video))
+        applyRecognitionDemand()
+        let running = wantsSession && session.isRunning
+        DispatchQueue.main.async { self.ready = running; self.isSwitching = false }
     }
 
     @discardableResult
     private func replaceCameraInput(_ previous: AVCaptureDeviceInput, with replacement: AVCaptureDeviceInput) -> Bool {
         let device = replacement.device
         session.beginConfiguration()
+        if highResolutionFrontActive {
+            if photoOutput.isAutoDeferredPhotoDeliveryEnabled { photoOutput.isAutoDeferredPhotoDeliveryEnabled = false }
+            if session.canSetSessionPreset(.photo) { session.sessionPreset = .photo }
+            highResolutionFrontActive = false
+        }
         session.removeInput(previous)
         guard session.canAddInput(replacement) else {
             if session.canAddInput(previous) {
@@ -498,6 +726,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                     return
                 }
                 do {
+                    if self.highResolutionFrontActive && !self.restoreStandardFront() { throw CameraError.configuration }
                     if self.microphoneInput == nil {
                         guard let microphone = AVCaptureDevice.default(for: .audio) else { throw CameraError.microphone }
                         let audio = try AVCaptureDeviceInput(device: microphone)
@@ -544,6 +773,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                         self.report("Não foi possível preparar a gravação da organização. Confira a conta e o espaço disponível no iPhone.")
                     } else { self.report("Não foi possível preparar a gravação. Confira o espaço disponível no iPhone e tente novamente.") }
                     DispatchQueue.main.async { self.isFinishingRecording = false }
+                    self.reconcileHighResolutionFront()
                 }
             }
         }
@@ -578,7 +808,10 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         queue.async {
             self.startingRecording = false
             self.stopRequested = false
-            defer { if self.needsRearWideReset { self.startAuthorizedSession() } }
+            defer {
+                if self.needsRearWideReset { self.startAuthorizedSession() }
+                else { self.reconcileHighResolutionFront() }
+            }
             if !self.wantsSession && self.session.isRunning { self.session.stopRunning() }
             let completed = (error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool ?? (error == nil)
             let snapshot = self.pendingVideoSnapshot
@@ -691,13 +924,52 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         }
     }
 
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishCapturingDeferredPhotoProxy proxy: AVCaptureDeferredPhotoProxy?, error: Error?) {
+        guard error == nil, let proxy, let bytes = proxy.fileDataRepresentation() else { return }
+        let settingsID = proxy.resolvedSettings.uniqueID
+        let dimensions = proxy.resolvedSettings.photoDimensions
+        queue.async {
+            guard let request = self.pendingPhoto, request.settingsID == settingsID, request.deferredPrepared else { return }
+            do {
+                let journal = try DeferredPhotoJournal.documents()
+                try journal.storeProxy(id: request.id, bytes: bytes,
+                                       expectedWidth: Int(dimensions.width), expectedHeight: Int(dimensions.height))
+                self.pendingDeferredStored = true
+                DeferredPhotoRecovery.shared.captured(request.id)
+            } catch {
+                // Keep the received bytes in the normal capture pipeline if
+                // the protected journal cannot be committed.
+                self.pendingPhotoData = bytes
+                self.report("A foto foi recebida em qualidade provisória. O processamento em alta resolução não foi iniciado.")
+            }
+        }
+    }
+
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor settings: AVCaptureResolvedPhotoSettings, error: Error?) {
         queue.async {
             guard let request = self.pendingPhoto, request.settingsID == settings.uniqueID else { return }
             let data = self.pendingPhotoData
+            let deferredStored = self.pendingDeferredStored
             self.pendingPhoto = nil
             self.pendingPhotoData = nil
-            defer { if self.needsRearWideReset { self.startAuthorizedSession() } }
+            self.pendingDeferredStored = false
+            defer {
+                if self.needsRearWideReset { self.startAuthorizedSession() }
+                else { self.reconcileHighResolutionFront() }
+            }
+            if deferredStored {
+                DispatchQueue.main.async {
+                    self.isCapturing = false
+                    PhotoStyleOrder.recordCapture(request.style, at: request.capturedAt)
+                    self.capturedPhoto.send(())
+                }
+                return
+            }
+            if request.deferredPrepared {
+                // This is a normal callback or a failed shutter. Never discard
+                // a record that already contains a proxy.
+                try? DeferredPhotoJournal.documents().discardUncaptured(request.id)
+            }
             guard error == nil, let data else {
                 self.report("Não foi possível capturar a foto.")
                 DispatchQueue.main.async { self.isCapturing = false }

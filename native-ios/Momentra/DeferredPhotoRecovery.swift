@@ -1,5 +1,6 @@
 import Foundation
 import Photos
+import UIKit
 
 /// Responds to Photos processing and app resumes without polling the entire
 /// photo library. Only capture IDs in the protected journal are considered.
@@ -13,7 +14,14 @@ final class DeferredPhotoRecovery: NSObject, PHPhotoLibraryChangeObserver {
     }
 
     func photoLibraryDidChange(_ changeInstance: PHChange) { resumePending() }
-    func captured(_ id: UUID) { Task { await worker.registerImmediately(id) } }
+    func captured(_ id: UUID) {
+        Task { @MainActor in
+            let lease = DeferredPhotoRegistrationLease()
+            lease.begin()
+            defer { lease.end() }
+            await worker.registerImmediately(id)
+        }
+    }
     func resumePending() { Task { await worker.resumePending() } }
     func backgroundPass() async -> Bool { await worker.backgroundPass() }
 
@@ -28,6 +36,25 @@ final class DeferredPhotoRecovery: NSObject, PHPhotoLibraryChangeObserver {
             try await Task.sleep(for: .milliseconds(250))
         }
         throw CocoaError(.fileReadUnknown)
+    }
+}
+
+/// The system may suspend the app immediately after capture. Request only the
+/// short, system-controlled time needed to register the proxy with Photos.
+@MainActor private final class DeferredPhotoRegistrationLease {
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+
+    func begin() {
+        guard identifier == .invalid else { return }
+        identifier = UIApplication.shared.beginBackgroundTask(withName: "Preparar foto") { [weak self] in
+            Task { @MainActor in self?.end() }
+        }
+    }
+
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
     }
 }
 
