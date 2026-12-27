@@ -3,6 +3,11 @@ import Foundation
 // A geometric starting point for a supervised camera comparison, not proof
 // that different capture pipelines produce identical framing or detail.
 enum FrontCameraComparisonGeometry {
+    static func fieldOfView(uncorrected: Double, corrected: Double, correctionEnabled: Bool) -> Double? {
+        let selected = correctionEnabled ? corrected : uncorrected
+        return selected.isFinite && selected > 0 && selected < 180 ? selected : nil
+    }
+
     static func crop4x3(width: Int, height: Int, portrait: Bool) -> CGRect? {
         guard width > 0, height > 0, width <= Int.max / 4, height <= Int.max / 4 else { return nil }
         let cropWidth = min(width, height * (portrait ? 3 : 4) / (portrait ? 4 : 3))

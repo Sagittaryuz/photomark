@@ -25,6 +25,19 @@ jobs:
               -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
               -derivedDataPath "$HOME/photomark-ci-build" CODE_SIGNING_ALLOWED=NO \
               SWIFT_COMPILATION_MODE=incremental build
+      - run:
+          name: Preparar pacote não assinado para conferência
+          command: |
+            set -eo pipefail
+            mkdir -p "$HOME/photomark-package/Payload" "$HOME/photomark-artifacts"
+            ditto "$HOME/photomark-ci-build/Build/Products/Release-iphoneos/Momentra.app" \
+              "$HOME/photomark-package/Payload/Momentra.app"
+            ditto -c -k --sequesterRsrc --keepParent "$HOME/photomark-package/Payload" \
+              "$HOME/photomark-artifacts/Momentra-unsigned-circleci.ipa"
+            unzip -tq "$HOME/photomark-artifacts/Momentra-unsigned-circleci.ipa"
+      - store_artifacts:
+          path: /Users/distiller/photomark-artifacts/Momentra-unsigned-circleci.ipa
+          destination: Momentra-unsigned-circleci.ipa
 
 workflows:
   validacao-ios:

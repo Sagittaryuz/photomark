@@ -116,8 +116,17 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             }
             let video = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
             let maximum = self.photoOutput.maxPhotoDimensions
+            let corrected = device.isGeometricDistortionCorrectionEnabled
+            guard let effectiveFOV = FrontCameraComparisonGeometry.fieldOfView(
+                uncorrected: Double(device.activeFormat.videoFieldOfView),
+                corrected: Double(device.activeFormat.geometricDistortionCorrectedVideoFieldOfView),
+                correctionEnabled: corrected) else {
+                _ = self.frontComparisonLease.release(token)
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
             let reference = FrontCameraComparisonReference(token: token, zoom: Double(device.videoZoomFactor),
-                fieldOfView: Double(device.activeFormat.videoFieldOfView), rotation: self.captureRotation,
+                fieldOfView: effectiveFOV, distortionCorrected: corrected, rotation: self.captureRotation,
                 videoWidth: video.width, videoHeight: video.height,
                 photoWidth: maximum.width, photoHeight: maximum.height)
             if self.session.isRunning { self.session.stopRunning() }

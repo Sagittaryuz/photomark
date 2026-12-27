@@ -2,6 +2,13 @@ import XCTest
 @testable import Momentra
 
 final class FrontCameraComparisonGeometryTests: XCTestCase {
+    func testFieldOfViewUsesActualDistortionCorrectionState() {
+        XCTAssertEqual(FrontCameraComparisonGeometry.fieldOfView(uncorrected: 84, corrected: 78, correctionEnabled: true), 78)
+        XCTAssertEqual(FrontCameraComparisonGeometry.fieldOfView(uncorrected: 84, corrected: 78, correctionEnabled: false), 84)
+        XCTAssertNil(FrontCameraComparisonGeometry.fieldOfView(uncorrected: 84, corrected: 0, correctionEnabled: true))
+        XCTAssertNil(FrontCameraComparisonGeometry.fieldOfView(uncorrected: .nan, corrected: 78, correctionEnabled: false))
+    }
+
     func testCenteredCropHandlesSquareAndAlreadyMatchingPictures() {
         XCTAssertEqual(FrontCameraComparisonGeometry.crop4x3(width: 4896, height: 4896, portrait: true),
                        CGRect(x: 612, y: 0, width: 3672, height: 4896))
