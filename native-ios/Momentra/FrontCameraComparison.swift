@@ -56,6 +56,7 @@ private final class FrontCameraComparisonRunner: NSObject, ObservableObject, AVC
     @Published private(set) var previewDevice: AVCaptureDevice?
     @Published private(set) var referenceImage: UIImage?
     @Published private(set) var alternativeImage: UIImage?
+    @Published private(set) var automaticImage: UIImage?
     @Published private(set) var report: String?
 
     private enum Step { case reference, alternative, automatic, deferred }
@@ -97,6 +98,7 @@ private final class FrontCameraComparisonRunner: NSObject, ObservableObject, AVC
         ready = false
         referenceImage = nil
         alternativeImage = nil
+        automaticImage = nil
         report = nil
         status = "Preparando a câmera de referência…"
         camera.suspendForFrontComparison(aspect: aspect) { [self] reference in
@@ -139,6 +141,7 @@ private final class FrontCameraComparisonRunner: NSObject, ObservableObject, AVC
         status = "Teste cancelado."
         referenceImage = nil
         alternativeImage = nil
+        automaticImage = nil
         report = nil
         previewSession = nil
         previewDevice = nil
@@ -386,6 +389,11 @@ private final class FrontCameraComparisonRunner: NSObject, ObservableObject, AVC
             case .automatic:
                 guard let frame = self.frame else { self.finish(error: ComparisonError.capture); return }
                 self.automaticFrame = frame
+                let currentRequest = self.activeRequestID
+                DispatchQueue.main.async {
+                    guard self.requestID == currentRequest else { return }
+                    self.automaticImage = frame.thumbnail
+                }
                 self.beginDeferred()
             case .deferred:
                 self.complete(deferred: self.deferredReport ?? .failed)
@@ -434,7 +442,7 @@ private final class FrontCameraComparisonRunner: NSObject, ObservableObject, AVC
         let automaticLine = automatic.map { line("Preset foto automático", $0) } ?? "Preset foto automático: indisponível"
         return ["Photomark: comparação frontal sem salvar foto", line("Atual", reference),
                 line("Alternativa", alternative), automaticLine, deferred.text,
-                "Enquadramento: comparar visualmente as duas imagens de teste."].joined(separator: "\n")
+                "Enquadramento: comparar visualmente as imagens disponíveis."].joined(separator: "\n")
     }
 
     private func stopSession() {
@@ -481,7 +489,7 @@ private final class FrontCameraComparisonRunner: NSObject, ObservableObject, AVC
             guard self.requestID == currentRequest else { return }
             self.busy = false
             self.ready = false
-            self.status = error?.localizedDescription ?? "Compare as imagens alternando entre Atual e Alternativa."
+            self.status = error?.localizedDescription ?? "Compare as imagens e confira os quatro lados do enquadramento."
         }
     }
 }
@@ -502,7 +510,7 @@ struct FrontCameraComparisonView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var runner: FrontCameraComparisonRunner
-    @State private var showingAlternative = false
+    @State private var selectedImage = 0
 
     init(camera: CameraService, aspect: String) {
         _runner = StateObject(wrappedValue: FrontCameraComparisonRunner(camera: camera, aspect: aspect))
@@ -520,18 +528,20 @@ struct FrontCameraComparisonView: View {
                         FrontComparisonPreview(session: session, device: runner.previewDevice)
                             .aspectRatio(3 / 4, contentMode: .fit).frame(maxHeight: 430).background(.black)
                     } else if let original = runner.referenceImage, let alternative = runner.alternativeImage {
-                        Image(uiImage: showingAlternative ? alternative : original).resizable().scaledToFit()
+                        let image = selectedImage == 1 ? alternative : (selectedImage == 2 ? runner.automaticImage ?? original : original)
+                        Image(uiImage: image).resizable().scaledToFit()
                             .frame(maxHeight: 430).background(.black)
-                        Picker("Imagem de teste", selection: $showingAlternative) {
-                            Text("Atual").tag(false)
-                            Text("Alternativa").tag(true)
+                        Picker("Imagem de teste", selection: $selectedImage) {
+                            Text("Atual").tag(0)
+                            Text("Alternativa").tag(1)
+                            if runner.automaticImage != nil { Text("Automático").tag(2) }
                         }.pickerStyle(.segmented)
                     }
                     Text(runner.status).font(.subheadline)
                     if runner.ready {
                         Button("Comparar agora") { runner.compare() }.buttonStyle(.borderedProminent)
                     } else if !runner.busy {
-                        Button("Preparar comparação") { runner.prepare() }.buttonStyle(.borderedProminent)
+                        Button("Preparar comparação") { selectedImage = 0; runner.prepare() }.buttonStyle(.borderedProminent)
                     } else {
                         ProgressView()
                     }
