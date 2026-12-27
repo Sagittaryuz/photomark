@@ -44,7 +44,8 @@ enum BusinessCloudOnlyCleaner {
     /// Check cheap local prerequisites before reading any full-size bytes from
     /// the cloud. The final transaction checks them again before removal.
     static func validatedDependencies(_ item: BusinessArchiveJournal.Capture, root: URL) throws -> CaptureProfileRecord {
-        guard item.keepDeviceCopy == false, item.expectsPersonalQueue != nil, item.expectsPhotoLibraryCopy != nil,
+        guard !DeferredPhotoJournal(root: root).protectsFromCleanup(item.id),
+              item.keepDeviceCopy == false, item.expectsPersonalQueue != nil, item.expectsPhotoLibraryCopy != nil,
               item.keepsOriginal, item.finished else { throw CocoaError(.fileReadCorruptFile) }
         let record = try PhotoProfileIndex.verifiedRecord(captureID: item.id, root: root)
         guard record.captureDate == item.createdAt, record.profile.id == item.organizationID,

@@ -23,8 +23,8 @@ enum CloudBackgroundPolicy {
     }
 
     // An unreadable journal must never be mistaken for an empty queue.
-    static func mayCancel(personalPending: Bool?, businessPending: Bool?) -> Bool {
-        personalPending == false && businessPending == false
+    static func mayCancel(personalPending: Bool?, businessPending: Bool?, deferredPending: Bool? = false) -> Bool {
+        personalPending == false && businessPending == false && deferredPending == false
     }
 }
 
@@ -64,6 +64,8 @@ enum CloudBackgroundScheduler {
             let work = Task { @MainActor in
                 if #available(iOS 18.0, *) { await LockedCaptureImporter.importExisting() }
                 guard !Task.isCancelled else { completion.finish(false); return }
+                let deferredComplete = await DeferredPhotoRecovery.shared.backgroundPass()
+                guard !Task.isCancelled else { completion.finish(false); return }
                 await BusinessLegacyImportCoordinator.shared.stageIfReady()
                 let business = await BusinessArchiveDelivery.shared.drain()
                 // Verify the organization copy before resolving a personal
@@ -73,7 +75,7 @@ enum CloudBackgroundScheduler {
                 if !Task.isCancelled, let business, !business.cleanupCandidates.isEmpty {
                     cleanupSucceeded = (await BusinessCloudOnlyRelease.shared.drain(business.cleanupCandidates))?.pending == 0
                 }
-                completion.finish(!Task.isCancelled && cleanupSucceeded && summary?.needsAttention == false && business?.needsAttention == false)
+                completion.finish(!Task.isCancelled && deferredComplete && cleanupSucceeded && summary?.needsAttention == false && business?.needsAttention == false)
             }
             processing.expirationHandler = {
                 work.cancel()
@@ -94,7 +96,13 @@ enum CloudBackgroundScheduler {
                 return !item.finished || (item.keepDeviceCopy == false && item.deviceCleanupCompleted != true)
             })) ?? true
         } ?? true
-        guard personalPending || businessPending else { return }
+        let deferredPending = (try? DeferredPhotoJournal.documents()).map { journal in
+            (try? journal.ids().contains(where: { id in
+                guard let entry = try? journal.read(id) else { return true }
+                return entry.phase != .delivered && entry.phase != .awaitingProxy
+            })) ?? true
+        } ?? true
+        guard personalPending || businessPending || deferredPending else { return }
         let request = BGProcessingTaskRequest(identifier: identifier)
         request.requiresNetworkConnectivity = true
         request.requiresExternalPower = false
@@ -119,7 +127,14 @@ enum CloudBackgroundScheduler {
                 return !item.finished || (item.keepDeviceCopy == false && item.deviceCleanupCompleted != true)
             })
         }
-        guard CloudBackgroundPolicy.mayCancel(personalPending: personalPending, businessPending: businessPending) else { return }
+        let deferredPending: Bool? = (try? DeferredPhotoJournal.documents()).flatMap { journal in
+            try? journal.ids().contains(where: { id in
+                guard let entry = try? journal.read(id) else { return true }
+                return entry.phase != .delivered && entry.phase != .awaitingProxy
+            })
+        }
+        guard CloudBackgroundPolicy.mayCancel(personalPending: personalPending, businessPending: businessPending,
+                                              deferredPending: deferredPending) else { return }
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
     }
 }

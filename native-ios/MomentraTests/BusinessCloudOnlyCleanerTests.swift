@@ -46,6 +46,15 @@ import XCTest
         return Fixture(root: root, journal: journal, item: item, reference: reference, original: original, stamped: stamped)
     }
 
+    func testDeferredCaptureCannotBeCleanedBeforeFinalDelivery() throws {
+        let f = try fixture()
+        defer { try? FileManager.default.removeItem(at: f.root) }
+        try DeferredPhotoJournal(root: f.root).prepare(id: f.item.id, recipe: Data("owner".utf8), capturedAt: f.item.createdAt)
+        XCTAssertThrowsError(try BusinessCloudOnlyCleaner.validatedDependencies(f.item, root: f.root))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: f.original.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: f.stamped.path))
+    }
+
     func testAfterVerifiedReadbackReleaseCreatesScopedReferenceAndPreservesOtherFiles() throws {
         let f = try fixture()
         defer { try? FileManager.default.removeItem(at: f.root) }

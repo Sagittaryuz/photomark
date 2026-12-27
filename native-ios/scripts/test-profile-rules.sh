@@ -30,6 +30,15 @@ cp Momentra/FrontCameraComparisonLease.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/FrontCameraComparisonLeaseTests.swift "$tmp/Tests/ProfileTests/"
 cp Momentra/FrontCameraDeferredReport.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/FrontCameraDeferredReportTests.swift "$tmp/Tests/ProfileTests/"
+cp Momentra/{DeferredPhotoJournal,DeferredPhotoCoordinator,DeferredPhotoOnce,DeferredPhotoRecipe,DeferredPhotoLocalStore,DeferredPhotoEditPolicy}.swift "$tmp/Sources/Momentra/"
+cp MomentraTests/{DeferredPhotoJournalTests,DeferredPhotoCoordinatorTests,DeferredPhotoOnceTests,DeferredPhotoRecipeTests,DeferredPhotoLocalStoreTests,DeferredPhotoEditPolicyTests,DeferredPhotoBindingTests}.swift "$tmp/Tests/ProfileTests/"
+{
+    echo 'import Foundation'
+    echo 'enum CloudBackgroundPolicy {'
+    sed -n '/^    static func mayCancel(/,/^    }/p' Momentra/CloudBackgroundScheduler.swift
+    echo '}'
+} > "$tmp/Sources/Momentra/CloudBackgroundPolicy.swift"
+cp MomentraTests/DeferredPhotoBackgroundPolicyTests.swift "$tmp/Tests/ProfileTests/"
 # Verify photo information and locale formatting without reading a photo library.
 cp Momentra/{PhotomarkLocalization,GalleryPhotoMetadata}.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/PhotomarkLocalizationTests.swift "$tmp/Tests/ProfileTests/"

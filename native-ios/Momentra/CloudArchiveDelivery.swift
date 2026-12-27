@@ -263,6 +263,9 @@ actor CloudArchiveDelivery {
 
     private func clean(_ item: inout CloudArchiveJournal.Capture, journal: CloudArchiveJournal,
                        original: CloudFileFingerprint, stamped: CloudFileFingerprint) throws {
+        guard !DeferredPhotoJournal(root: journal.root).protectsFromCleanup(item.id) else {
+            throw CocoaError(.fileWriteFileExists)
+        }
         let originalFile = journal.file(item, stamped: false)
         let stampedFile = journal.file(item, stamped: true)
         let files = [(originalFile, original), (stampedFile, stamped)]

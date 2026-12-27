@@ -345,9 +345,14 @@ struct GalleryItem: Identifiable {
 
     @MainActor func input() async throws -> PhotoEditorInput {
         switch source {
-        case .capture(let item): PhotoEditorInput(url: item.url)
-        case .device(let asset): try await DevicePhotoFile.editorInput(asset)
-        case .cloud(let item): try await item.load()
+        case .capture(let item):
+            if !item.isVideo, let id = UUID(uuidString: item.url.deletingPathExtension().lastPathComponent) {
+                let root = item.url.deletingLastPathComponent().deletingLastPathComponent()
+                try await DeferredPhotoRecovery.waitForFinal(captureID: id, root: root)
+            }
+            return PhotoEditorInput(url: item.url)
+        case .device(let asset): return try await DevicePhotoFile.editorInput(asset)
+        case .cloud(let item): return try await item.load()
         }
     }
 
@@ -390,6 +395,7 @@ struct GalleryItem: Identifiable {
         let target = directory.appendingPathComponent(source.lastPathComponent)
         let cacheID = !file.isVideo && file.isProcessed && file.trashedAt == nil
             ? UUID(uuidString: source.deletingPathExtension().lastPathComponent) : nil
+        if let cacheID { try await DeferredPhotoRecovery.waitForFinal(captureID: cacheID, root: root) }
         return try await Task.detached(priority: .userInitiated) { () -> URL? in
             try CloudArchiveJournal(root: root).serializeCleanup {
                 do {

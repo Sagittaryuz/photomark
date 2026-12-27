@@ -34,6 +34,9 @@ final class CloudBackgroundPolicyTests: XCTestCase {
         XCTAssertFalse(CloudBackgroundPolicy.mayCancel(personalPending: false, businessPending: true))
         XCTAssertFalse(CloudBackgroundPolicy.mayCancel(personalPending: nil, businessPending: false))
         XCTAssertFalse(CloudBackgroundPolicy.mayCancel(personalPending: false, businessPending: nil))
+        XCTAssertFalse(CloudBackgroundPolicy.mayCancel(personalPending: false, businessPending: false, deferredPending: true))
+        XCTAssertFalse(CloudBackgroundPolicy.mayCancel(personalPending: false, businessPending: false, deferredPending: nil))
+        XCTAssertTrue(CloudBackgroundPolicy.mayCancel(personalPending: false, businessPending: false, deferredPending: false))
     }
     func testOnlyActionablePhasesNeedScheduling() {
         XCTAssertFalse(CloudBackgroundPolicy.shouldSchedule([]))

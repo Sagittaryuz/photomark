@@ -111,6 +111,24 @@ enum PhotoProfileIndex {
         try update(captureID: captureID, root: root) { $0.localAssetID = assetID }
     }
 
+    /// Deferred captures may resume after a restart; they must never replace a
+    /// binding belonging to a different photo, profile, organization or date.
+    static func bindLocalReviewed(captureID: UUID, assetID: String, profile: CaptureProfileTag,
+                                  captureDate: Date, root: URL) throws {
+        guard !assetID.isEmpty, assetID.utf8.count <= 1024 else { throw CocoaError(.fileWriteInvalidFileName) }
+        lock.lock(); defer { lock.unlock() }
+        let file = try indexDirectory(root: root).appendingPathComponent(captureID.uuidString + ".json")
+        let data = try Data(contentsOf: file)
+        guard data.count <= 16384, var record = try? JSONDecoder().decode(CaptureProfileRecord.self, from: data),
+              record.captureID == captureID, record.profile == profile, record.captureDate == captureDate,
+              record.organizationID == profile.organizationID,
+              record.localAssetID == nil || record.localAssetID == assetID else { throw CocoaError(.fileWriteFileExists) }
+        if record.localAssetID == nil {
+            record.localAssetID = assetID
+            try save(record, to: file)
+        }
+    }
+
     static func cloudKey(owner: String, mediaID: String) -> String {
         let hash = SHA256.hash(data: Data(owner.utf8)).map { String(format: "%02x", $0) }.joined()
         return hash + "|" + mediaID

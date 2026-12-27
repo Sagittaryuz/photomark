@@ -24,7 +24,8 @@ enum OriginalStore {
         let archive = CloudArchiveJournal(root: root)
         try archive.serializeCleanup {
             if let id = UUID(uuidString: item.url.deletingPathExtension().lastPathComponent),
-               archive.hasPendingDelivery(id: id) || BusinessArchiveJournal(root: root).protectsVideoFromTrash(id) {
+               archive.hasPendingDelivery(id: id) || BusinessArchiveJournal(root: root).protectsVideoFromTrash(id) ||
+                DeferredPhotoJournal(root: root).protectsFromCleanup(id) {
                 throw CocoaError(.fileWriteFileExists)
             }
             let key = "\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString)"
@@ -137,6 +138,7 @@ struct CapturePage: View {
     @State private var failed = false
     @State private var loadingPhoto = false
     @State private var retry = 0
+    @State private var contentRevision = 0
     @GestureState private var magnification: CGFloat = 1
 
     var body: some View {
@@ -165,7 +167,13 @@ struct CapturePage: View {
                 else if loadingPhoto && preview != nil { ProgressView() }
             }
         }
-        .task(id: "\(active):\(retry)") {
+        .onReceive(NotificationCenter.default.publisher(for: .momentraDeferredPhotoAvailable)) { notification in
+            guard let result = notification.object as? DeferredPhotoAvailable,
+                  result.file.standardizedFileURL == item.url.standardizedFileURL else { return }
+            preview = nil
+            contentRevision += 1
+        }
+        .task(id: "\(active):\(retry):\(contentRevision)") {
             failed = false
             guard active else { player?.pause(); preview = nil; return }
             if item.isVideo {
@@ -199,6 +207,7 @@ struct Thumbnail: View {
     let url: URL
     let isVideo: Bool
     @State private var image: UIImage?
+    @State private var contentRevision = 0
 
     var body: some View {
         GeometryReader { proxy in
@@ -210,7 +219,12 @@ struct Thumbnail: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
         }
-        .task(id: url) {
+        .onReceive(NotificationCenter.default.publisher(for: .momentraDeferredPhotoAvailable)) { notification in
+            guard let result = notification.object as? DeferredPhotoAvailable,
+                  result.file.standardizedFileURL == url.standardizedFileURL else { return }
+            contentRevision += 1
+        }
+        .task(id: "\(url.path):\(contentRevision)") {
             let file = url
             let video = isVideo
             let thumbnail = await Self.bitmap(file: file, video: video)

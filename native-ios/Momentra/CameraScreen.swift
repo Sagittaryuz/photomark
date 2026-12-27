@@ -1338,6 +1338,13 @@ struct CameraScreen: View {
         }
         .onReceive(camera.stagedPhoto) { showCapturedPhoto($0) }
         .onReceive(camera.completedPhoto) { showProcessedPhoto($0) }
+        .onReceive(NotificationCenter.default.publisher(for: .momentraDeferredPhotoAvailable)) { notification in
+            guard let result = notification.object as? DeferredPhotoAvailable else { return }
+            Task {
+                guard let image = await Thumbnail.bitmap(file: result.file, video: false) else { return }
+                showProcessedPhoto(.init(image: UIImage(cgImage: image), file: result.file, sessionID: result.sessionID))
+            }
+        }
         .onChange(of: reduceMotion) { _, enabled in if enabled { finishPhotoFlight() } }
     }
 
@@ -1558,6 +1565,7 @@ struct CameraScreen: View {
         let localFile = root.appendingPathComponent("Processed", isDirectory: true)
             .appendingPathComponent(file.deletingPathExtension().lastPathComponent + ".jpg")
         let captureID = UUID(uuidString: localFile.deletingPathExtension().lastPathComponent)
+        if let captureID { try await DeferredPhotoRecovery.waitForFinal(captureID: captureID, root: root) }
         if wasStaged {
             // The preview can appear before the stamped file has finished rendering.
             for _ in 0..<60 {
