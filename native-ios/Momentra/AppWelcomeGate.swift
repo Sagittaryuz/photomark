@@ -3,9 +3,9 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.138"
+    static let version = "0.1.142"
     static let items = [
-        "Datas e informações da câmera aparecem em português brasileiro nas telas do Photomark."
+        "A câmera frontal pode usar resolução maior em aparelhos e configurações compatíveis."
     ]
 
     static func items(for version: String) -> [String] {
