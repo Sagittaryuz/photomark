@@ -28,3 +28,19 @@ final class PhotoMetadataTests: XCTestCase {
         XCTAssertNil(gps[kCGImagePropertyGPSAltitude as String])
     }
 }
+
+
+extension PhotoMetadataTests {
+    func testCaptureLocationIsWrittenWithoutAStampAndNilRemainsNil() throws {
+        let location = CLLocation(latitude: -17, longitude: -51)
+        let result = PhotoMetadata.properties(original: [:], snapshot: nil, size: CGSize(width: 400, height: 300),
+                                              locationSource: .capture(location))
+        let gps = try XCTUnwrap(result[kCGImagePropertyGPSDictionary as String] as? [String: Any])
+        XCTAssertEqual(gps[kCGImagePropertyGPSLatitude as String] as? Double, 17)
+        XCTAssertEqual(gps[kCGImagePropertyGPSLongitudeRef as String] as? String, "W")
+        let snapshot = StampSnapshot(capturedAt: .now, gpsEnabled: true, location: location, heading: nil)
+        let disabled = PhotoMetadata.properties(original: [:], snapshot: snapshot, size: CGSize(width: 400, height: 300),
+                                                locationSource: .capture(nil))
+        XCTAssertNil(disabled[kCGImagePropertyGPSDictionary as String])
+    }
+}

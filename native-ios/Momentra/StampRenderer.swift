@@ -1490,7 +1490,7 @@ enum StampRenderer {
         return fits
     }
 
-    static func render(_ data: Data, aspect: PhotoAspect?, snapshot: StampSnapshot?, map: UIImage? = nil, address: String? = nil, style: MomentraPhotoStyle = .natural, adjustments: PhotoStyleAdjustments = .init()) -> Data? {
+    static func render(_ data: Data, aspect: PhotoAspect?, snapshot: StampSnapshot?, map: UIImage? = nil, address: String? = nil, style: MomentraPhotoStyle = .natural, adjustments: PhotoStyleAdjustments = .init(), metadataLocation: PhotoMetadata.LocationSource = .snapshot) -> Data? {
         guard let sourceImage = UIImage(data: data) else { return nil }
         let image = style.apply(to: sourceImage, adjustments: adjustments)
         let sourceSize = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
@@ -1519,7 +1519,7 @@ enum StampRenderer {
         let original = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] ?? [:]
         let output = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
-        let properties = PhotoMetadata.properties(original: original, snapshot: snapshot, size: size)
+        let properties = PhotoMetadata.properties(original: original, snapshot: snapshot, size: size, locationSource: metadataLocation)
         CGImageDestinationAddImage(destination, outputImage, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { return nil }
         return output as Data
@@ -1527,7 +1527,13 @@ enum StampRenderer {
 }
 
 enum PhotoMetadata {
-    static func properties(original: [String: Any], snapshot: StampSnapshot?, size: CGSize) -> [String: Any] {
+    enum LocationSource {
+        case snapshot
+        case capture(CLLocation?)
+    }
+
+    static func properties(original: [String: Any], snapshot: StampSnapshot?, size: CGSize,
+                           locationSource: LocationSource = .snapshot) -> [String: Any] {
         var result: [String: Any] = [
             kCGImagePropertyOrientation as String: 1,
             kCGImagePropertyPixelWidth as String: Int(size.width),
@@ -1552,7 +1558,12 @@ enum PhotoMetadata {
                 kCGImagePropertyIPTCSource as String: "https://momentra-camera.vercel.app/privacidade.html#creditos"
             ]
         }
-        if let location = snapshot?.location, snapshot?.gpsEnabled == true {
+        let capturedLocation: CLLocation?
+        switch locationSource {
+        case .snapshot: capturedLocation = snapshot?.gpsEnabled == true ? snapshot?.location : nil
+        case .capture(let location): capturedLocation = location
+        }
+        if let location = capturedLocation {
             let latitude = location.coordinate.latitude, longitude = location.coordinate.longitude
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")

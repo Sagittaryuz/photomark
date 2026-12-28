@@ -38,6 +38,7 @@ struct OriginalsView: View {
     @State private var projection = GalleryProjection()
     @State private var projectionVersion = 0
     @State private var mapRetryVersion = 0
+    @State private var mapFrameGeneration = 0
     @State private var mapLookup = PhotoProfileLookup()
     @State private var catalogLoaded = false
     @State private var cloudRefresh = 0
@@ -668,13 +669,13 @@ struct OriginalsView: View {
             updateProjection()
             reloadVersion += 1
         }
-        .onChange(of: origin) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
-        .onChange(of: destination) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
-        .onChange(of: uploadFilter) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
-        .onChange(of: profile) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
-        .onChange(of: profileScope) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
-        .onChange(of: historicalScope) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
-        .onChange(of: dateFilter) { _, _ in resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
+        .onChange(of: origin) { _, _ in mapFrameGeneration += 1; resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
+        .onChange(of: destination) { _, _ in mapFrameGeneration += 1; resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
+        .onChange(of: uploadFilter) { _, _ in mapFrameGeneration += 1; resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
+        .onChange(of: profile) { _, _ in mapFrameGeneration += 1; resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
+        .onChange(of: profileScope) { _, _ in mapFrameGeneration += 1; resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
+        .onChange(of: historicalScope) { _, _ in mapFrameGeneration += 1; resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
+        .onChange(of: dateFilter) { _, _ in mapFrameGeneration += 1; resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .task(id: manualRefreshGeneration) {
             guard showsManualRefresh else { return }
             do {
@@ -738,7 +739,7 @@ struct OriginalsView: View {
                               allPrivatePhotos: mapOwnerPhotos,
                               openPrivate: openPrivateMapPhoto,
                               privateThumbnail: { AnyView(ownerImage($0, thumbnail: true)) },
-                              retryLocations: { mapRetryVersion += 1 })
+                              retryLocations: { mapRetryVersion += 1 }, frameGeneration: mapFrameGeneration)
         } else if projection.total == 0 {
             emptyState
                 .contentShape(Rectangle())

@@ -86,3 +86,25 @@ final class GalleryMapWorkTests: XCTestCase {
                           GalleryMapIdentity.displayKey(capture: "same-capture", profile: "legacy", scope: nil, organization: nil, source: "two"))
     }
 }
+
+
+extension GalleryMapWorkTests {
+    func testFramingPrioritizesFilteredPhotosAndRespectsManualMovement() {
+        func decide(_ photos: Bool, _ location: Bool, _ force: Bool = false,
+                    _ moved: Bool = false, _ searched: Bool = false, _ centered: Bool = false,
+                    _ requested: Bool = false) -> GalleryMapFramingPolicy.Action {
+            GalleryMapFramingPolicy.action(hasPhotos: photos, hasUserLocation: location, force: force,
+                positionedByUser: moved, searched: searched, alreadyCentered: centered, pendingRecenter: requested)
+        }
+        XCTAssertEqual(decide(true, true, true), .fitPhotos)
+        XCTAssertEqual(decide(false, true, true), .centerOnUser)
+        XCTAssertEqual(decide(false, false, true), .wait)
+        XCTAssertEqual(decide(false, true), .centerOnUser) // even while other metadata loads
+        XCTAssertEqual(decide(true, true, false, false, false, true), .fitPhotos)
+        XCTAssertEqual(decide(true, true, false, true), .wait)
+        XCTAssertEqual(decide(true, true, false, false, true), .wait)
+        XCTAssertEqual(decide(true, true, true, true, true), .fitPhotos) // filter changed
+        XCTAssertEqual(decide(true, true, false, true, false, true, true), .centerOnUser)
+        XCTAssertEqual(decide(true, false, false, true, false, false, true), .wait)
+    }
+}

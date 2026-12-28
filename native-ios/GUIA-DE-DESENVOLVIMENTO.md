@@ -1,5 +1,11 @@
 # Photomark iOS · Guia de desenvolvimento
 
+
+### Mapa e localização das capturas · 0.1.145 (171)
+
+A versão 170 podia descartar a cópia com GPS ao escolher apenas um dos arquivos de uma captura. O índice agora consulta as variantes com perfil e origem comprovados; registros sem escopo não são associados apenas por UUID. Com Localização ativa, novas fotos guardam uma posição válida e recente no índice e nos metadados mesmo no Padrão sem carimbo. Se a posição não tiver sido registrada anteriormente, ela não é inferida da posição atual. O mapa enquadra as fotos do filtro ao abrir ou alterar o filtro; enquanto não há pontos, usa a posição atual apenas para centralizar a visualização. Uma navegação manual é respeitada até mudar o filtro.
+
+Testes usam apenas coordenadas e capturas sintéticas; compilação e comportamento físico são evidências distintas. Coordenadas antigas sem registro permanecem indisponíveis até surgir uma fonte vinculada com localização.
 ### Mapa de capturas · 0.1.144 (170)
 
 O índice anterior aguardava todas as consultas sequenciais antes de mostrar qualquer localização e podia ser cancelado ao atualizar a galeria. O mapa agora prioriza o filtro atual, publica coordenadas já disponíveis e continua as demais leituras com concorrência limitada. As consultas de nuvem buscam metadados, sem baixar originais. Falhas de leitura oferecem nova tentativa; coordenadas ausentes não são inventadas. O cache novo é separado por perfil, organização e origem/conta, e o índice antigo sem escopo é preservado sem ser reutilizado como prova de identidade.

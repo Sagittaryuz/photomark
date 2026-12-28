@@ -22,6 +22,25 @@ cp Momentra/GalleryMotion.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/CameraGallerySwipeTests.swift "$tmp/Tests/ProfileTests/"
 cp Momentra/GalleryMapWork.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/GalleryMapWorkTests.swift "$tmp/Tests/ProfileTests/"
+cp Momentra/CapturePhotoLocation.swift "$tmp/Sources/Momentra/"
+cp MomentraTests/CapturePhotoLocationTests.swift "$tmp/Tests/ProfileTests/"
+{
+    echo 'import Foundation'
+    echo 'import CoreLocation'
+    echo 'import CoreGraphics'
+    echo 'import ImageIO'
+    sed -n '/^enum PhotoMetadata {/,/^enum StampAddress {/{ /enum StampAddress {/!p; }' Momentra/StampRenderer.swift
+} > "$tmp/Sources/Momentra/PhotoMetadata.swift"
+cat > "$tmp/Sources/Momentra/PhotoMetadataStubs.swift" <<'SWIFT'
+import CoreLocation
+struct PhotoMetadataLayout { var showsInformation = false }
+struct StampSnapshot { let gpsEnabled: Bool; let location: CLLocation?; let forecast: String?; let layout: PhotoMetadataLayout }
+SWIFT
+{
+    echo 'import MapKit'
+    sed -n '/^enum GalleryMapFraming {/,/^\/\/\/ The source/{ /^\/\/\/ The source/!p; }' Momentra/GalleryCaptureMap.swift
+} > "$tmp/Sources/Momentra/GalleryMapFraming.swift"
+cp scripts/{MapCaptureLocationMacTests,MapFramingMacTests}.swift "$tmp/Tests/ProfileTests/"
 sed '/^#if canImport(AVFoundation)/,$d' Momentra/PhotoResolution.swift > "$tmp/Sources/Momentra/PhotoResolution.swift"
 cp MomentraTests/PhotoResolutionTests.swift "$tmp/Tests/ProfileTests/"
 cp Momentra/FrontCameraProbe.swift "$tmp/Sources/Momentra/"

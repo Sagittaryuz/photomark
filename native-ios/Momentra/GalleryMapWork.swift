@@ -63,3 +63,19 @@ enum GalleryMapIdentity {
         }
     }
 }
+
+
+/// Filter changes frame its photos; a manual pan/search is respected until then.
+enum GalleryMapFramingPolicy {
+    enum Action: Equatable { case fitPhotos, centerOnUser, wait }
+
+    static func action(hasPhotos: Bool, hasUserLocation: Bool, force: Bool,
+                       positionedByUser: Bool, searched: Bool, alreadyCentered: Bool,
+                       pendingRecenter: Bool) -> Action {
+        if pendingRecenter { return hasUserLocation ? .centerOnUser : .wait }
+        if !force && (positionedByUser || searched) { return .wait }
+        if hasPhotos { return .fitPhotos }
+        if hasUserLocation && (force || !alreadyCentered) { return .centerOnUser }
+        return .wait
+    }
+}

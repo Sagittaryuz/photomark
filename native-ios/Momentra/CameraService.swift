@@ -1,5 +1,6 @@
 import AVFoundation
 import Combine
+import CoreLocation
 import Photos
 import SwiftUI
 import ImageIO
@@ -30,6 +31,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         let capturedAt: Date
         let requestedUptime: TimeInterval
         let snapshot: StampSnapshot?
+        let captureLocation: CLLocation?
         let aspect: PhotoAspect
         let style: MomentraPhotoStyle
         let styleAdjustments: PhotoStyleAdjustments
@@ -287,7 +289,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         return true
     }
 
-    func capture(snapshot: StampSnapshot?, aspect: PhotoAspect, saveToPhotos: Bool, style: MomentraPhotoStyle = .natural, styleAdjustments: PhotoStyleAdjustments = .init(), profile: CaptureProfileTag? = nil, archivePlan: CloudDeliveryPlan? = nil, businessTarget: BusinessCaptureTarget? = nil, sessionID: UUID? = nil, mirrorFrontPhoto: Bool = false) {
+    func capture(snapshot: StampSnapshot?, captureLocation: CLLocation?, aspect: PhotoAspect, saveToPhotos: Bool, style: MomentraPhotoStyle = .natural, styleAdjustments: PhotoStyleAdjustments = .init(), profile: CaptureProfileTag? = nil, archivePlan: CloudDeliveryPlan? = nil, businessTarget: BusinessCaptureTarget? = nil, sessionID: UUID? = nil, mirrorFrontPhoto: Bool = false) {
         guard canStartPhoto() else { return }
         isCapturing = true
         let requestedUptime = ProcessInfo.processInfo.systemUptime
@@ -312,7 +314,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             }
 #endif
             self.pendingPhoto = PhotoRequest(settingsID: settings.uniqueID, id: UUID(), capturedAt: capturedAt,
-                                             requestedUptime: requestedUptime, snapshot: snapshot, aspect: aspect, style: style, styleAdjustments: styleAdjustments, saveToPhotos: saveToPhotos,
+                                             requestedUptime: requestedUptime, snapshot: snapshot, captureLocation: captureLocation, aspect: aspect, style: style, styleAdjustments: styleAdjustments, saveToPhotos: saveToPhotos,
                                              profile: profile, archivePlan: archivePlan, businessTarget: businessTarget, sessionID: sessionID)
             self.applyCaptureRotation(to: connection)
             if connection.isVideoMirroringSupported {
@@ -791,7 +793,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             }
         }
         if let profile = request.profile {
-            do { try PhotoProfileIndex.register(captureID: request.id, profile: profile, captureDate: request.capturedAt, location: request.snapshot?.location) }
+            do { try PhotoProfileIndex.register(captureID: request.id, profile: profile, captureDate: request.capturedAt, location: request.captureLocation) }
             catch { report("A foto foi salva, mas não foi possível associá-la ao perfil.") }
         }
         NotificationCenter.default.post(name: .momentraLocalCaptureChanged, object: nil)
@@ -831,7 +833,8 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         }
         guard let data = try? Data(contentsOf: staged.original, options: .mappedIfSafe),
               let rendered = StampRenderer.render(data, aspect: request.aspect, snapshot: snapshot,
-                                                   map: map, address: address, style: request.style, adjustments: request.styleAdjustments) else {
+                                                   map: map, address: address, style: request.style, adjustments: request.styleAdjustments,
+                                                   metadataLocation: .capture(request.captureLocation)) else {
             report("Não foi possível compor a foto. O original está disponível em Capturas.")
             finishPhotoWork()
             return
@@ -898,6 +901,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             var createdAssetID: String?
             PHPhotoLibrary.shared().performChanges({
                 let creation = PHAssetCreationRequest.forAsset()
+                creation.location = request.captureLocation
                 creation.addResource(with: .photo, fileURL: processed, options: nil)
                 createdAssetID = creation.placeholderForCreatedAsset?.localIdentifier
             }) { success, _ in

@@ -154,3 +154,51 @@ final class GalleryMapStoreMacTests: XCTestCase {
         XCTAssertEqual(Set(result.map(\.id)), Set([processed.id, company.id]))
     }
 }
+
+
+extension GalleryMapStoreMacTests {
+    @MainActor func testSixCapturesUseLocationFromTheirVerifiedPhotoCopyInEitherOrder() async {
+        let profile = CaptureProfileTag(id: UUID(), name: "Synthetic", scope: "local")
+        var items: [GalleryItem] = []
+        for index in 0..<6 {
+            let capture = UUID()
+            let stored = GalleryItem(id: "processed-\(index)", source: .device(.init(location: CLLocation(latitude: -17, longitude: -51))), profile: profile, captureIDForUpload: capture)
+            let raw = GalleryItem(id: "original-\(index)", source: .capture(.init(url: URL(fileURLWithPath: "/original-\(index).jpg"))), profile: profile, captureIDForUpload: capture)
+            XCTAssertEqual(stored.mapRecordKey, raw.mapRecordKey)
+            items.append(contentsOf: [stored, raw])
+        }
+        for order in [items, Array(items.reversed())] {
+            let store = GalleryMapStore(cacheFile: nil)
+            await store.prepare(items: order, priorityKeys: Set(items.map(\.mapRecordKey)), lookup: PhotoProfileLookup())
+            XCTAssertEqual(store.records.count, 6)
+        }
+    }
+
+    @MainActor func testUnscopedCopiesAreNotJoinedByCaptureIdentifierAlone() async {
+        let id = UUID()
+        let gps = GalleryItem(id: "gps", source: .device(.init(location: CLLocation(latitude: -17, longitude: -51))), captureIDForUpload: id)
+        let unknown = GalleryItem(id: "unknown", source: .capture(.init(url: URL(fileURLWithPath: "/unknown.jpg"))), captureIDForUpload: id)
+        XCTAssertNotEqual(gps.mapRecordKey, unknown.mapRecordKey)
+        let store = GalleryMapStore(cacheFile: nil)
+        await store.prepare(items: [gps, unknown], lookup: PhotoProfileLookup())
+        XCTAssertEqual(store.records.map(\.id), [gps.mapRecordKey])
+        XCTAssertFalse(store.records.contains { $0.id == unknown.mapRecordKey })
+    }
+}
+
+
+extension GalleryMapStoreMacTests {
+    @MainActor func testSameCaptureIDNeverMovesLocationBetweenPersonalAndOrganization() async {
+        let capture = UUID(), profileID = UUID()
+        let personal = CaptureProfileTag(id: profileID, name: "Personal", scope: "local")
+        let company = CaptureProfileTag(id: profileID, name: "Business", organizationID: profileID, scope: "organization")
+        let withoutGPS = GalleryItem(id: "personal", source: .capture(.init(url: URL(fileURLWithPath: "/personal.jpg"))),
+                                     profile: personal, captureIDForUpload: capture)
+        let withGPS = GalleryItem(id: "company", source: .device(.init(location: CLLocation(latitude: -17, longitude: -51))),
+                                  profile: company, captureIDForUpload: capture)
+        let store = GalleryMapStore(cacheFile: nil)
+        await store.prepare(items: [withoutGPS, withGPS], lookup: PhotoProfileLookup())
+        XCTAssertEqual(store.records.map(\.id), [withGPS.mapRecordKey])
+        XCTAssertNotEqual(withoutGPS.mapRecordKey, withGPS.mapRecordKey)
+    }
+}

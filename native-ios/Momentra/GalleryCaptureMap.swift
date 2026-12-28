@@ -86,6 +86,8 @@ struct GalleryCaptureMap: View {
     var openPrivate: (GalleryOwnerPhoto) -> Void = { _ in }
     var privateThumbnail: (GalleryOwnerPhoto) -> AnyView = { _ in AnyView(Color.black) }
     var retryLocations: () -> Void = {}
+    var frameGeneration = 0
+    @AppStorage("native.gps.enabled") private var captureLocationEnabled = false
     @StateObject private var currentLocation = LocationService()
     @State private var position: MapCameraPosition = .automatic
     @State private var centeredOnCurrentLocation = false
@@ -289,7 +291,9 @@ struct GalleryCaptureMap: View {
                     .background(.regularMaterial, in: Capsule())
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             } else if markers.isEmpty {
-                Text(photos.isEmpty && privatePhotos.isEmpty ? "Nenhuma foto para os filtros selecionados." : "Nenhuma captura com localização disponível.")
+                Text(photos.isEmpty && privatePhotos.isEmpty ? "Nenhuma foto para os filtros selecionados." :
+                    captureLocationEnabled ? "Nenhuma captura com localização disponível." :
+                    "Nenhuma captura com localização disponível. Ative Localização nas opções da câmera para as próximas fotos.")
                     .font(.footnote).padding(12)
                     .background(.regularMaterial, in: Capsule())
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
@@ -308,26 +312,26 @@ struct GalleryCaptureMap: View {
             searchedLocation = false
             centeredOnCurrentLocation = false
             pendingRecenter = false
-            fit(markers)
+            reframe(force: true)
             if locatesUser { currentLocation.setEnabled(true) }
         }
         .onChange(of: items.map(\.mapRecordKey)) { _, _ in
             nearbyRegion = nil
+            reframe()
+        }
+        .onChange(of: frameGeneration) { _, _ in
             // A new filter explicitly replaces any previous search or manual framing.
             searchedLocation = false
             centeredOnCurrentLocation = false
             pendingRecenter = false
-            if clusters.isEmpty {
-                if let location = currentLocation.location { recenter(on: location) }
-                else { position = .automatic }
-            } else { fit(clusters) }
+            reframe(force: true)
         }
         .onChange(of: privatePhotos.map(\.id)) { _, _ in
             coincidentPhotos = nil
             pendingPhoto = nil
         }
         .onChange(of: markers.map { "\($0.id):\($0.coordinate.latitude):\($0.coordinate.longitude)" }) { _, _ in
-            if !searchedLocation && !position.positionedByUser { fit(clusters) }
+            reframe()
         }
         .onDisappear { pressTask?.cancel(); currentLocation.setEnabled(false) }
         .sheet(isPresented: $searching) {
@@ -364,9 +368,25 @@ struct GalleryCaptureMap: View {
             }
         }
         .onChange(of: currentLocation.location?.timestamp) { _, _ in
-            guard let location = currentLocation.location else { return }
-            guard pendingRecenter || (!searchedLocation && clusters.isEmpty && !store.loading && !centeredOnCurrentLocation && !position.positionedByUser) else { return }
-            recenter(on: location)
+            if pendingRecenter || clusters.isEmpty { reframe() }
+        }
+    }
+
+    private func reframe(force: Bool = false) {
+        let markers = clusters
+        let location = currentLocation.location
+        let action = GalleryMapFramingPolicy.action(hasPhotos: !markers.isEmpty,
+            hasUserLocation: location != nil, force: force,
+            positionedByUser: position.positionedByUser, searched: searchedLocation,
+            alreadyCentered: centeredOnCurrentLocation, pendingRecenter: pendingRecenter)
+        switch action {
+        case .fitPhotos: fit(markers)
+        case .centerOnUser:
+            if let location { recenter(on: location) }
+        case .wait:
+            if force && markers.isEmpty && location == nil && locatesUser {
+                position = .userLocation(followsHeading: false, fallback: .automatic)
+            }
         }
     }
 

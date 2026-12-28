@@ -2181,11 +2181,13 @@ struct CameraScreen: View {
                 expectsPersonalQueue: devicePolicy.expectsPersonalQueue,
                 expectsPhotoLibraryCopy: devicePolicy.expectsPhotoLibraryCopy)
         } else { target = nil; photoLibraryCopy = effectiveLocalStorage }
-        let snapshot = activeStampEnabled ? makeSnapshot(at: Date()) : nil
+        let captureDate = Date()
+        let snapshot = activeStampEnabled ? makeSnapshot(at: captureDate) : nil
+        let captureLocation = CapturePhotoLocation.selected(location.location, gpsEnabled: gpsEnabled, at: captureDate)
         let archivePlan: CloudDeliveryPlan?
         if let target { archivePlan = businessPersonalArchivePlan(target: target) }
         else { archivePlan = currentArchivePlan }
-        camera.capture(snapshot: snapshot, aspect: PhotoAspect(rawValue: photoAspect) ?? .standard,
+        camera.capture(snapshot: snapshot, captureLocation: captureLocation, aspect: PhotoAspect(rawValue: photoAspect) ?? .standard,
                        saveToPhotos: photoLibraryCopy,
                        style: MomentraPhotoStyle(rawValue: photoStyle) ?? .natural,
                        styleAdjustments: PhotoStyleAdjustments(tone: styleTone, color: styleColor, palette: stylePalette),

@@ -11,14 +11,21 @@ extension GalleryItem {
         }
     }
 
+    private var mapCaptureIdentity: String {
+        guard let tag = profile, let capture = captureIDForUpload,
+              (tag.scope == "local" && tag.organizationID == nil ||
+               tag.scope == "organization" && tag.organizationID == tag.id) else { return storageID }
+        return capture.uuidString
+    }
+
     var mapRecordKey: String {
-        return GalleryMapIdentity.key(capture: captureIDForUpload?.uuidString ?? storageID,
+        return GalleryMapIdentity.key(capture: mapCaptureIdentity,
             profile: profile?.id.uuidString, scope: profile?.scope,
             organization: profile?.organizationID?.uuidString, source: mapSourceScope)
     }
 
     var mapDisplayKey: String {
-        GalleryMapIdentity.displayKey(capture: captureIDForUpload?.uuidString ?? storageID,
+        GalleryMapIdentity.displayKey(capture: mapCaptureIdentity,
             profile: profile?.id.uuidString, scope: profile?.scope,
             organization: profile?.organizationID?.uuidString, source: mapSourceScope)
     }
@@ -94,11 +101,30 @@ private actor GalleryMapCache {
         }
         guard !items.isEmpty else { return }
 
-        var seen = Set<String>()
-        let photos = items.reversed().filter { !$0.isVideo && seen.insert($0.mapRecordKey).inserted }
-        let ordered = photos.filter { priorityKeys.contains($0.mapRecordKey) } +
-                      photos.filter { !priorityKeys.contains($0.mapRecordKey) }
-        failedKeys.subtract(ordered.map(\.mapRecordKey))
+        // Original and processed variants can have the same scoped identity but
+        // different metadata. Keep every proven variant as a location source.
+        // Unscoped captures are deliberately not joined by UUID alone.
+        var photos: [(item: GalleryItem, sources: [GalleryItem.Source])] = []
+        var offsets: [String: Int] = [:]
+        for item in items.reversed() where !item.isVideo {
+            let key = item.mapRecordKey
+            if let index = offsets[key] {
+                let prior = photos[index].item
+                if let tag = item.profile, let oldTag = prior.profile,
+                   let capture = item.captureIDForUpload, capture == prior.captureIDForUpload,
+                   tag.id == oldTag.id, tag.scope == oldTag.scope, tag.organizationID == oldTag.organizationID,
+                   (tag.scope == "local" && tag.organizationID == nil ||
+                    tag.scope == "organization" && tag.organizationID == tag.id) {
+                    photos[index].sources.append(contentsOf: [item.source] + item.copies)
+                }
+            } else {
+                offsets[key] = photos.count
+                photos.append((item, [item.source] + item.copies))
+            }
+        }
+        let ordered = photos.filter { priorityKeys.contains($0.item.mapRecordKey) } +
+                      photos.filter { !priorityKeys.contains($0.item.mapRecordKey) }
+        failedKeys.subtract(ordered.map { $0.item.mapRecordKey })
         let lookup: PhotoProfileLookup
         if let suppliedLookup { lookup = suppliedLookup }
         else { lookup = await Task.detached(priority: .utility) { PhotoProfileIndex.load() }.value }
@@ -110,10 +136,11 @@ private actor GalleryMapCache {
         var cloud: [(String, [GalleryCloudItem])] = []
         var visiblePending = priorityKeys
         var changed = false
-        for item in ordered {
+        for group in ordered {
+            let item = group.item
             let key = item.mapRecordKey
             if known[key] != nil { visiblePending.remove(key); continue }
-            let sources = [item.source] + item.copies
+            let sources = group.sources
             var point: CLLocationCoordinate2D?
             if let id = item.captureIDForUpload, let tag = item.profile, let recorded = lookup.captures[id],
                tag.id == recorded.id, tag.scope == recorded.scope, tag.organizationID == recorded.organizationID {
