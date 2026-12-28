@@ -10,11 +10,14 @@ struct GalleryFileInformation {
 }
 struct MapFixtureProvider { let rawValue = "google" }
 struct MapFixtureDestination { let accountHash: String }
+struct MapFixtureCatalogEntry { let revision: String? }
 struct GalleryCloudItem {
     let account: String
     let read: @MainActor () async throws -> CLLocationCoordinate2D?
+    var revision: String? = nil
     var provider: MapFixtureProvider { .init() }
     var destination: MapFixtureDestination { .init(accountHash: account) }
+    var catalogEntry: MapFixtureCatalogEntry { .init(revision: revision) }
     @MainActor func mapLocation() async throws -> CLLocationCoordinate2D? { try await read() }
 }
 struct GalleryItem {

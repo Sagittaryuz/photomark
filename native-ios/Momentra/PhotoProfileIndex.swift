@@ -30,6 +30,7 @@ struct PhotoProfileLookup {
     var assetCaptures: [String: UUID] = [:]
     var cloud: [String: CaptureProfileTag] = [:]
     var locations: [UUID: CLLocationCoordinate2D] = [:]
+    var verifiedArchiveCopies: [String: UUID] = [:]
 }
 
 /// Association metadata is stored separately and never printed into the image.
@@ -188,6 +189,8 @@ enum PhotoProfileIndex {
             }
             for id in record.cloudMediaIDs { lookup.cloud[id] = displayProfile }
         }
+        let journal = CloudArchiveJournal(root: directory.deletingLastPathComponent())
+        lookup.verifiedArchiveCopies = (try? journal.verifiedCopyIndex()) ?? [:]
         return lookup
     }
 

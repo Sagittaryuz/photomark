@@ -364,7 +364,7 @@ struct OriginalsView: View {
         }
         let revalidating = archiveScope?.sharesScope(with: loadedArchive) == true &&
             request?.canRetain(loadedArchive) != true
-        return MomentraGalleryDetail(items: items, initialID: initialID, archive: archive,
+        return MomentraGalleryDetail(items: items, initialID: initialID, archive: archive, mapStore: mapStore,
                                   revalidatingPrivateArchive: revalidating, explainsReadOnlyArchive: tab == .map,
                                   profiles: stampProfiles.availableProfiles, activeProfileID: stampProfiles.selected.id,
                                   isFavorite: isFavorite, favorite: toggleFavorite,
@@ -1339,7 +1339,8 @@ struct OriginalsView: View {
     }
 
     private func galleryItem(_ cloud: GalleryCloudItem, lookup: PhotoProfileLookup) -> GalleryItem {
-        GalleryItem(source: .cloud(cloud), date: cloud.captureDate(lookup: lookup), profile: cloud.profileTag(lookup: lookup))
+        GalleryItem(source: .cloud(cloud), date: cloud.captureDate(lookup: lookup),
+                    profile: cloud.profileTag(lookup: lookup), verifiedCloudCopy: cloud.hasVerifiedCopy(lookup: lookup))
     }
 
     private func applyCloud(_ results: [GalleryItem], trash: Bool) {
@@ -1374,7 +1375,8 @@ struct OriginalsView: View {
     }
 
     private func toggleFavorite(_ item: GalleryItem) async throws {
-        if let identity = item.photoIdentity {
+        if item.photoIdentity != nil {
+            let identity = item.id
             let excluded = "unfavorite/" + identity
             var keys = Self.decode(captureFavorites)
             if isFavorite(item) {

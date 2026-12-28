@@ -10,6 +10,24 @@ struct GalleryMapRecord: Codable, Equatable, Sendable {
     }
 }
 
+/// The information panel and map use the same scoped point when available.
+enum GalleryInformationLocation {
+    static func resolve(indexed: GalleryMapRecord?, latitude: Double?, longitude: Double?) -> GalleryMapRecord? {
+        if let indexed, indexed.hasValidCoordinate { return indexed }
+        guard let latitude, let longitude else { return nil }
+        let embedded = GalleryMapRecord(id: "embedded", latitude: latitude, longitude: longitude)
+        return embedded.hasValidCoordinate ? embedded : nil
+    }
+
+    static func label(_ location: GalleryMapRecord) -> String {
+        let style = FloatingPointFormatStyle<Double>.number.locale(Locale(identifier: "pt_BR"))
+            .precision(.fractionLength(6))
+        let latitude = abs(location.latitude).formatted(style)
+        let longitude = abs(location.longitude).formatted(style)
+        return "\(latitude)° \(location.latitude < 0 ? "S" : "N") · \(longitude)° \(location.longitude < 0 ? "W" : "E")"
+    }
+}
+
 /// A capture identifier is not a profile or account identity on its own.
 enum GalleryMapIdentity {
     static func key(capture: String, profile: String?, scope: String?, organization: String?, source: String) -> String {

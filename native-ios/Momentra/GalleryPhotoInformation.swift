@@ -7,6 +7,7 @@ struct GalleryPhotoInformation<Controls: View>: View {
     let origin: String
     let profile: CaptureProfileTag?
     let allowsExternalSearch: Bool
+    let indexedLocation: GalleryMapRecord?
     let failed: Bool
     let retry: () -> Void
     @ViewBuilder let controls: () -> Controls
@@ -69,9 +70,9 @@ struct GalleryPhotoInformation<Controls: View>: View {
                         }
                     }
                 }
-                if let info = photo?.details {
-                    if let location = info.coordinates, let latitude = info.latitude, let longitude = info.longitude {
-                        let center = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+                if let location = GalleryInformationLocation.resolve(indexed: indexedLocation,
+                    latitude: photo?.details.latitude, longitude: photo?.details.longitude) {
+                        let center = CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude)
                         let region = MKCoordinateRegion(center: center, latitudinalMeters: 900, longitudinalMeters: 900)
                         card {
                             Map(initialPosition: .region(region), interactionModes: []) {
@@ -80,9 +81,10 @@ struct GalleryPhotoInformation<Controls: View>: View {
                             .frame(height: 145)
                             .clipShape(.rect(cornerRadius: 12))
                             .accessibilityHidden(true)
-                            Label(location, systemImage: "mappin.and.ellipse").font(.footnote)
+                            Label(GalleryInformationLocation.label(location), systemImage: "mappin.and.ellipse").font(.footnote)
                         }
-                    }
+                }
+                if let info = photo?.details {
                     if let keywords = info.keywords { card { Label(keywords, systemImage: "tag") } }
                 } else if failed {
                     Button("Tentar abrir novamente", action: retry).buttonStyle(.bordered)

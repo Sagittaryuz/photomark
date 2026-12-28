@@ -40,6 +40,11 @@ struct GalleryItem: Identifiable {
     let profile: CaptureProfileTag?
     var deviceCaptureID: UUID? = nil
     var copies: [Source] = []
+    /// True only for an exact provider/account/file receipt in the local journal.
+    var verifiedCloudCopy = false
+    /// Older favorite keys did not include the profile. Never apply one to an
+    /// identity that is now represented by more than one independent row.
+    var allowsLegacyFavorite = true
 
     struct StorageBadge: Identifiable {
         let id: String
@@ -71,7 +76,21 @@ struct GalleryItem: Identifiable {
         return captureID.map { "photo/\($0.uuidString)/\(variant)" }
     }
 
-    var id: String { photoIdentity ?? storageID }
+    var scopedPhotoIdentity: String? {
+        guard let photoIdentity, let profile,
+              (profile.scope == "local" && profile.organizationID == nil ||
+               profile.scope == "organization" && profile.organizationID == profile.id) else { return nil }
+        switch source {
+        case .capture: break
+        case .device: guard deviceCaptureID != nil else { return nil }
+        case .cloud: guard verifiedCloudCopy else { return nil }
+        }
+        let scope = profile.scope ?? ""
+        let organization = profile.organizationID?.uuidString ?? ""
+        return "profile/\(scope)/\(organization)/\(profile.id.uuidString)/\(photoIdentity)"
+    }
+
+    var id: String { scopedPhotoIdentity ?? storageID }
 
     var captureIDForUpload: UUID? {
         switch source {
@@ -89,7 +108,7 @@ struct GalleryItem: Identifiable {
             guard case .cloud(let a) = old.source, case .cloud(let b) = new.source else { return false }
             return a.destination == b.destination && a.catalogEntry == b.catalogEntry &&
                 a.accountLabel == b.accountLabel && a.trashedAt == b.trashedAt && a.canRestore == b.canRestore &&
-                old.date == new.date && old.profile == new.profile
+                old.date == new.date && old.profile == new.profile && old.verifiedCloudCopy == new.verifiedCloudCopy
         }
     }
 
@@ -139,6 +158,10 @@ struct GalleryItem: Identifiable {
     static func grouped(_ items: [GalleryItem], origin: GalleryOrigin?, profile: UUID?,
                         destination: CloudDeliveryPlan.Destination? = nil, profileScope: String? = nil,
                         requiresKnownScope: Bool = false) -> [GalleryItem] {
+        let legacyCandidates = Dictionary(grouping: items.filter { $0.photoIdentity != nil }, by: { $0.photoIdentity! })
+        let ambiguousLegacy = Set(legacyCandidates.compactMap { key, values in
+            Set(values.map(\.id)).count > 1 ? key : nil
+        })
         func matches(_ item: GalleryItem) -> Bool {
             guard let tag = item.profile else { return profile == nil }
             return GalleryProfileVisibility.matches(id: tag.id, scope: tag.scope, organizationID: tag.organizationID,
@@ -160,10 +183,16 @@ struct GalleryItem: Identifiable {
                       return cloud.destination == destination
                   }) else { return nil }
             var unique = Set([primary.storageID])
-            guard copies.count > 1 else { return primary }
+            let allowsLegacy = primary.photoIdentity.map { !ambiguousLegacy.contains($0) } ?? true
+            guard copies.count > 1 else {
+                var single = primary
+                single.allowsLegacyFavorite = allowsLegacy
+                return single
+            }
             return GalleryItem(source: primary.source, date: copies.compactMap(\.date).first,
-                               profile: copies.compactMap(\.profile).first, deviceCaptureID: primary.deviceCaptureID,
-                               copies: copies.compactMap { unique.insert($0.storageID).inserted ? $0.source : nil })
+                               profile: primary.profile, deviceCaptureID: primary.deviceCaptureID,
+                               copies: copies.compactMap { unique.insert($0.storageID).inserted ? $0.source : nil },
+                               verifiedCloudCopy: primary.verifiedCloudCopy, allowsLegacyFavorite: allowsLegacy)
         }
     }
 
@@ -243,7 +272,11 @@ struct GalleryItem: Identifiable {
     }
 
     func isFavorite(in captures: Set<String>, cloud: Set<String>, device: [String: Bool]) -> Bool {
-        if let photoIdentity {
+        if photoIdentity != nil {
+            if captures.contains("unfavorite/" + id) { return false }
+            if captures.contains(id) { return true }
+        }
+        if allowsLegacyFavorite, let photoIdentity {
             if captures.contains("unfavorite/" + photoIdentity) { return false }
             if captures.contains(photoIdentity) { return true }
         }

@@ -393,6 +393,7 @@ private struct LockedCameraScreen: View {
             contextLoaded: contextLoaded, openingApplication: openingApplication,
             showingOptions: showOptions) else { return }
         camera.capture(directory: session.sessionContentURL, context: context, location: location.location,
+                       gpsEnabled: rawContext?.gpsEnabled == true,
                        heading: location.heading, aspect: aspect, flash: flash, mirrorFrontPhoto: mirrorFrontPhoto)
     }
 }

@@ -731,6 +731,15 @@ struct CameraScreen: View {
                 }
                 VStack(spacing: 0) {
                     cameraHeader
+                    if gpsEnabled && !camera.isRecording {
+                        let status = CapturePhotoLocation.status(location.location, gpsEnabled: true, at: Date())
+                        if status == .unavailable || status == .approximate {
+                            Text(status == .unavailable ? "Localização indisponível para a foto" : "Localização aproximada para a foto")
+                                .font(.caption2.weight(.medium)).padding(6)
+                                .background(.black.opacity(0.75), in: Capsule())
+                                .accessibilityIdentifier("camera.location.status")
+                        }
+                    }
                     if camera.processingPhotos > 0 && !camera.isRecording {
                         Text(camera.processingPhotos == 1 ? "Processando foto…" : "Processando \(camera.processingPhotos) fotos…")
                             .font(.caption).padding(8).background(.black.opacity(0.65), in: Capsule())

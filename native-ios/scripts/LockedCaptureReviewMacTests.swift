@@ -6,6 +6,54 @@ import XCTest
 @testable import Momentra
 
 final class LockedCaptureReviewMacTests: XCTestCase {
+    func testOnlyAnExactVerifiedAccountAndFileReceiptEstablishesACopy() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let journal = CloudArchiveJournal(root: root)
+        let account = try XCTUnwrap(CloudDeliveryPlan.Destination(provider: .googleDrive,
+            accountHash: String(repeating: "a", count: 64)))
+        let other = try XCTUnwrap(CloudDeliveryPlan.Destination(provider: .googleDrive,
+            accountHash: String(repeating: "b", count: 64)))
+        let profile = CaptureProfileTag(id: UUID(), name: "Pessoal", scope: "local")
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        func record(_ id: UUID, verified: Bool) throws {
+            try PhotoProfileIndex.register(captureID: id, profile: profile, captureDate: date, root: root)
+            let plan = try XCTUnwrap(CloudDeliveryPlan(keepLocal: true, destinations: [account], keepOriginal: false))
+            try journal.enqueue(id: id, date: date, originalExtension: "jpg", plan: plan, profile: profile)
+            var item = try journal.read(id)
+            let fingerprint = CloudFileFingerprint(byteCount: 4, sha256: String(repeating: "a", count: 64))
+            item.original = fingerprint; item.stamped = fingerprint
+            if verified { item.plan.confirm(destination: account, originalID: nil, stampedID: "file-id") }
+            try journal.write(item)
+        }
+        let first = UUID(), pending = UUID()
+        try record(first, verified: true)
+        try record(pending, verified: false)
+        let firstKey = "\(account.provider.rawValue)/\(account.accountHash)/file-id"
+        let otherKey = "\(other.provider.rawValue)/\(other.accountHash)/file-id"
+        XCTAssertEqual(PhotoProfileIndex.load(root: root).verifiedArchiveCopies[firstKey], first)
+        XCTAssertNil(PhotoProfileIndex.load(root: root).verifiedArchiveCopies[otherKey])
+        try record(UUID(), verified: true)
+        XCTAssertNil(PhotoProfileIndex.load(root: root).verifiedArchiveCopies[firstKey])
+    }
+
+    func testVerifiedUnstampedCaptureIndexesOnlyItsRecordedLocation() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID(), profile = UUID(), date = Date(timeIntervalSince1970: 1_700_000_000)
+        let metadata = LockedCaptureMetadata(captureID: id, capturedAt: date, profileID: profile,
+            profileName: "Padrão", cloudOwnerHash: nil, profileScope: "local",
+            location: .init(latitude: -17, longitude: -51, accuracy: 12, timestamp: date))
+        try LockedCaptureProfileIndex.register(metadata, root: root)
+        try LockedCaptureProfileIndex.register(metadata, root: root)
+        let saved = PhotoProfileIndex.load(root: root)
+        XCTAssertEqual(saved.captures[id]?.scope, "local")
+        XCTAssertEqual(saved.locations[id]?.latitude, -17)
+        XCTAssertEqual(saved.locations[id]?.longitude, -51)
+        XCTAssertTrue(try CloudArchiveJournal(root: root).ids().isEmpty)
+        XCTAssertTrue(try BusinessArchiveJournal(root: root).ids().isEmpty)
+    }
+
     func testLockedReviewNeverFallsBackToUnconfirmedEmbeddedLocation() {
         var reads = 0
         let missing: Int? = CaptureLocationPolicy.resolve(confirmed: nil, allowEmbedded: false) {

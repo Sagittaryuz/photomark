@@ -230,6 +230,28 @@ final class LockedCaptureMetadataTests: XCTestCase {
         XCTAssertTrue(PhotoProfileIndex.permitsPersonalBatch(captureID: id, profileID: profileID, requireRecord: true, root: root))
     }
 
+    func testVerifiedUnstampedLockedCaptureKeepsItsRecordedLocationInIndex() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let session = base.appendingPathComponent("session"), root = base.appendingPathComponent("app")
+        let metadataDir = session.appendingPathComponent("Metadata")
+        try FileManager.default.createDirectory(at: metadataDir, withIntermediateDirectories: true)
+        let date = Date(timeIntervalSince1970: 1_700_000_000), id = UUID(), profileID = UUID()
+        let name = id.uuidString + ".jpg"
+        try Data("synthetic original".utf8).write(to: session.appendingPathComponent(name))
+        let metadata = LockedCaptureMetadata(captureID: id, capturedAt: date, profileID: profileID,
+            profileName: "Padrão", cloudOwnerHash: nil, profileScope: "local",
+            location: .init(latitude: -17, longitude: -51, accuracy: 12, timestamp: date))
+        try JSONEncoder().encode(metadata).write(to: metadataDir.appendingPathComponent(id.uuidString + ".json"))
+        LockedCaptureImporter.copyFiles(from: session, to: root.appendingPathComponent("Originals"))
+        XCTAssertEqual(LockedCaptureImporter.importMetadata(from: session, to: root, allowedCloudOwnerHash: nil), 0)
+        let lookup = PhotoProfileIndex.load(root: root)
+        XCTAssertEqual(lookup.captures[id]?.scope, "local")
+        XCTAssertEqual(lookup.locations[id]?.latitude, -17)
+        XCTAssertEqual(lookup.locations[id]?.longitude, -51)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: session.appendingPathComponent(name).path))
+    }
+
     func testLockedContextRejectsOrganizationOrInvalidExplicitScope() throws {
         var context = MomentraCaptureContext(stampEnabled: false, gpsEnabled: false, title: "", note: "",
             compact: false, position: "bottom", horizontal: "auto", longDate: false,

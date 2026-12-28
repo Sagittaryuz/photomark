@@ -12,6 +12,8 @@ jobs:
           command: |
             set -eo pipefail
             python3 native-ios/scripts/check-swift-utf8.py
+            python3 native-ios/scripts/test-gallery-identity.py
+            python3 native-ios/scripts/test-gallery-cloud-binding.py
             bash native-ios/scripts/test-profile-rules.sh
       - run:
           name: Compilar para iPhone sem assinatura

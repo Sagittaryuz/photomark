@@ -3,6 +3,16 @@ import XCTest
 @testable import Momentra
 
 final class CapturePhotoLocationTests: XCTestCase {
+    func testLocationStatusWarnsWhenUnavailableOrImpreciseWithoutBlockingCapture() {
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let approximate = CLLocation(coordinate: .init(latitude: -17, longitude: -51), altitude: 0,
+            horizontalAccuracy: 300, verticalAccuracy: -1, timestamp: date)
+        XCTAssertEqual(CapturePhotoLocation.status(approximate, gpsEnabled: false, at: date), .disabled)
+        XCTAssertEqual(CapturePhotoLocation.status(nil, gpsEnabled: true, at: date), .unavailable)
+        XCTAssertEqual(CapturePhotoLocation.status(approximate, gpsEnabled: true, at: date), .approximate)
+        XCTAssertNotNil(CapturePhotoLocation.selected(approximate, gpsEnabled: true, at: date))
+    }
+
     func testCaptureUsesOnlyEnabledRecentValidFix() throws {
         let date = Date(timeIntervalSince1970: 1_700_000_000)
         func fix(latitude: Double = -17, accuracy: Double = 12, age: TimeInterval = 0) -> CLLocation {

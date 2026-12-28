@@ -3,6 +3,31 @@ import CoreLocation
 @testable import Momentra
 
 final class GalleryMapStoreMacTests: XCTestCase {
+    @MainActor func testRemoteRevisionDoesNotReusePreviousCoordinates() async {
+        let store = GalleryMapStore(cacheFile: nil)
+        let old = GalleryItem(id: "cloud", source: .cloud(.init(account: "a", read: {
+            .init(latitude: -17, longitude: -51)
+        }, revision: "one")))
+        let changed = GalleryItem(id: "cloud", source: .cloud(.init(account: "a", read: {
+            .init(latitude: -18, longitude: -52)
+        }, revision: "two")))
+        await store.prepare(items: [old], lookup: PhotoProfileLookup())
+        await store.prepare(items: [changed], lookup: PhotoProfileLookup())
+        XCTAssertNotEqual(old.mapRecordKey, changed.mapRecordKey)
+        XCTAssertEqual(store.records.first(where: { $0.id == changed.mapRecordKey })?.latitude, -18)
+    }
+
+    @MainActor func testChangedPhotoLibraryLocationReplacesCachedPoint() async {
+        let store = GalleryMapStore(cacheFile: nil)
+        let old = GalleryItem(id: "same-photo", source: .device(.init(location: CLLocation(latitude: -17, longitude: -51))))
+        let changed = GalleryItem(id: "same-photo", source: .device(.init(location: CLLocation(latitude: -18, longitude: -52))))
+        await store.prepare(items: [old], lookup: PhotoProfileLookup())
+        XCTAssertEqual(store.records.first?.latitude, -17)
+        await store.prepare(items: [changed], lookup: PhotoProfileLookup())
+        XCTAssertEqual(store.records.first?.latitude, -18)
+        XCTAssertEqual(store.records.first?.longitude, -52)
+    }
+
     @MainActor func testKnownLocationAppearsBeforeSlowCloudAndSurvivesCancellation() async throws {
         let store = GalleryMapStore(cacheFile: nil)
         let local = GalleryItem(id: "today", source: .device(.init(location: CLLocation(latitude: -17, longitude: -51))))

@@ -11,6 +11,7 @@ struct MomentraGalleryDetail: View {
     let archive: [GalleryOwnerPhoto]
     let revalidatingPrivateArchive: Bool
     let explainsReadOnlyArchive: Bool
+    @ObservedObject private var mapStore: GalleryMapStore
     @StateObject private var reader = GalleryPhotoReader()
     @ObservedObject private var organizationActions = GalleryOrganizationActions.shared
     @ObservedObject private var identity = BusinessIdentity.shared
@@ -34,11 +35,12 @@ struct MomentraGalleryDetail: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(items: [GalleryItem], initialID: String, archive: [GalleryOwnerPhoto], revalidatingPrivateArchive: Bool = false,
+    init(items: [GalleryItem], initialID: String, archive: [GalleryOwnerPhoto], mapStore: GalleryMapStore, revalidatingPrivateArchive: Bool = false,
          explainsReadOnlyArchive: Bool = false, profiles: [StampProfile], activeProfileID: UUID,
          isFavorite: @escaping (GalleryItem) -> Bool, favorite: @escaping (GalleryItem) async throws -> Void,
          onTrash: @escaping (GalleryItem) -> Void, onSavedCopy: @escaping () -> Void) {
         self.archive = archive
+        self._mapStore = ObservedObject(wrappedValue: mapStore)
         self.revalidatingPrivateArchive = revalidatingPrivateArchive
         self.explainsReadOnlyArchive = explainsReadOnlyArchive
         self.profiles = profiles
@@ -139,7 +141,7 @@ struct MomentraGalleryDetail: View {
             } else if route == .information, isPhoto, let row {
                 GalleryPhotoInformation(photo: loaded, date: row.date, origin: current?.displaySource ?? archiveOrigin(row),
                     profile: current?.profile, allowsExternalSearch: current?.personalPinKey != nil,
-                    failed: failed, retry: { reader.retry += 1 }) { controls(current) }
+                    indexedLocation: informationLocation(for: row), failed: failed, retry: { reader.retry += 1 }) { controls(current) }
             } else if let current {
                 if (route == .edit || route == .stamp) && !organizationActions.canModify(current) {
                     ContentUnavailableView("Ação não autorizada", systemImage: "lock")
@@ -157,6 +159,16 @@ struct MomentraGalleryDetail: View {
     private var permittedArchive: [GalleryOwnerPhoto] {
         guard phase == .active, identity.emailVerified else { return [] }
         return archive.filter { $0.owner == identity.userID }
+    }
+
+    private func informationLocation(for row: GalleryCaptureRow) -> GalleryMapRecord? {
+        switch row {
+        case .ordinary(let item):
+            return mapStore.records.first { $0.id == item.mapRecordKey }
+        case .privatePhoto(let entry):
+            guard let point = entry.photo.location else { return nil }
+            return GalleryMapRecord(id: entry.id, latitude: point.latitude, longitude: point.longitude)
+        }
     }
 
     private func requestFor(_ row: GalleryCaptureRow) -> GalleryPhotoReader.Request? {

@@ -25,6 +25,15 @@ private actor MapWorkCounter {
 }
 
 final class GalleryMapWorkTests: XCTestCase {
+    func testInformationUsesScopedMapLocationBeforeEmbeddedMetadata() {
+        let indexed = GalleryMapRecord(id: "scoped", latitude: -17, longitude: -51)
+        let shown = GalleryInformationLocation.resolve(indexed: indexed, latitude: -18, longitude: -52)
+        XCTAssertEqual(shown, indexed)
+        XCTAssertEqual(GalleryInformationLocation.resolve(indexed: nil, latitude: -18, longitude: -52)?.latitude, -18)
+        XCTAssertNil(GalleryInformationLocation.resolve(indexed: nil, latitude: 91, longitude: -52))
+        XCTAssertNil(GalleryInformationLocation.resolve(indexed: nil, latitude: nil, longitude: -52))
+    }
+
     @MainActor func testSixAvailablePhotosAppearBeforeSlowArchiveAndCancelledWorkCannotPublish() async throws {
         let gate = MapTestGate()
         var published: [String] = []

@@ -167,16 +167,17 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
         }
     }
 
-    func capture(directory: URL, context: MomentraCaptureContext?, location: CLLocation?, heading: CLHeading?,
+    func capture(directory: URL, context: MomentraCaptureContext?, location: CLLocation?, gpsEnabled: Bool, heading: CLHeading?,
                  aspect: PhotoAspect, flash: AVCaptureDevice.FlashMode, mirrorFrontPhoto: Bool) {
         guard ready, !capturing else { return }
         capturing = true
         let requestedAt = Date()
+        let captureLocation = CapturePhotoLocation.selected(location, gpsEnabled: gpsEnabled, at: requestedAt)
         let generation = sessionGeneration
         queue.async {
             self.destination = directory
             self.stampContext = context
-            self.capturedLocation = location
+            self.capturedLocation = captureLocation
             self.capturedHeading = heading
             self.capturedAt = requestedAt
             self.capturedGeneration = generation
@@ -236,7 +237,7 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
             let metadataDir = directory.appendingPathComponent("Metadata", isDirectory: true)
             try FileManager.default.createDirectory(at: metadataDir, withIntermediateDirectories: true)
             let pendingLocation: LockedCaptureMetadata.Location? = {
-                guard context == nil, let location, location.horizontalAccuracy >= 0,
+                guard let location, location.horizontalAccuracy >= 0,
                       CLLocationCoordinate2DIsValid(location.coordinate),
                       abs(location.timestamp.timeIntervalSince(capturedAt)) <= 60 else { return nil }
                 return .init(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude,
@@ -265,7 +266,8 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
                 longDate: context.longDate, fontStyle: context.fontStyle, location: location, heading: heading,
                 layout: layout)
         } else { snapshot = nil }
-        guard let stamped = StampRenderer.render(jpeg, aspect: aspect, snapshot: snapshot) else {
+        guard let stamped = StampRenderer.render(jpeg, aspect: aspect, snapshot: snapshot,
+                                                 metadataLocation: .capture(location)) else {
             DispatchQueue.main.async { self.error = "A foto original foi salva, mas não foi possível aplicar o carimbo." }; return
         }
         do {
@@ -295,7 +297,9 @@ final class LockedCameraModel: NSObject, ObservableObject, AVCapturePhotoCapture
             return
         }
         PHPhotoLibrary.shared().performChanges({
-            PHAssetCreationRequest.forAsset().addResource(with: .photo, data: stamped, options: nil)
+            let creation = PHAssetCreationRequest.forAsset()
+            creation.location = location
+            creation.addResource(with: .photo, data: stamped, options: nil)
         }) { success, _ in
             if !success { DispatchQueue.main.async { self.error = "A foto está em Capturas, mas não foi possível salvá-la no Fotos." } }
         }

@@ -7,7 +7,10 @@ extension GalleryItem {
     private var mapSourceScope: String {
         switch source {
         case .capture, .device: return "local"
-        case .cloud(let item): return "\(item.provider.rawValue)/\(item.destination.accountHash)"
+        case .cloud(let item):
+            let account = "\(item.provider.rawValue)/\(item.destination.accountHash)"
+            guard let revision = item.catalogEntry.revision, !revision.isEmpty else { return account }
+            return account + "/version/" + revision
         }
     }
 
@@ -139,7 +142,6 @@ private actor GalleryMapCache {
         for group in ordered {
             let item = group.item
             let key = item.mapRecordKey
-            if known[key] != nil { visiblePending.remove(key); continue }
             let sources = group.sources
             var point: CLLocationCoordinate2D?
             if let id = item.captureIDForUpload, let tag = item.profile, let recorded = lookup.captures[id],
@@ -153,11 +155,12 @@ private actor GalleryMapCache {
                 }.first
             }
             if let point, CLLocationCoordinate2DIsValid(point) {
-                known[key] = .init(id: key, latitude: point.latitude, longitude: point.longitude)
-                changed = true
+                let current = GalleryMapRecord(id: key, latitude: point.latitude, longitude: point.longitude)
+                if known[key] != current { known[key] = current; changed = true }
                 visiblePending.remove(key)
                 continue
             }
+            if known[key] != nil { visiblePending.remove(key); continue }
             let urls = sources.compactMap { source -> URL? in
                 if case .capture(let file) = source { return file.url }; return nil
             }

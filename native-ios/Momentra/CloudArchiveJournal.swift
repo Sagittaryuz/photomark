@@ -151,6 +151,27 @@ struct CloudArchiveJournal {
         return PendingSnapshot(ids: ids, pending: pending, readable: readable)
     }
 
+    /// Only verified destination receipts establish that a remote file is a
+    /// copy of this capture. A name or capture UUID alone cannot do that.
+    func verifiedCopyIndex() throws -> [String: UUID] {
+        var copies: [String: UUID] = [:]
+        var ambiguous = Set<String>()
+        for id in try ids() {
+            guard let item = try? read(id), item.original != nil, item.stamped != nil else { continue }
+            for delivery in item.plan.deliveries where delivery.phase == .verified {
+                for file in [delivery.originalID, delivery.stampedID].compactMap({ $0 }) where !file.isEmpty {
+                    let key = "\(delivery.destination.provider.rawValue)/\(delivery.destination.accountHash)/\(file)"
+                    guard !ambiguous.contains(key) else { continue }
+                    if let previous = copies[key], previous != id {
+                        copies.removeValue(forKey: key)
+                        ambiguous.insert(key)
+                    } else { copies[key] = id }
+                }
+            }
+        }
+        return copies
+    }
+
     func read(_ id: UUID) throws -> Capture {
         let item = try JSONDecoder().decode(Capture.self, from: Data(contentsOf: path(id)))
         let destinations = item.plan.deliveries.map(\.destination)

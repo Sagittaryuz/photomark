@@ -109,17 +109,22 @@ struct GalleryCloudItem: Identifiable {
         .init(id: photo.id, name: photo.name, date: photo.date, revision: photo.revision)
     }
 
+    func hasVerifiedCopy(lookup: PhotoProfileLookup) -> Bool {
+        lookup.verifiedArchiveCopies[id] == captureID
+    }
+
     func profileTag(lookup: PhotoProfileLookup) -> CaptureProfileTag? {
         // Personal archive filenames do not prove a business account binding.
         // The business reader checks the actual Google file independently.
-        if let tag = lookup.captures[captureID], tag.organizationID == nil, tag.scope != "organization" {
+        if hasVerifiedCopy(lookup: lookup), let tag = lookup.captures[captureID],
+           tag.organizationID == nil, tag.scope == "local" {
             return tag
         }
         return photo.profile
     }
 
     func captureDate(lookup: PhotoProfileLookup) -> Date? {
-        lookup.dates[captureID] ?? date
+        hasVerifiedCopy(lookup: lookup) ? (lookup.dates[captureID] ?? date) : date
     }
 
     @MainActor func mapLocation() async throws -> CLLocationCoordinate2D? {

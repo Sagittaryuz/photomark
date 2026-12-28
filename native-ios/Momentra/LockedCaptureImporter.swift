@@ -230,11 +230,7 @@ enum LockedCaptureImporter {
                                                         processed: sourceProcessedHash, root: root)
                 } catch { continue }
             }
-            if let profileID = metadata.profileID, let profileName = metadata.profileName, !profileName.isEmpty {
-                try? PhotoProfileIndex.register(captureID: id,
-                    profile: CaptureProfileTag(id: profileID, name: profileName, scope: metadata.profileScope),
-                    captureDate: metadata.capturedAt, root: root)
-            }
+            try? LockedCaptureProfileIndex.register(metadata, root: root)
             let plan = metadata.archivePlan.flatMap { $0.deliveries.isEmpty ? nil : $0 }
             let ownerHash = metadata.cloudOwnerHash.flatMap { preserveLegacy || $0 == allowedCloudOwnerHash ? $0 : nil }
             guard plan != nil || ownerHash != nil else { continue }
