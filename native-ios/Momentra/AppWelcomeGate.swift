@@ -3,9 +3,9 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.145"
+    static let version = "0.1.146"
     static let items = [
-        "O mapa aproveita a localização das cópias vinculadas e enquadra as fotos do filtro."
+        "Os filtros escolhidos permanecem ativos em Capturas, Mapa, Favoritos e Lixeira."
     ]
 
     static func items(for version: String) -> [String] {

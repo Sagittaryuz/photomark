@@ -15,6 +15,7 @@ struct OriginalsView: View {
     @StateObject private var mapStore = GalleryMapStore()
     @AppStorage("native.gallery.favoriteCaptureKeys") private var captureFavorites = Data()
     @AppStorage("native.gallery.favoriteCloudKeys") private var cloudFavorites = Data()
+    @AppStorage(GallerySharedFilters.defaultsKey) private var persistedFilters = Data()
     @State private var deviceFavorites: [String: Bool] = [:]
     @State private var local: [GalleryItem] = []
     @State private var trackedPhotos: [GalleryItem] = []
@@ -87,6 +88,26 @@ struct OriginalsView: View {
     @State private var gridDrag: CGFloat = 0
     @State private var galleryExit: ExitDirection?
     @State private var galleryFooterHeight: CGFloat = 74
+
+    init(stampProfiles: StampProfilesStore, entryProgress: CGFloat = 0) {
+        self._stampProfiles = ObservedObject(wrappedValue: stampProfiles)
+        self.entryProgress = entryProgress
+        guard let saved = GallerySharedFilters.decode(UserDefaults.standard.data(forKey: GallerySharedFilters.defaultsKey) ?? Data()) else { return }
+        _dateFilter = State(initialValue: saved.resolvedDate())
+        _followsToday = State(initialValue: saved.followsToday)
+        _origin = State(initialValue: saved.origin.flatMap(GalleryOrigin.init(rawValue:)))
+        _destination = State(initialValue: saved.destination)
+        _uploadFilter = State(initialValue: GalleryUploadFilter(rawValue: saved.upload) ?? .all)
+        _profile = State(initialValue: saved.profile)
+        _profileScope = State(initialValue: saved.profileScope.flatMap(StampProfilesStore.Scope.init(rawValue:)))
+        _historicalScope = State(initialValue: saved.historicalScope)
+    }
+
+    private var sharedFilters: GallerySharedFilters {
+        GallerySharedFilters(date: dateFilter, followsToday: followsToday, origin: origin?.rawValue,
+            destination: destination, upload: uploadFilter.rawValue, profile: profile,
+            profileScope: profileScope?.rawValue, historicalScope: historicalScope)
+    }
 
     private typealias ExitDirection = GalleryPull.Direction
 
@@ -383,11 +404,6 @@ struct OriginalsView: View {
         projectionVersion += 1
     }
 
-    private func resetDateToToday() {
-        followsToday = true
-        dateFilter = .today()
-    }
-
     private func refreshToday() {
         guard followsToday else { return }
         let today = GalleryDateFilter.today()
@@ -421,7 +437,7 @@ struct OriginalsView: View {
         .presentationBackground(.clear)
         .task {
             guard !galleryVisible else { return }
-            resetDateToToday()
+            refreshToday()
             updateProjection()
             await Task.yield()
             guard !Task.isCancelled else { return }
@@ -656,13 +672,7 @@ struct OriginalsView: View {
 
     private func galleryObserved(items: [GalleryItem]) -> some View {
         galleryCatalog(items: items)
-        .onChange(of: tab) { _, next in
-            if next == .captures || next == .map {
-                resetDateToToday()
-            } else {
-                followsToday = false
-                dateFilter = nil
-            }
+        .onChange(of: tab) { _, _ in
             resetSelection()
             openedAtNewest = true
             scrollRequest += 1
@@ -676,6 +686,9 @@ struct OriginalsView: View {
         .onChange(of: profileScope) { _, _ in mapFrameGeneration += 1; resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .onChange(of: historicalScope) { _, _ in mapFrameGeneration += 1; resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
         .onChange(of: dateFilter) { _, _ in mapFrameGeneration += 1; resetSelection(); openedAtNewest = true; scrollRequest += 1; updateProjection() }
+        .onChange(of: sharedFilters) { _, filters in
+            if let data = filters.encoded(), data != persistedFilters { persistedFilters = data }
+        }
         .task(id: manualRefreshGeneration) {
             guard showsManualRefresh else { return }
             do {

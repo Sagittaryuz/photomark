@@ -26,6 +26,12 @@ cp Momentra/CapturePhotoLocation.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/CapturePhotoLocationTests.swift "$tmp/Tests/ProfileTests/"
 {
     echo 'import Foundation'
+    sed -n '/^struct GalleryDateFilter:/,/^enum GalleryDateSelection/{ /enum GalleryDateSelection/!p; }' Momentra/GalleryDateFilter.swift
+} > "$tmp/Sources/Momentra/GalleryDateFilter.swift"
+cp Momentra/GallerySharedFilters.swift "$tmp/Sources/Momentra/"
+cp MomentraTests/GallerySharedFiltersTests.swift "$tmp/Tests/ProfileTests/"
+{
+    echo 'import Foundation'
     echo 'import CoreLocation'
     echo 'import CoreGraphics'
     echo 'import ImageIO'

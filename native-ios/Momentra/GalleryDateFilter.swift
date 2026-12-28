@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct GalleryDateFilter: Equatable {
+struct GalleryDateFilter: Codable, Equatable {
     let start: Date
     let end: Date
     static func today(now: Date = Date(), calendar: Calendar = .current) -> GalleryDateFilter {

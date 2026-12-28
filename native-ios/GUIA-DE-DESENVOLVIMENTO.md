@@ -1,6 +1,12 @@
 # Photomark iOS · Guia de desenvolvimento
 
 
+### Filtros compartilhados da galeria · 0.1.146 (172)
+
+Capturas, Mapa, Favoritos e Lixeira preservam a mesma seleção de data, origem, conta, situação de envio e perfil ao trocar de aba e ao reabrir a galeria. Limpar a data também permanece válido. O primeiro acesso continua em Hoje; quando Hoje está selecionado, o dia acompanha a data local ao passar da meia-noite. Uma data diferente de Hoje ou um intervalo escolhido permanece fixo. A preferência guarda apenas o escopo do perfil e o hash de conta, sem alterar autenticação, papéis, arquivos ou destinos de sincronização.
+
+Testes sintéticos validam persistência, limpeza, virada de dia e separação de escopos. A interação nas quatro abas precisa de verificação no iPhone físico.
+
 ### Mapa e localização das capturas · 0.1.145 (171)
 
 A versão 170 podia descartar a cópia com GPS ao escolher apenas um dos arquivos de uma captura. O índice agora consulta as variantes com perfil e origem comprovados; registros sem escopo não são associados apenas por UUID. Com Localização ativa, novas fotos guardam uma posição válida e recente no índice e nos metadados mesmo no Padrão sem carimbo. Se a posição não tiver sido registrada anteriormente, ela não é inferida da posição atual. O mapa enquadra as fotos do filtro ao abrir ou alterar o filtro; enquanto não há pontos, usa a posição atual apenas para centralizar a visualização. Uma navegação manual é respeitada até mudar o filtro.
