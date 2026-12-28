@@ -49,3 +49,31 @@ struct GallerySharedFilters: Codable, Equatable {
         return value
     }
 }
+
+enum GalleryFilterAvailability {
+    static func profile(selected: UUID?, scope: String?, historicalScope: String?,
+                        local: Set<UUID>, organizations: Set<UUID>, historical: Set<UUID>) -> Bool {
+        guard let selected else { return true }
+        if historicalScope == "local" { return historical.contains(selected) }
+        if scope == "local" { return local.contains(selected) }
+        if scope == "organization" { return organizations.contains(selected) }
+        return false
+    }
+
+    static func destination(_ selected: CloudDeliveryPlan.Destination?,
+                            connected: Set<CloudDeliveryPlan.Destination>) -> Bool {
+        selected.map { connected.contains($0) } ?? true
+    }
+
+    static func dateLabel(_ filter: GalleryDateFilter?, now: Date = Date(), calendar: Calendar = .current) -> String {
+        guard let filter else { return "Data" }
+        if calendar.isDate(filter.start, inSameDayAs: now) && calendar.isDate(filter.end, inSameDayAs: now) { return "Hoje" }
+        func short(_ date: Date) -> String {
+            let components = calendar.dateComponents([.day, .month, .year], from: date)
+            return String(format: "%02d/%02d/%02d", components.day ?? 0,
+                          components.month ?? 0, (components.year ?? 0) % 100)
+        }
+        let first = short(filter.start), last = short(filter.end)
+        return calendar.isDate(filter.start, inSameDayAs: filter.end) ? first : first + " – " + last
+    }
+}

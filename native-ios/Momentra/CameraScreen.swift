@@ -2158,10 +2158,13 @@ struct CameraScreen: View {
             target = BusinessCaptureTarget(organizationID: stampProfiles.selectedID, userID: userID,
                 keepsOriginal: keepArchiveOriginal, provider: provider, storageIdentity: storageIdentity)
         }
-        let snapshot = activeStampEnabled ? makeSnapshot(at: Date()) : nil
+        let captureDate = Date()
+        let snapshot = activeStampEnabled ? makeSnapshot(at: captureDate) : nil
+        let captureLocation = CapturePhotoLocation.selected(location.location, gpsEnabled: gpsEnabled, at: captureDate)
         let profile = CaptureProfileTag(id: stampProfiles.selected.id, name: stampProfiles.selected.name,
             organizationID: isBusiness ? stampProfiles.selectedID : nil, scope: isBusiness ? "organization" : "local")
-        camera.startRecording(saveToPhotos: saveToPhotos, snapshot: snapshot, profile: profile, businessTarget: target)
+        camera.startRecording(saveToPhotos: saveToPhotos, snapshot: snapshot, captureLocation: captureLocation,
+                              profile: profile, businessTarget: target)
     }
 
     private func capturePhoto() {

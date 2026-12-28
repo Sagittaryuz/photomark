@@ -71,7 +71,13 @@ cp Momentra/{PhotomarkLocalization,GalleryPhotoMetadata}.swift "$tmp/Sources/Mom
 cp MomentraTests/PhotomarkLocalizationTests.swift "$tmp/Tests/ProfileTests/"
 # Exercise the actual HTTP client and the owner Drive flow with a synthetic transport.
 cp Momentra/{BusinessAPIClient,BusinessGoogleDriveSetup,CloudDeliveryPlan,CloudFileFingerprint,GalleryPreviewQueue}.swift "$tmp/Sources/Momentra/"
+cp Momentra/GalleryOriginalStore.swift "$tmp/Sources/Momentra/"
+cp Momentra/GalleryOwnerManifestQueue.swift "$tmp/Sources/Momentra/"
+cp Momentra/GalleryOwnerFavoriteKey.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/{BusinessAPIClientTests,BusinessGoogleDriveSetupTests}.swift "$tmp/Tests/ProfileTests/"
+cp MomentraTests/GalleryPreviewQueueTests.swift "$tmp/Tests/ProfileTests/"
+cp MomentraTests/GalleryOwnerManifestQueueTests.swift "$tmp/Tests/ProfileTests/"
+cp MomentraTests/GalleryOwnerFavoriteKeyTests.swift "$tmp/Tests/ProfileTests/"
 {
     echo 'import Foundation'
     sed -n '/^struct BusinessGalleryScope:/,/^@MainActor final class GalleryOrganizationActions/{ /@MainActor final class GalleryOrganizationActions/!p; }' Momentra/BusinessGalleryScope.swift

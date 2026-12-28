@@ -1,5 +1,15 @@
 # Photomark iOS · Guia de desenvolvimento
 
+### Coerência da galeria e do mapa · candidata 0.1.148 (174)
+
+Uma captura só reúne cópias de nuvem quando o diário comprova o arquivo, provedor e conta; UUID ou nome isolado não estabelecem o vínculo. Perfis pessoais, organizações e fontes ambíguas permanecem separados. Favoritos anteriores inequívocos são mantidos; uma chave antiga ambígua permanece preservada, mas não é atribuída automaticamente a outro escopo. Os favoritos do acervo privado usam chave por titular, organização e arquivo e dependem de uma listagem autorizada.
+
+Na câmera bloqueada e em novos vídeos, um GPS habilitado, válido e recente é congelado para a captura; o Padrão segue sem carimbo. O mapa inclui vídeos com localização registrada, mostra os estados de busca e de falha, atualiza o ponto removido do Fotos e nunca substitui uma posição ausente pela localização atual. O detalhe da foto utiliza a mesma localização indexada do mapa quando disponível. Os filtros continuam ativos entre abas e sinalizam perfil ou conta indisponíveis, permitindo limpeza explícita.
+
+O indicador de cache informa arquivos e limite disponíveis neste aparelho. Uma cópia privada empresarial exige verificação online e não é autorização offline. Para reduzir solicitações simultâneas, aberturas concorrentes da mesma conta e organização compartilham apenas uma conferência de manifesto em andamento; um acesso posterior repete a verificação. A operação de armazenamento em lote informa os provedores que realmente suporta. Vídeos empresariais continuam fora da lista de fotos e do RDO; o envio preserva as mesmas regras e a reprodução depende da cópia local.
+
+Os testes do projeto usam arquivos, contas e coordenadas sintéticos. A interface, o gesto, a nova gravação de vídeo e o comportamento de localização no iPhone físico continuam sujeitos à validação no aparelho; a execução de tarefas em segundo plano depende das janelas do iOS.
+
 ### Foto com localização em cópia alternativa · 0.1.147 (173)
 
 O mapa escolhia uma cópia representativa antes de verificar se ela tinha coordenadas. Se essa cópia não estivesse localizada, outra cópia da mesma captura e perfil, já localizada e presente no filtro, podia ficar oculta. O mapa agora procura pontos entre os itens filtrados e só depois evita marcadores duplicados. Não transfere coordenadas de outra conta, outro perfil ou item fora do filtro; não altera arquivos ou metadados.

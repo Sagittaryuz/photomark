@@ -22,11 +22,14 @@ struct MomentraGalleryDetail: View {
     let activeProfileID: UUID
     let isFavorite: (GalleryItem) -> Bool
     let favorite: (GalleryItem) async throws -> Void
+    let isOwnerFavorite: (GalleryOwnerPhoto) -> Bool
+    let favoriteOwner: (GalleryOwnerPhoto) -> Bool
     let onTrash: (GalleryItem) -> Void
     let onSavedCopy: () -> Void
     @State private var items: [GalleryItem]
     @State private var selection: GalleryItem.ID
     @State private var favoriteStates: [GalleryItem.ID: Bool] = [:]
+    @State private var ownerFavoriteStates: [String: Bool] = [:]
     @State private var panel: Panel?
     @State private var fullscreen = false
     @State private var zoomed = false
@@ -38,6 +41,7 @@ struct MomentraGalleryDetail: View {
     init(items: [GalleryItem], initialID: String, archive: [GalleryOwnerPhoto], mapStore: GalleryMapStore, revalidatingPrivateArchive: Bool = false,
          explainsReadOnlyArchive: Bool = false, profiles: [StampProfile], activeProfileID: UUID,
          isFavorite: @escaping (GalleryItem) -> Bool, favorite: @escaping (GalleryItem) async throws -> Void,
+         isOwnerFavorite: @escaping (GalleryOwnerPhoto) -> Bool, favoriteOwner: @escaping (GalleryOwnerPhoto) -> Bool,
          onTrash: @escaping (GalleryItem) -> Void, onSavedCopy: @escaping () -> Void) {
         self.archive = archive
         self._mapStore = ObservedObject(wrappedValue: mapStore)
@@ -47,6 +51,8 @@ struct MomentraGalleryDetail: View {
         self.activeProfileID = activeProfileID
         self.isFavorite = isFavorite
         self.favorite = favorite
+        self.isOwnerFavorite = isOwnerFavorite
+        self.favoriteOwner = favoriteOwner
         self.onTrash = onTrash
         self.onSavedCopy = onSavedCopy
         _items = State(initialValue: GalleryTimelineOrder.indices(for: items.map(\.date)).map { items[$0] })
@@ -110,6 +116,12 @@ struct MomentraGalleryDetail: View {
                                                photoID: entry.id, date: entry.photo.date, profile: tag) {
                             try await entry.bytes(api: api, priority: .original)
                         }.id(entry.id)
+                        let starred = ownerFavoriteStates[entry.favoriteKey] ?? isOwnerFavorite(entry)
+                        grouped(starred ? "heart.fill" : "heart", label: starred ? "Remover dos favoritos" : "Favoritar",
+                                tint: starred ? .yellow : .primary) {
+                            if favoriteOwner(entry) { ownerFavoriteStates[entry.favoriteKey] = !starred }
+                            else { message = "Não foi possível confirmar o acesso ao acervo." }
+                        }
                         informationButton
                     }.modifier(GalleryControlSurface(rounded: true, interactive: false)).padding(8)
                 } else if isPhoto { controls(current) }
@@ -435,6 +447,10 @@ private struct GalleryItemInformation: View {
         Form {
             LabeledContent("Origem", value: item.displaySource)
             LabeledContent("Tipo", value: item.isVideo ? "Vídeo" : "Foto")
+            if item.isVideo && item.hasOrganizationScope {
+                Text("O envio pode ser acompanhado em Sincronização. Para reproduzir no Photomark, é necessária uma cópia disponível neste aparelho.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             if let date = item.date { LabeledContent("Data", value: date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(GalleryDateSelection.brazilianLocale))) }
             if let profile = item.profile { LabeledContent("Perfil", value: profile.name) }
             if let originalDate = details?.originalDate { LabeledContent("Data original", value: originalDate) }

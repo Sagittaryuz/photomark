@@ -3,6 +3,27 @@ import XCTest
 @testable import Momentra
 
 final class GallerySharedFiltersTests: XCTestCase {
+    func testUnavailableProfileAndAccountAreReportedWithoutChangingSelection() throws {
+        let selected = UUID()
+        XCTAssertTrue(GalleryFilterAvailability.profile(selected: selected, scope: "local", historicalScope: nil,
+            local: [selected], organizations: [], historical: []))
+        XCTAssertFalse(GalleryFilterAvailability.profile(selected: selected, scope: "organization", historicalScope: nil,
+            local: [selected], organizations: [], historical: []))
+        let account = try XCTUnwrap(CloudDeliveryPlan.Destination(provider: .googleDrive, accountHash: String(repeating: "a", count: 64)))
+        XCTAssertFalse(GalleryFilterAvailability.destination(account, connected: []))
+        XCTAssertTrue(GalleryFilterAvailability.destination(account, connected: [account]))
+    }
+
+    func testCompactDateRangeUsesLocalDaysAndKeepsTodayLabel() throws {
+        let calendar = try calendar()
+        let first = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 27)))
+        let last = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 28)))
+        XCTAssertEqual(GalleryFilterAvailability.dateLabel(.init(start: first, end: last), now: last, calendar: calendar),
+                       "27/12/26 – 28/12/26")
+        XCTAssertEqual(GalleryFilterAvailability.dateLabel(.today(now: last, calendar: calendar), now: last, calendar: calendar), "Hoje")
+        XCTAssertEqual(GalleryFilterAvailability.dateLabel(nil, now: last, calendar: calendar), "Data")
+    }
+
     private func calendar() throws -> Calendar {
         var result = Calendar(identifier: .gregorian)
         result.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Sao_Paulo"))

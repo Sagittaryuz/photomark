@@ -25,6 +25,15 @@ private actor MapWorkCounter {
 }
 
 final class GalleryMapWorkTests: XCTestCase {
+    func testMapStatusSeparatesFoundPendingFailedAndMissingWithoutDoubleCounting() {
+        let result = GalleryMapStatus.counts(all: ["a", "b", "c", "d", "e", "f"],
+            located: ["a", "b"], pending: ["b", "c"], failed: ["c", "d"])
+        XCTAssertEqual(result.located, 2)
+        XCTAssertEqual(result.pending, 1)
+        XCTAssertEqual(result.failed, 1)
+        XCTAssertEqual(result.missing, 2)
+    }
+
     func testInformationUsesScopedMapLocationBeforeEmbeddedMetadata() {
         let indexed = GalleryMapRecord(id: "scoped", latitude: -17, longitude: -51)
         let shown = GalleryInformationLocation.resolve(indexed: indexed, latitude: -18, longitude: -52)

@@ -4,6 +4,12 @@ import CryptoKit
 /// Disposable full bytes, never an upload source. Callers must establish
 /// authorization and revision before consulting this store on every open.
 actor GalleryOriginalStore {
+    struct Usage: Sendable {
+        let bytes: Int
+        let count: Int
+        let byteLimit: Int
+        let countLimit: Int
+    }
     static let shared = GalleryOriginalStore(directory: FileManager.default.urls(for: .cachesDirectory,
         in: .userDomainMask).first?.appendingPathComponent("PhotomarkFull-v1", isDirectory: true))
 
@@ -98,6 +104,12 @@ actor GalleryOriginalStore {
             entries.append((url, attrs.contentModificationDate ?? .distantPast, attrs.fileSize ?? 0))
         }
         return entries
+    }
+
+    func usage() -> Usage {
+        let stored = entries()
+        return Usage(bytes: stored.reduce(0) { $0 + $1.size }, count: stored.count,
+                     byteLimit: byteLimit, countLimit: countLimit)
     }
 
     func trim(clear: Bool) -> Int {

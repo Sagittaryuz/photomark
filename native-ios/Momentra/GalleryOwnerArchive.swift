@@ -72,6 +72,12 @@ struct GalleryOwnerPhoto: Identifiable {
 
     var id: String { "\(business == nil ? "private" : "business")/\(owner.utf8.count)/\(owner)/\(organization.lowercased())/\(photo.id.lowercased())" }
 
+    /// A favorite belongs only to this owner, organization and exact file.
+    var favoriteKey: String {
+        GalleryOwnerFavoriteKey.make(owner: owner, organization: organization, capture: photo.id,
+            file: photo.fileID, digest: photo.sha256, bytes: photo.bytes, business: business != nil)
+    }
+
     func allowed(by request: GalleryArchiveRequest?) -> Bool {
         guard let request, request.owner == owner, let uuid = UUID(uuidString: organization) else { return false }
         guard request.organizations.contains(uuid) else { return false }

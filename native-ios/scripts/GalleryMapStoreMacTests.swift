@@ -28,6 +28,16 @@ final class GalleryMapStoreMacTests: XCTestCase {
         XCTAssertEqual(store.records.first?.longitude, -52)
     }
 
+    @MainActor func testRemovedPhotoLibraryLocationDoesNotKeepCachedPoint() async {
+        let store = GalleryMapStore(cacheFile: nil)
+        let old = GalleryItem(id: "same-photo", source: .device(.init(location: CLLocation(latitude: -17, longitude: -51))))
+        let removed = GalleryItem(id: "same-photo", source: .device(.init(location: nil)))
+        await store.prepare(items: [old], lookup: PhotoProfileLookup())
+        XCTAssertTrue(store.records.contains { $0.id == old.mapRecordKey })
+        await store.prepare(items: [removed], lookup: PhotoProfileLookup())
+        XCTAssertFalse(store.records.contains { $0.id == removed.mapRecordKey })
+    }
+
     @MainActor func testKnownLocationAppearsBeforeSlowCloudAndSurvivesCancellation() async throws {
         let store = GalleryMapStore(cacheFile: nil)
         let local = GalleryItem(id: "today", source: .device(.init(location: CLLocation(latitude: -17, longitude: -51))))
@@ -159,6 +169,24 @@ final class GalleryMapStoreMacTests: XCTestCase {
         XCTAssertEqual(markers.count, 1)
         XCTAssertEqual(markers.first?.item.id, "today")
         XCTAssertEqual(markers.first?.coordinate.latitude, -17)
+    }
+
+    @MainActor func testLocatedVideoAppearsWithoutSharingLocationAcrossProfilesOrWithPhotos() async {
+        let store = GalleryMapStore(cacheFile: nil)
+        let capture = UUID(), personal = UUID(), company = UUID()
+        let personalTag = CaptureProfileTag(id: personal, name: "Pessoal", scope: "local")
+        let companyTag = CaptureProfileTag(id: company, name: "Empresa", organizationID: company, scope: "organization")
+        let video = GalleryItem(id: "video", source: .device(.init(location: CLLocation(latitude: -17, longitude: -51))),
+                                profile: personalTag, captureIDForUpload: capture, isVideo: true)
+        let otherVideo = GalleryItem(id: "other-video", source: .device(.init(location: nil)),
+                                     profile: companyTag, captureIDForUpload: capture, isVideo: true)
+        let photo = GalleryItem(id: "photo", source: .device(.init(location: nil)),
+                                profile: personalTag, captureIDForUpload: capture)
+        await store.prepare(items: [video, otherVideo, photo], lookup: PhotoProfileLookup())
+        XCTAssertNotEqual(video.mapRecordKey, photo.mapRecordKey)
+        XCTAssertNotEqual(video.mapRecordKey, otherVideo.mapRecordKey)
+        XCTAssertEqual(GalleryMapMarker.forDisplay([video, otherVideo, photo], records: store.records).map(\.item.id), ["video"])
+        XCTAssertTrue(GalleryMapMarker.forDisplay([otherVideo, photo], records: store.records).isEmpty)
     }
 
     func testNearbyPhotosKeepDistinctProfilesAndPreferProcessedCopy() {

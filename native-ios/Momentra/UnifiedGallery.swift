@@ -15,6 +15,7 @@ struct OriginalsView: View {
     @StateObject private var mapStore = GalleryMapStore()
     @AppStorage("native.gallery.favoriteCaptureKeys") private var captureFavorites = Data()
     @AppStorage("native.gallery.favoriteCloudKeys") private var cloudFavorites = Data()
+    @AppStorage("native.gallery.favoriteOwnerKeys.v1") private var ownerFavorites = Data()
     @AppStorage(GallerySharedFilters.defaultsKey) private var persistedFilters = Data()
     @State private var deviceFavorites: [String: Bool] = [:]
     @State private var local: [GalleryItem] = []
@@ -149,7 +150,7 @@ struct OriginalsView: View {
             profileUser: stampProfiles.organizationIdentityUserID,
             profiles: Set(stampProfiles.organizationProfiles.map(\.id)),
             selected: profile, corporate: profileScope == .organization && historicalScope == nil,
-            eligible: (tab == .captures || tab == .map) && destination == nil &&
+            eligible: (tab == .captures || tab == .map || tab == .favorites) && destination == nil &&
                 origin != .local && uploadFilter != .pending,
             refresh: manualRefreshGeneration, activation: ownerActivation, provider: provider)
     }
@@ -368,6 +369,7 @@ struct OriginalsView: View {
                                   revalidatingPrivateArchive: revalidating, explainsReadOnlyArchive: tab == .map,
                                   profiles: stampProfiles.availableProfiles, activeProfileID: stampProfiles.selected.id,
                                   isFavorite: isFavorite, favorite: toggleFavorite,
+                                  isOwnerFavorite: isOwnerFavorite, favoriteOwner: toggleOwnerFavorite,
                                   onTrash: { item in
                                       local.removeAll { $0.storageID == item.storageID }
                                       trackedPhotos.removeAll { $0.storageID == item.storageID }
@@ -382,9 +384,12 @@ struct OriginalsView: View {
         let source = (tab == .trash ? localTrash + remoteTrash : local + trackedPhotos + remote).filter(videoIsVisible)
         let captures = tab == .favorites ? Self.decode(captureFavorites) : []
         let cloud = tab == .favorites ? Self.decode(cloudFavorites) : []
+        let owner = tab == .favorites ? Self.decode(ownerFavorites) : []
         let ambiguous = profile.map { id in stampProfiles.profiles.contains { $0.id == id } && stampProfiles.organizationProfiles.contains { $0.id == id } } ?? false
         let permittedArchive = mapOwnerPhotos
-        let privateRows = permittedArchive.filter { dateFilter?.includes($0.photo.date) ?? true }
+        let privateRows = permittedArchive.filter {
+            (dateFilter?.includes($0.photo.date) ?? true) && (tab != .favorites || owner.contains($0.favoriteKey))
+        }
         let ordinary = GalleryCaptureRow.excludingVerifiedFiles(source, archive: permittedArchive)
         let history = GalleryItem.grouped(ordinary, origin: origin, profile: profile, destination: destination,
                                           profileScope: historicalScope ?? profileScope?.rawValue ?? (ambiguous ? "unknown" : nil),
@@ -451,6 +456,7 @@ struct OriginalsView: View {
         .sheet(isPresented: $showDateFilter) { GalleryDateFilterView(filter: editableDateFilter) }
         .onChange(of: captureFavorites) { _, _ in if tab == .favorites { updateProjection() } }
         .onChange(of: cloudFavorites) { _, _ in if tab == .favorites { updateProjection() } }
+        .onChange(of: ownerFavorites) { _, _ in if tab == .favorites { updateProjection() } }
         .fullScreenCover(item: $detail) { item in
             viewer(detailItems(fallback: item), initialID: item.id)
         }
@@ -749,6 +755,7 @@ struct OriginalsView: View {
                               allItems: projection.mapHistory,
                               open: open, store: mapStore, bottomInset: galleryFooterHeight,
                               privatePhotos: mapOwnerPhotos.filter { dateFilter?.includes($0.photo.date) ?? true },
+                              privateLocationsLoading: ownerLoading,
                               allPrivatePhotos: mapOwnerPhotos,
                               openPrivate: openPrivateMapPhoto,
                               privateThumbnail: { AnyView(ownerImage($0, thumbnail: true)) },
@@ -853,6 +860,14 @@ struct OriginalsView: View {
                 }
                 calendarButton
             }.frame(minHeight: 42)
+            if !selectedProfileAvailable {
+                filterUnavailable("Perfil selecionado indisponível") {
+                    profile = nil; profileScope = nil; historicalScope = nil
+                }
+            }
+            if !GalleryFilterAvailability.destination(destination, connected: Set(archive.accounts.map(\.id))) {
+                filterUnavailable("Conta selecionada indisponível") { destination = nil }
+            }
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 13).padding(.top, 8).padding(.bottom, 5)
@@ -864,7 +879,7 @@ struct OriginalsView: View {
             showDateFilter = true
         } label: {
             Text(dateFilterLabel)
-                .font(.subheadline.weight(.semibold))
+                .font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
                 .padding(.horizontal, 12).frame(minWidth: 42, minHeight: 42)
                 .modifier(GalleryControlSurface(rounded: true, tint: dateFilter == nil ? .primary : .yellow))
                 .contentShape(Capsule())
@@ -876,12 +891,30 @@ struct OriginalsView: View {
     }
 
     private var dateFilterLabel: String {
-        guard let filter = dateFilter else { return "Data" }
-        let calendar = Calendar.current
-        if calendar.isDateInToday(filter.start) && calendar.isDateInToday(filter.end) { return "Hoje" }
-        let format = Date.FormatStyle(date: .abbreviated, time: .omitted).locale(GalleryDateSelection.brazilianLocale)
-        let start = filter.start.formatted(format)
-        return calendar.isDate(filter.start, inSameDayAs: filter.end) ? start : "\(start) – \(filter.end.formatted(format))"
+        GalleryFilterAvailability.dateLabel(dateFilter)
+    }
+
+    private var selectedProfileAvailable: Bool {
+        guard profile != nil else { return true }
+        let historical: Set<UUID>
+        if historicalScope != nil {
+            historical = Set(GalleryItem.historicalProfiles(local + trackedPhotos + remote + localTrash + remoteTrash,
+                localIDs: Set(stampProfiles.profiles.map(\.id)), personalID: stampProfiles.personalID).map(\.id))
+        } else { historical = [] }
+        return GalleryFilterAvailability.profile(selected: profile, scope: profileScope?.rawValue,
+            historicalScope: historicalScope, local: Set(stampProfiles.profiles.map(\.id)),
+            organizations: Set(stampProfiles.organizationProfiles.map(\.id)), historical: historical)
+    }
+
+    private func filterUnavailable(_ label: String, clear: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.circle")
+            Text(label).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Limpar", action: clear).foregroundStyle(.yellow)
+                .accessibilityLabel("Limpar filtro: \(label)")
+        }
+        .font(.caption).foregroundStyle(.secondary)
     }
 
     private var originMenu: some View {
@@ -1374,6 +1407,20 @@ struct OriginalsView: View {
         item.isFavorite(in: Self.decode(captureFavorites), cloud: Self.decode(cloudFavorites), device: deviceFavorites)
     }
 
+    private func isOwnerFavorite(_ item: GalleryOwnerPhoto) -> Bool {
+        Self.decode(ownerFavorites).contains(item.favoriteKey)
+    }
+
+    private func toggleOwnerFavorite(_ item: GalleryOwnerPhoto) -> Bool {
+        guard item.allowed(by: archiveRequest), archiveRequest?.canRetain(loadedArchive) == true,
+              business.emailVerified, business.userID == item.owner else { return false }
+        var favorites = Self.decode(ownerFavorites)
+        if !favorites.insert(item.favoriteKey).inserted { favorites.remove(item.favoriteKey) }
+        guard let encoded = try? JSONEncoder().encode(favorites) else { return false }
+        ownerFavorites = encoded
+        return true
+    }
+
     private func toggleFavorite(_ item: GalleryItem) async throws {
         if item.photoIdentity != nil {
             let identity = item.id
@@ -1603,7 +1650,8 @@ struct OriginalsView: View {
             guard !busy else { return }
             FotomarcoHaptics.play(.gallery)
             bulkConfirmation = ""
-            bulkPlan = .init(items: sources, account: accountID, label: accountLabel(account), filter: dateFilterLabel)
+            bulkPlan = .init(items: sources, account: accountID, label: accountLabel(account),
+                             filter: dateFilterLabel, dateFilter: dateFilter)
             showBulkConfirmation = true
         }
     }
@@ -1611,7 +1659,7 @@ struct OriginalsView: View {
     private func confirmBulkTrash() {
         defer { bulkPlan = nil; bulkConfirmation = "" }
         guard !busy, let plan = bulkPlan, bulkConfirmation.trimmingCharacters(in: .whitespacesAndNewlines) == "EXCLUIR",
-              tab == .captures, destination == plan.account, dateFilterLabel == plan.filter,
+              tab == .captures, destination == plan.account, dateFilter == plan.dateFilter,
               !cloudError, !cloudSyncing, !projection.hasOlderItems else { return }
         let shown = Set(projection.items.map(\.storageID))
         guard shown == Set(plan.items.map { $0.item.storageID }) else {

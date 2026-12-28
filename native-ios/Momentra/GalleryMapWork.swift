@@ -28,6 +28,23 @@ enum GalleryInformationLocation {
     }
 }
 
+enum GalleryMapStatus {
+    struct Counts: Equatable {
+        let located: Int
+        let pending: Int
+        let failed: Int
+        let missing: Int
+    }
+
+    static func counts(all: Set<String>, located: Set<String>, pending: Set<String>, failed: Set<String>) -> Counts {
+        let found = all.intersection(located)
+        let waiting = all.intersection(pending).subtracting(found)
+        let errors = all.intersection(failed).subtracting(found).subtracting(waiting)
+        return Counts(located: found.count, pending: waiting.count, failed: errors.count,
+                      missing: all.subtracting(found).subtracting(waiting).subtracting(errors).count)
+    }
+}
+
 /// A capture identifier is not a profile or account identity on its own.
 enum GalleryMapIdentity {
     static func key(capture: String, profile: String?, scope: String?, organization: String?, source: String) -> String {

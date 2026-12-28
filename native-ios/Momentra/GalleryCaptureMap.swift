@@ -28,7 +28,7 @@ struct GalleryMapMarker: Identifiable {
     /// Pick a located source first. A preferred copy without metadata must not
     /// hide another available copy of the same scoped capture.
     static func forDisplay(_ photos: [GalleryItem], records: [GalleryMapRecord]) -> [Self] {
-        let located = project(photos.reversed().filter { !$0.isVideo }, records: records)
+        let located = project(Array(photos.reversed()), records: records)
         var seen = Set<String>()
         return located.filter { seen.insert($0.item.mapDisplayKey).inserted }
     }
@@ -90,6 +90,7 @@ struct GalleryCaptureMap: View {
     var bottomInset: CGFloat = 0
     var locatesUser = true
     var privatePhotos: [GalleryOwnerPhoto] = []
+    var privateLocationsLoading = false
     var allPrivatePhotos: [GalleryOwnerPhoto]? = nil
     var openPrivate: (GalleryOwnerPhoto) -> Void = { _ in }
     var privateThumbnail: (GalleryOwnerPhoto) -> AnyView = { _ in AnyView(Color.black) }
@@ -116,7 +117,7 @@ struct GalleryCaptureMap: View {
     @Namespace private var mapScope
 
     private var photos: [GalleryItem] {
-        items.filter { !$0.isVideo }
+        items
     }
 
     private struct HistoryRegion {
@@ -139,6 +140,32 @@ struct GalleryCaptureMap: View {
         } + privatePins(for: privatePhotos)
     }
 
+    private struct LocationSummary { let text: String; let hasFailure: Bool }
+
+    private func locationSummary(markers: [GalleryMapPin]) -> LocationSummary? {
+        let ordinary = Set(photos.map(\.mapDisplayKey))
+        let privateKeys = Set(privatePhotos.map { "private/" + $0.id })
+        let all = ordinary.union(privateKeys)
+        guard !all.isEmpty else { return nil }
+        let located = Set(markers.map { marker -> String in
+            switch marker.row {
+            case .ordinary(let item): return item.mapDisplayKey
+            case .privatePhoto(let item): return "private/" + item.id
+            }
+        })
+        let pendingOrdinary = Set(photos.filter { store.pendingKeys.contains($0.mapRecordKey) }.map(\.mapDisplayKey))
+        let pendingPrivate = privateLocationsLoading
+            ? Set(privatePhotos.filter { $0.photo.location == nil }.map { "private/" + $0.id }) : []
+        let pending = pendingOrdinary.union(pendingPrivate)
+        let failed = Set(photos.filter { store.failedKeys.contains($0.mapRecordKey) }.map(\.mapDisplayKey))
+        let counts = GalleryMapStatus.counts(all: all, located: located, pending: pending, failed: failed)
+        var parts = ["\(counts.located.formatted()) no mapa"]
+        if counts.pending > 0 { parts.append("\(counts.pending.formatted()) buscando") }
+        if counts.failed > 0 { parts.append("\(counts.failed.formatted()) com falha") }
+        if counts.missing > 0 { parts.append("\(counts.missing.formatted()) sem localização") }
+        return LocationSummary(text: parts.joined(separator: " · "), hasFailure: counts.failed > 0)
+    }
+
     private func showHistory(at center: CLLocationCoordinate2D, edge: CLLocationCoordinate2D) {
         let radius = CLLocation(latitude: center.latitude, longitude: center.longitude)
             .distance(from: CLLocation(latitude: edge.latitude, longitude: edge.longitude))
@@ -149,7 +176,7 @@ struct GalleryCaptureMap: View {
     }
 
     private func historyRows(in region: HistoryRegion) -> [GalleryCaptureRow] {
-        let available = (allItems ?? items).filter { !$0.isVideo }
+        let available = allItems ?? items
         let candidates = GalleryMapMarker.project(available, records: store.records)
         let center = CLLocation(latitude: region.center.latitude, longitude: region.center.longitude)
         let privateRows = privatePins(for: allPrivatePhotos ?? privatePhotos).filter { pin in
@@ -186,7 +213,7 @@ struct GalleryCaptureMap: View {
             ZStack(alignment: .topLeading) {
             Map(position: $position) {
                 ForEach(markers) { cluster in
-                    Annotation("Foto", coordinate: cluster.coordinate, anchor: .bottom) {
+                    Annotation(cluster.row.ordinaryItem?.isVideo == true ? "Vídeo" : "Foto", coordinate: cluster.coordinate, anchor: .bottom) {
                         Button {
                             FotomarcoHaptics.play(.gallery)
                             let selectedPoint = proxy.convert(cluster.coordinate, to: .local)
@@ -283,11 +310,7 @@ struct GalleryCaptureMap: View {
             .modifier(GalleryControlSurface(rounded: true))
             .padding(12)
             if store.loading && photos.contains(where: { store.pendingKeys.contains($0.mapRecordKey) }) {
-                ProgressView("Localizando fotos…")
-                    .font(.caption).padding(10)
-                    .background(.regularMaterial, in: Capsule())
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(.top, 68).padding(.leading, 12)
+                EmptyView() // The summary above the map reports ongoing work.
             } else if markers.isEmpty && photos.contains(where: { store.failedKeys.contains($0.mapRecordKey) }) {
                 Button("Não foi possível carregar as localizações. Tentar novamente", action: retryLocations)
                     .font(.footnote).padding(12)
@@ -304,6 +327,22 @@ struct GalleryCaptureMap: View {
         }
         .overlay(alignment: .topLeading) {
             PhotomarkMapSearchButton(haptic: .gallery) { searching = true }.padding(12)
+        }
+        .overlay(alignment: .topLeading) {
+            if let summary = locationSummary(markers: markers) {
+                Group {
+                    if summary.hasFailure {
+                        Button(action: retryLocations) { Text(summary.text) }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Tentar carregar as localizações novamente")
+                    } else { Text(summary.text).allowsHitTesting(false) }
+                }
+                .font(.caption2.weight(.medium)).lineLimit(2).padding(8)
+                .frame(maxWidth: 265, alignment: .leading)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.leading, 12).padding(.top, 62)
+                .accessibilityIdentifier("gallery.map.location-summary")
+            }
         }
         .overlay(alignment: .bottom) {
             if let nearbyRegion {
@@ -446,10 +485,15 @@ struct GalleryCaptureMap: View {
             thumbnail(for: cluster.row).frame(width: 72, height: 72).clipped()
             .frame(width: 72, height: 72)
             .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                if cluster.row.ordinaryItem?.isVideo == true {
+                    Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(.white).shadow(radius: 3)
+                }
+            }
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white, lineWidth: 3))
             Image(systemName: "arrowtriangle.down.fill").font(.system(size: 16)).foregroundStyle(.white).offset(y: -3)
         }
-        .accessibilityLabel("Uma foto neste local")
+        .accessibilityLabel(cluster.row.ordinaryItem?.isVideo == true ? "Um vídeo neste local" : "Uma foto neste local")
     }
 
 }

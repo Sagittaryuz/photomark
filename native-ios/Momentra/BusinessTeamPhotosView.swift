@@ -440,7 +440,10 @@ extension GalleryOwnerPhoto {
                         if let business {
                             valid = try await api.confirmsOwnCapture(business, token: token)
                         } else {
-                            let manifest = try await api.ownerPhotos(organizationID: organization, token: token)
+                            let request = GalleryOwnerManifestQueue.Key(owner: owner, organization: organization, credential: token)
+                            let manifest = try await GalleryOwnerManifestQueue.shared.fetch(request) {
+                                try await api.ownerPhotos(organizationID: organization, token: token)
+                            }
                             valid = manifest.contains(where: { $0.id == photo.id && $0.fileID == photo.fileID &&
                                 $0.bytes == photo.bytes && $0.sha256 == photo.sha256 })
                         }

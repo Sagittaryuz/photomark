@@ -61,6 +61,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
     let capturedPhoto = PassthroughSubject<Void, Never>()
     private var pendingVideoSaveToPhotos = true
     private var pendingVideoSnapshot: StampSnapshot?
+    private var pendingVideoLocation: CLLocation?
     @Published private(set) var processingVideos = 0
     private var captureRotation: CGFloat = 0
     @Published private(set) var errorMessage: String?
@@ -486,7 +487,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         }
     }
 
-    func startRecording(saveToPhotos: Bool, snapshot: StampSnapshot? = nil, profile: CaptureProfileTag? = nil,
+    func startRecording(saveToPhotos: Bool, snapshot: StampSnapshot? = nil, captureLocation: CLLocation? = nil, profile: CaptureProfileTag? = nil,
                         businessTarget: BusinessCaptureTarget? = nil) {
         guard ready, videoAvailable, !isCapturing, !isSwitching, !isRecording, !isFinishingRecording else { return }
         // Lock immediately, including while the permission sheet is visible.
@@ -517,13 +518,14 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
                     let id = UUID()
                     let file = directory.appendingPathComponent(id.uuidString + ".mov")
+                    let videoLocation = CapturePhotoLocation.selected(captureLocation, gpsEnabled: captureLocation != nil, at: Date())
                     if let target = businessTarget {
                         guard let profile else { throw CocoaError(.fileWriteInvalidFileName) }
                         BusinessVideoRecordingRegistry.begin(id)
                         do {
                             let date = snapshot?.capturedAt ?? Date()
                             try PhotoProfileIndex.registerReviewed(captureID: id, profile: profile, captureDate: date,
-                                root: base, location: snapshot?.location)
+                                root: base, location: videoLocation)
                             if let snapshot { try BusinessVideoRecipe(snapshot: snapshot).save(root: base, id: id) }
                             try BusinessArchiveJournal(root: base).prepareVideo(id: id, date: date, target: target,
                                 profile: profile, needsStamp: snapshot != nil)
@@ -532,11 +534,12 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                             throw error
                         }
                     } else if let profile {
-                        do { try PhotoProfileIndex.register(captureID: id, profile: profile, captureDate: Date()) }
+                        do { try PhotoProfileIndex.register(captureID: id, profile: profile, captureDate: Date(), location: videoLocation) }
                         catch { self.report("O vídeo será gravado, mas não foi possível associá-lo ao perfil.") }
                     }
                     self.stopRequested = false
                     self.pendingVideoSnapshot = snapshot
+                    self.pendingVideoLocation = videoLocation
                     self.pendingVideoSaveToPhotos = saveToPhotos
                     self.startingRecording = true
                     self.applyCaptureRotation(to: self.movieOutput.connection(with: .video))
@@ -584,8 +587,10 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             if !self.wantsSession && self.session.isRunning { self.session.stopRunning() }
             let completed = (error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool ?? (error == nil)
             let snapshot = self.pendingVideoSnapshot
+            let videoLocation = self.pendingVideoLocation
             let saveToPhotos = self.pendingVideoSaveToPhotos
             self.pendingVideoSnapshot = nil
+            self.pendingVideoLocation = nil
             let captureID = UUID(uuidString: outputFileURL.deletingPathExtension().lastPathComponent)
             let businessVideo = captureID.map { BusinessVideoRecordingRegistry.contains($0) } ?? false
             DispatchQueue.main.async { self.recordingStartedAt = nil; self.isFinishingRecording = false }
@@ -605,7 +610,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                     do {
                         if try await BusinessVideoProcessor.shared.prepare(id: captureID, root: root, allowActiveRecording: true), saveToPhotos {
                             let item = try BusinessArchiveJournal(root: root).read(captureID)
-                            self.saveVideoToPhotos(BusinessArchiveJournal(root: root).stampedURL(item), captureID: captureID)
+                            self.saveVideoToPhotos(BusinessArchiveJournal(root: root).stampedURL(item), captureID: captureID, location: videoLocation)
                         }
                         await MainActor.run {
                             CloudBackgroundScheduler.scheduleIfNeeded()
@@ -623,7 +628,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                 return
             }
             guard let snapshot else {
-                if saveToPhotos { self.saveVideoToPhotos(outputFileURL, captureID: UUID(uuidString: outputFileURL.deletingPathExtension().lastPathComponent)) }
+                if saveToPhotos { self.saveVideoToPhotos(outputFileURL, captureID: UUID(uuidString: outputFileURL.deletingPathExtension().lastPathComponent), location: videoLocation) }
                 return
             }
             DispatchQueue.main.async { self.processingVideos += 1 }
@@ -638,7 +643,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
                             try await VideoStampRenderer.export(source: outputFileURL, destination: destination,
                                                                 snapshot: snapshot, map: map, address: address)
                             if saveToPhotos {
-                                self.saveVideoToPhotos(destination, captureID: UUID(uuidString: destination.deletingPathExtension().lastPathComponent))
+                                self.saveVideoToPhotos(destination, captureID: UUID(uuidString: destination.deletingPathExtension().lastPathComponent), location: videoLocation)
                             }
                             if snapshot.mapEnabled && snapshot.location != nil && map == nil {
                                 self.report("O vídeo foi salvo sem mapa porque ele estava indisponível. O original foi preservado.")
@@ -652,7 +657,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
         }
     }
 
-    private func saveVideoToPhotos(_ url: URL, captureID: UUID?) {
+    private func saveVideoToPhotos(_ url: URL, captureID: UUID?, location: CLLocation?) {
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
             guard status == .authorized || status == .limited else {
                 self.report("O vídeo permanece no aplicativo; permita o acesso ao Fotos para salvá-lo na biblioteca.")
@@ -661,6 +666,7 @@ final class CameraService: NSObject, ObservableObject, AVCapturePhotoCaptureDele
             var createdAssetID: String?
             PHPhotoLibrary.shared().performChanges({
                 let creation = PHAssetCreationRequest.forAsset()
+                creation.location = location
                 creation.addResource(with: .video, fileURL: url, options: nil)
                 createdAssetID = creation.placeholderForCreatedAsset?.localIdentifier
             }) { success, _ in

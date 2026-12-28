@@ -38,6 +38,8 @@ struct GalleryStorageSheet: View {
                     Section("Destino") {
                         if checking { ProgressView("Verificando permissões") }
                         else if targets.isEmpty { Text("Nenhum destino com permissão confirmada.") }
+                        Text("Nesta operação em lote, contas pessoais conectadas podem usar Google Drive ou OneDrive. A cópia empresarial privada está disponível no Google Drive quando autorizada; o envio automático de capturas continua seguindo a configuração da organização.")
+                            .font(.footnote).foregroundStyle(.secondary)
                         ForEach(targets, id: \.self) { target in
                             Button { destination = target } label: {
                                 HStack {

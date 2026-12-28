@@ -24,6 +24,7 @@ struct GalleryBulkTrashPlan {
     let account: CloudDeliveryPlan.Destination
     let label: String
     let filter: String
+    let dateFilter: GalleryDateFilter?
 }
 
 struct GalleryMigrationSheet: View {

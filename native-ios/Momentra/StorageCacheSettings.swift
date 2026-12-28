@@ -3,6 +3,7 @@ import SwiftUI
 struct StorageCacheSettings: View {
     @State private var gridBytes: Int?
     @State private var viewerBytes: Int?
+    @State private var ownerUsage: GalleryOriginalStore.Usage?
     @State private var clearing = false
     @State private var message: String?
 
@@ -14,6 +15,10 @@ struct StorageCacheSettings: View {
             } header: { Text("Cache descartável") }
             footer: { Text("Fotos, arquivos aguardando envio e cópias marcadas para uso offline não são apagados por esta ação. Imagens em cache podem ser carregadas novamente. O acervo empresarial precisa confirmar o acesso online; cópias offline não substituem um backup.") }
             Section("Acervo empresarial") {
+                LabeledContent("Originais neste aparelho", value: formatted(ownerUsage?.bytes))
+                if let ownerUsage {
+                    LabeledContent("Arquivos guardados", value: "\(ownerUsage.count.formatted()) / \(ownerUsage.countLimit.formatted())")
+                }
                 Text("O cache de originais guarda até 4 GB ou 2.048 arquivos. Ao atingir o limite, novas fotos podem ser abertas sem permanecer no cache. O acesso continua sendo confirmado online; o cache não substitui um backup.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -39,7 +44,8 @@ struct StorageCacheSettings: View {
         async let grid = GalleryThumbnailCache.shared.disposableDiskBytes()
         async let viewer = GalleryThumbnailCache.viewer.disposableDiskBytes()
         async let originals = GalleryOriginalStore.shared.trim(clear: false)
-        (gridBytes, viewerBytes) = await (grid, viewer + originals)
+        async let owner = GalleryOriginalStore.ownerOriginals.usage()
+        (gridBytes, viewerBytes, ownerUsage) = await (grid, viewer + originals, owner)
     }
 
     private func clear() async {

@@ -2,6 +2,17 @@ import XCTest
 @testable import Momentra
 
 final class GalleryOwnerArchiveTests: XCTestCase {
+    func testOwnerFavoriteKeySeparatesAccountsOrganizationsAndFiles() {
+        let capture = UUID()
+        let original = row(1, id: capture)
+        let otherOwner = row(1, owner: "other", id: capture)
+        let otherOrganization = row(1, organization: other, id: capture)
+        let otherFile = row(2, id: capture)
+        XCTAssertEqual(Set([original.favoriteKey, otherOwner.favoriteKey,
+                            otherOrganization.favoriteKey, otherFile.favoriteKey]).count, 4)
+        XCTAssertEqual(original.favoriteKey, row(1, id: capture).favoriteKey)
+    }
+
     private let org = UUID(), other = UUID()
     private func request(_ selected: UUID? = nil, corporate: Bool = true, user: String? = "owner",
                          verified: Bool = true, eligible: Bool = true) -> GalleryArchiveRequest? {

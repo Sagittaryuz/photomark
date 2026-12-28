@@ -18,7 +18,7 @@ extension GalleryItem {
         guard let tag = profile, let capture = captureIDForUpload,
               (tag.scope == "local" && tag.organizationID == nil ||
                tag.scope == "organization" && tag.organizationID == tag.id) else { return storageID }
-        return capture.uuidString
+        return (isVideo ? "video/" : "") + capture.uuidString
     }
 
     var mapRecordKey: String {
@@ -109,7 +109,7 @@ private actor GalleryMapCache {
         // Unscoped captures are deliberately not joined by UUID alone.
         var photos: [(item: GalleryItem, sources: [GalleryItem.Source])] = []
         var offsets: [String: Int] = [:]
-        for item in items.reversed() where !item.isVideo {
+        for item in items.reversed() {
             let key = item.mapRecordKey
             if let index = offsets[key] {
                 let prior = photos[index].item
@@ -160,7 +160,15 @@ private actor GalleryMapCache {
                 visiblePending.remove(key)
                 continue
             }
+            // A PhotoKit asset is authoritative for its own current location.
+            // If that location was removed, discard the prior cached point;
+            // another verified file can still be inspected below.
+            let hasDeviceSource = sources.contains { if case .device = $0 { return true }; return false }
+            if hasDeviceSource, known.removeValue(forKey: key) != nil { changed = true }
             if known[key] != nil { visiblePending.remove(key); continue }
+            // A movie has no JPEG EXIF to scan. Only a recorded capture or
+            // PhotoKit location can position it; never infer from nearby photos.
+            if item.isVideo { visiblePending.remove(key); continue }
             let urls = sources.compactMap { source -> URL? in
                 if case .capture(let file) = source { return file.url }; return nil
             }
