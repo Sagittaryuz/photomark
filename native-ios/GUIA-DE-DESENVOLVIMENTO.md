@@ -1,5 +1,11 @@
 # Photomark iOS · Guia de desenvolvimento
 
+### Foto com localização em cópia alternativa · 0.1.147 (173)
+
+O mapa escolhia uma cópia representativa antes de verificar se ela tinha coordenadas. Se essa cópia não estivesse localizada, outra cópia da mesma captura e perfil, já localizada e presente no filtro, podia ficar oculta. O mapa agora procura pontos entre os itens filtrados e só depois evita marcadores duplicados. Não transfere coordenadas de outra conta, outro perfil ou item fora do filtro; não altera arquivos ou metadados.
+
+O teste sintético reproduz o defeito com cópia local localizada e cópia de nuvem sem localização, em ambas as ordens, e cobre seis capturas e conflito pessoal/empresarial. Uma foto sem coordenadas em qualquer fonte autorizada continua sem posição: o aplicativo não substitui o local de captura pela posição atual. As seis fotos relatadas pelo usuário ainda precisam ter a presença de metadados confirmada no aparelho; não há validação física nesta revisão.
+
 
 ### Filtros compartilhados da galeria · 0.1.146 (172)
 

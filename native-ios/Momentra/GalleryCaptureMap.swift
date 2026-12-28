@@ -24,6 +24,14 @@ struct GalleryMapMarker: Identifiable {
             return Self(id: id, coordinate: .init(latitude: location.latitude, longitude: location.longitude), item: item)
         }
     }
+
+    /// Pick a located source first. A preferred copy without metadata must not
+    /// hide another available copy of the same scoped capture.
+    static func forDisplay(_ photos: [GalleryItem], records: [GalleryMapRecord]) -> [Self] {
+        let located = project(photos.reversed().filter { !$0.isVideo }, records: records)
+        var seen = Set<String>()
+        return located.filter { seen.insert($0.item.mapDisplayKey).inserted }
+    }
 }
 
 private struct GalleryMapPin: Identifiable {
@@ -108,12 +116,7 @@ struct GalleryCaptureMap: View {
     @Namespace private var mapScope
 
     private var photos: [GalleryItem] {
-        var seen = Set<String>()
-        return items.reversed().filter { item in
-            guard !item.isVideo else { return false }
-            let key = item.mapDisplayKey
-            return seen.insert(key).inserted
-        }
+        items.filter { !$0.isVideo }
     }
 
     private struct HistoryRegion {
@@ -131,7 +134,7 @@ struct GalleryCaptureMap: View {
     }
 
     private var clusters: [GalleryMapPin] {
-        GalleryMapMarker.project(photos, records: store.records).map {
+        GalleryMapMarker.forDisplay(photos, records: store.records).map {
             GalleryMapPin(id: $0.id, coordinate: $0.coordinate, row: .ordinary($0.item))
         } + privatePins(for: privatePhotos)
     }

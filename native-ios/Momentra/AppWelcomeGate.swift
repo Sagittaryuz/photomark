@@ -3,8 +3,9 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.146"
+    static let version = "0.1.147"
     static let items = [
+        "O mapa considera a cópia da foto que tem localização disponível.",
         "Os filtros escolhidos permanecem ativos em Capturas, Mapa, Favoritos e Lixeira."
     ]
 

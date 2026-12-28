@@ -157,6 +157,55 @@ final class GalleryMapStoreMacTests: XCTestCase {
 
 
 extension GalleryMapStoreMacTests {
+    func testMapChoosesLocatedSourceBeforeDeduplicatingTheSameCapture() {
+        let capture = UUID(), profile = CaptureProfileTag(id: UUID(), name: "Synthetic", scope: "local")
+        let local = GalleryItem(id: "original", source: .device(.init(location: nil)),
+                                profile: profile, captureIDForUpload: capture)
+        let cloud = GalleryItem(id: "processed", source: .cloud(.init(account: "one", read: { nil })),
+                                profile: profile, captureIDForUpload: capture)
+        XCTAssertEqual(local.mapDisplayKey, cloud.mapDisplayKey)
+        XCTAssertNotEqual(local.mapRecordKey, cloud.mapRecordKey)
+        let record = GalleryMapRecord(id: local.mapRecordKey, latitude: -17, longitude: -51)
+        for items in [[local, cloud], [cloud, local]] {
+            let displayed = GalleryMapMarker.forDisplay(items, records: [record])
+            XCTAssertEqual(displayed.map(\.item.id), [local.id])
+        }
+        XCTAssertTrue(GalleryMapMarker.forDisplay([local, cloud], records: []).isEmpty)
+    }
+
+    func testMapDoesNotTransferCoordinatesBetweenPersonalAndOrganization() {
+        let capture = UUID(), profileID = UUID()
+        let personal = GalleryItem(id: "personal", source: .device(.init(location: nil)),
+            profile: .init(id: profileID, name: "Personal", scope: "local"), captureIDForUpload: capture)
+        let business = GalleryItem(id: "business", source: .device(.init(location: nil)),
+            profile: .init(id: profileID, name: "Business", organizationID: profileID, scope: "organization"),
+            captureIDForUpload: capture)
+        let record = GalleryMapRecord(id: personal.mapRecordKey, latitude: -17, longitude: -51)
+        XCTAssertTrue(GalleryMapMarker.forDisplay([business], records: [record]).isEmpty)
+        XCTAssertEqual(GalleryMapMarker.forDisplay([personal, business], records: [record]).map(\.item.id), [personal.id])
+    }
+
+    @MainActor func testSixLocatedCopiesRemainVisibleWhenPreferredCloudCopiesHaveNoLocation() async {
+        let profile = CaptureProfileTag(id: UUID(), name: "Synthetic", scope: "local")
+        var sources: [GalleryItem] = []
+        for index in 0..<6 {
+            let capture = UUID()
+            let local = GalleryItem(id: "local-\(index)",
+                source: .device(.init(location: CLLocation(latitude: -17, longitude: -51))),
+                profile: profile, captureIDForUpload: capture)
+            let cloud = GalleryItem(id: "cloud-\(index)", source: .cloud(.init(account: "one", read: { nil })),
+                profile: profile, captureIDForUpload: capture)
+            sources.append(contentsOf: [local, cloud])
+        }
+        for ordered in [sources, Array(sources.reversed())] {
+            let store = GalleryMapStore(cacheFile: nil)
+            await store.prepare(items: ordered, priorityKeys: Set(ordered.map(\.mapRecordKey)), lookup: PhotoProfileLookup())
+            let displayed = GalleryMapMarker.forDisplay(ordered, records: store.records)
+            XCTAssertEqual(displayed.count, 6)
+            XCTAssertTrue(displayed.allSatisfy { $0.item.id.hasPrefix("local-") })
+        }
+    }
+
     @MainActor func testSixCapturesUseLocationFromTheirVerifiedPhotoCopyInEitherOrder() async {
         let profile = CaptureProfileTag(id: UUID(), name: "Synthetic", scope: "local")
         var items: [GalleryItem] = []

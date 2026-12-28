@@ -3,6 +3,30 @@ import MapKit
 @testable import Momentra
 
 final class GalleryMapTests: XCTestCase {
+    @MainActor func testLocatedVariantRemainsVisibleWhenPreferredCopyHasNoLocation() throws {
+        let capture = UUID(), date = Date(timeIntervalSince1970: 1_700_000_000)
+        let profile = CaptureProfileTag(id: UUID(), name: "Synthetic", scope: "local")
+        let original = GalleryItem(source: .capture(OriginalFile(
+            url: URL(fileURLWithPath: "/Originals/\(capture.uuidString).jpg"),
+            isVideo: false, isProcessed: false, date: date)), date: date, profile: profile)
+        let destination = try XCTUnwrap(CloudDeliveryPlan.Destination(provider: .googleDrive,
+                                                                      accountHash: String(repeating: "a", count: 64)))
+        let account = CloudArchiveAccounts.Account(id: destination, label: "Synthetic", enabled: true)
+        let name = CloudArchiveFilename.make(captureID: capture, capturedAt: date, profile: nil, originalExtension: nil)
+        let entry = CloudGalleryCatalog.Entry(id: "synthetic", name: name, date: date, revision: nil)
+        let cloud = try XCTUnwrap(GalleryCloudItem.cachedPage([entry], for: account).items.first)
+        let processed = GalleryItem(source: .cloud(cloud), date: date, profile: profile)
+        XCTAssertEqual(original.mapDisplayKey, processed.mapDisplayKey)
+        XCTAssertNotEqual(original.mapRecordKey, processed.mapRecordKey)
+        let location = GalleryMapRecord(id: original.mapRecordKey, latitude: -17, longitude: -51)
+        for photos in [[original, processed], [processed, original]] {
+            let markers = GalleryMapMarker.forDisplay(photos, records: [location])
+            XCTAssertEqual(markers.map(\.item.storageID), [original.storageID])
+        }
+        XCTAssertTrue(GalleryMapMarker.forDisplay([processed], records: [location]).isEmpty)
+        XCTAssertTrue(GalleryMapMarker.forDisplay([original, processed], records: []).isEmpty)
+    }
+
     func testAreaPhotosAreFilteredAndSortedFromOldestToNewest() {
         let center = CLLocationCoordinate2D(latitude: -17.88, longitude: -51.71)
         func marker(_ day: TimeInterval, latitude: Double) -> GalleryMapMarker {
