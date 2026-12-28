@@ -390,7 +390,10 @@ struct OriginalsView: View {
         let privateRows = permittedArchive.filter {
             (dateFilter?.includes($0.photo.date) ?? true) && (tab != .favorites || owner.contains($0.favoriteKey))
         }
-        let ordinary = GalleryCaptureRow.excludingVerifiedFiles(source, archive: permittedArchive)
+        // A private row that is not a favorite must not suppress an older
+        // independently favorited account copy in the Favorites tab.
+        let ordinary = GalleryCaptureRow.excludingVerifiedFiles(source,
+            archive: tab == .favorites ? privateRows : permittedArchive)
         let history = GalleryItem.grouped(ordinary, origin: origin, profile: profile, destination: destination,
                                           profileScope: historicalScope ?? profileScope?.rawValue ?? (ambiguous ? "unknown" : nil),
                                           requiresKnownScope: ambiguous || historicalScope != nil).filter {
