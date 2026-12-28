@@ -1,0 +1,156 @@
+import XCTest
+import CoreLocation
+@testable import Momentra
+
+final class GalleryMapStoreMacTests: XCTestCase {
+    @MainActor func testKnownLocationAppearsBeforeSlowCloudAndSurvivesCancellation() async throws {
+        let store = GalleryMapStore(cacheFile: nil)
+        let local = GalleryItem(id: "today", source: .device(.init(location: CLLocation(latitude: -17, longitude: -51))))
+        let slow = GalleryItem(id: "old", source: .cloud(.init(account: "one", read: {
+            try await Task.sleep(nanoseconds: 800_000_000)
+            return nil
+        })))
+        let task = Task { await store.prepare(items: [slow, local], priorityKeys: [local.mapRecordKey],
+                                              lookup: PhotoProfileLookup()) }
+        for _ in 0..<100 where store.records.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(store.records.map(\.id), [local.mapRecordKey])
+        XCTAssertFalse(store.pendingKeys.contains(local.mapRecordKey))
+        XCTAssertTrue(store.loading)
+        task.cancel()
+        await task.value
+        XCTAssertEqual(store.records.map(\.id), [local.mapRecordKey])
+    }
+
+    @MainActor func testActiveFilterIsPrioritizedBeforeSlowHistory() async throws {
+        let store = GalleryMapStore(cacheFile: nil)
+        let today = GalleryItem(id: "today", source: .cloud(.init(account: "one", read: {
+            CLLocationCoordinate2D(latitude: -17, longitude: -51)
+        })))
+        let old = (0..<783).map { index in
+            GalleryItem(id: "old-\(index)", source: .cloud(.init(account: "one", read: {
+                try await Task.sleep(nanoseconds: 800_000_000)
+                return nil
+            })))
+        }
+        let task = Task { await store.prepare(items: [today] + old,
+                                              priorityKeys: [today.mapRecordKey], lookup: PhotoProfileLookup()) }
+        for _ in 0..<100 where !store.records.contains(where: { $0.id == today.mapRecordKey }) {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(store.records.contains { $0.id == today.mapRecordKey })
+        XCTAssertFalse(store.pendingKeys.contains(today.mapRecordKey))
+        task.cancel()
+        await task.value
+    }
+
+    @MainActor func testTransientFailureCanRetryAndASecondProviderCanResolve() async {
+        let store = GalleryMapStore(cacheFile: nil)
+        let unavailable = GalleryItem(id: "photo", source: .cloud(.init(account: "one", read: {
+            throw URLError(.timedOut)
+        })))
+        await store.prepare(items: [unavailable], lookup: PhotoProfileLookup())
+        XCTAssertTrue(store.failedKeys.contains(unavailable.mapRecordKey))
+        XCTAssertFalse(store.loading)
+        let retry = GalleryItem(id: "photo", source: .cloud(.init(account: "one", read: {
+            throw URLError(.timedOut)
+        })), copies: [.cloud(.init(account: "two", read: {
+            CLLocationCoordinate2D(latitude: -17, longitude: -51)
+        }))])
+        await store.prepare(items: [retry], lookup: PhotoProfileLookup())
+        XCTAssertTrue(store.records.contains { $0.id == retry.mapRecordKey })
+        XCTAssertFalse(store.failedKeys.contains(retry.mapRecordKey))
+    }
+
+    @MainActor func testVisibleCloudPhotoDoesNotWaitForUnrelatedSlowLocalHistory() async throws {
+        let store = GalleryMapStore(cacheFile: nil)
+        let today = GalleryItem(id: "today", source: .cloud(.init(account: "one", read: {
+            CLLocationCoordinate2D(latitude: -17, longitude: -51)
+        })))
+        let old = (0..<16).map { index in
+            GalleryItem(id: "old-\(index)", source: .capture(.init(url: URL(fileURLWithPath: "/slow-\(index).jpg"))))
+        }
+        let task = Task { await store.prepare(items: [today] + old,
+                                              priorityKeys: [today.mapRecordKey], lookup: PhotoProfileLookup()) }
+        for _ in 0..<100 where !store.records.contains(where: { $0.id == today.mapRecordKey }) {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(store.records.contains { $0.id == today.mapRecordKey })
+        task.cancel()
+        await task.value
+    }
+
+    @MainActor func testLateResponseCannotReplaceNewerPreparation() async throws {
+        let store = GalleryMapStore(cacheFile: nil)
+        let stale = GalleryItem(id: "photo", source: .cloud(.init(account: "one", read: {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            return CLLocationCoordinate2D(latitude: 40, longitude: -74)
+        })))
+        let fresh = GalleryItem(id: "photo", source: .device(.init(location: CLLocation(latitude: -17, longitude: -51))))
+        let old = Task { await store.prepare(items: [stale], lookup: PhotoProfileLookup()) }
+        try await Task.sleep(nanoseconds: 30_000_000)
+        await store.prepare(items: [fresh], lookup: PhotoProfileLookup())
+        await old.value
+        XCTAssertTrue(store.records.contains { $0.id == fresh.mapRecordKey && $0.latitude == -17 })
+        XCTAssertFalse(store.records.contains { $0.id == stale.mapRecordKey })
+    }
+
+    @MainActor func testCoordinatesAreRestoredFromPrivateCache() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("map-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let first = GalleryMapStore(cacheFile: file)
+        let photo = GalleryItem(id: "today", source: .device(.init(location: CLLocation(latitude: -17, longitude: -51))))
+        await first.prepare(items: [photo], lookup: PhotoProfileLookup())
+        for _ in 0..<100 where !FileManager.default.fileExists(atPath: file.path) {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        let second = GalleryMapStore(cacheFile: file)
+        await second.prepare(items: [], lookup: PhotoProfileLookup())
+        XCTAssertEqual(second.records.map(\.id), [photo.mapRecordKey])
+    }
+
+    @MainActor func testSameCaptureIdentifierKeepsProfilesAndAccountsSeparate() async {
+        let store = GalleryMapStore(cacheFile: nil)
+        let capture = UUID(), organization = UUID(), personal = UUID()
+        let local = GalleryItem(id: "personal", source: .device(.init(location: CLLocation(latitude: -17, longitude: -51))),
+                                profile: .init(id: personal, name: "Pessoal", scope: "local"), captureIDForUpload: capture)
+        let team = GalleryItem(id: "business", source: .device(.init(location: CLLocation(latitude: -18, longitude: -52))),
+                               profile: .init(id: organization, name: "Empresa", organizationID: organization, scope: "organization"),
+                               captureIDForUpload: capture)
+        let firstAccount = GalleryItem(id: "cloud-one", source: .cloud(.init(account: "one", read: { nil })), captureIDForUpload: capture)
+        let secondAccount = GalleryItem(id: "cloud-two", source: .cloud(.init(account: "two", read: { nil })), captureIDForUpload: capture)
+        XCTAssertEqual(Set([local.mapRecordKey, team.mapRecordKey, firstAccount.mapRecordKey, secondAccount.mapRecordKey]).count, 4)
+        await store.prepare(items: [local, team], lookup: PhotoProfileLookup())
+        XCTAssertEqual(store.records.count, 2)
+        XCTAssertEqual(store.records.first(where: { $0.id == local.mapRecordKey })?.latitude, -17)
+        XCTAssertEqual(store.records.first(where: { $0.id == team.mapRecordKey })?.latitude, -18)
+    }
+
+    func testMapProjectionUsesOnlyTheFilteredPhotos() {
+        let today = GalleryItem(id: "today", source: .device(.init(location: nil)))
+        let old = GalleryItem(id: "old", source: .device(.init(location: nil)))
+        let records = [GalleryMapRecord(id: today.mapRecordKey, latitude: -17, longitude: -51),
+                       GalleryMapRecord(id: old.mapRecordKey, latitude: 40, longitude: -74)]
+        let markers = GalleryMapMarker.project([today], records: records)
+        XCTAssertEqual(markers.count, 1)
+        XCTAssertEqual(markers.first?.item.id, "today")
+        XCTAssertEqual(markers.first?.coordinate.latitude, -17)
+    }
+
+    func testNearbyPhotosKeepDistinctProfilesAndPreferProcessedCopy() {
+        let id = UUID(), personal = UUID(), organization = UUID()
+        let origin = CLLocationCoordinate2D(latitude: -17, longitude: -51)
+        let personalTag = CaptureProfileTag(id: personal, name: "Pessoal", scope: "local")
+        let businessTag = CaptureProfileTag(id: organization, name: "Empresa", organizationID: organization, scope: "organization")
+        let original = GalleryItem(id: "photo/original", source: .device(.init(location: nil)),
+                                   profile: personalTag, captureIDForUpload: id)
+        let processed = GalleryItem(id: "photo/processed", source: .device(.init(location: nil)),
+                                    profile: personalTag, captureIDForUpload: id)
+        let company = GalleryItem(id: "company/processed", source: .device(.init(location: nil)),
+                                  profile: businessTag, captureIDForUpload: id)
+        let markers = [original, processed, company].map {
+            GalleryMapMarker(id: $0.mapRecordKey, coordinate: origin, item: $0)
+        }
+        let result = GalleryMapAreaFixture.photos(in: markers, center: origin, radius: 100)
+        XCTAssertEqual(Set(result.map(\.id)), Set([processed.id, company.id]))
+    }
+}

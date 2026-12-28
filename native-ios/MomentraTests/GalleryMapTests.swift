@@ -78,10 +78,10 @@ final class GalleryMapTests: XCTestCase {
             return GalleryItem(source: .capture(file), date: date, profile: nil)
         }
         let photos = [photo(first), photo(second), photo(missing)]
-        let records = [GalleryMapRecord(id: first.uuidString, latitude: -17.88, longitude: -51.71),
-                       GalleryMapRecord(id: second.uuidString, latitude: -17.88, longitude: -51.71)]
+        let records = [GalleryMapRecord(id: photos[0].mapRecordKey, latitude: -17.88, longitude: -51.71),
+                       GalleryMapRecord(id: photos[1].mapRecordKey, latitude: -17.88, longitude: -51.71)]
         let markers = GalleryMapMarker.project(photos, records: records)
-        XCTAssertEqual(markers.map(\.id), [first.uuidString, second.uuidString])
+        XCTAssertEqual(markers.map(\.id), [photos[0].mapRecordKey, photos[1].mapRecordKey])
         XCTAssertEqual(markers.map(\.item.id), [photos[0].id, photos[1].id])
         XCTAssertEqual(markers[0].coordinate.latitude, markers[1].coordinate.latitude)
         XCTAssertEqual(markers[0].coordinate.longitude, markers[1].coordinate.longitude)
@@ -94,11 +94,12 @@ final class GalleryMapTests: XCTestCase {
                                     isVideo: false, isProcessed: true, date: .now)
             return GalleryItem(source: .capture(file), date: .now, profile: nil)
         }
-        let records = [GalleryMapRecord(id: kept.uuidString, latitude: -17.88, longitude: -51.71),
-                       GalleryMapRecord(id: excluded.uuidString, latitude: 40.71, longitude: -74.00)]
-        let markers = GalleryMapMarker.project([photo(kept)], records: records)
+        let keptPhoto = photo(kept), excludedPhoto = photo(excluded)
+        let records = [GalleryMapRecord(id: keptPhoto.mapRecordKey, latitude: -17.88, longitude: -51.71),
+                       GalleryMapRecord(id: excludedPhoto.mapRecordKey, latitude: 40.71, longitude: -74.00)]
+        let markers = GalleryMapMarker.project([keptPhoto], records: records)
         let region = try XCTUnwrap(GalleryMapFraming.region(for: markers.map(\.coordinate)))
-        XCTAssertEqual(markers.map(\.id), [kept.uuidString])
+        XCTAssertEqual(markers.map(\.id), [keptPhoto.mapRecordKey])
         XCTAssertEqual(region.center.latitude, -17.88, accuracy: 0.00001)
         XCTAssertEqual(region.center.longitude, -51.71, accuracy: 0.00001)
         XCTAssertLessThan(region.span.latitudeDelta, 0.02)

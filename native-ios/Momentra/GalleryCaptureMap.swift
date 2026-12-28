@@ -19,7 +19,7 @@ struct GalleryMapMarker: Identifiable {
     static func project(_ photos: [GalleryItem], records: [GalleryMapRecord]) -> [Self] {
         let locations = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return photos.compactMap { item in
-            let id = item.captureIDForUpload?.uuidString ?? item.id
+            let id = item.mapRecordKey
             guard let location = locations[id] else { return nil }
             return Self(id: id, coordinate: .init(latitude: location.latitude, longitude: location.longitude), item: item)
         }
@@ -85,6 +85,7 @@ struct GalleryCaptureMap: View {
     var allPrivatePhotos: [GalleryOwnerPhoto]? = nil
     var openPrivate: (GalleryOwnerPhoto) -> Void = { _ in }
     var privateThumbnail: (GalleryOwnerPhoto) -> AnyView = { _ in AnyView(Color.black) }
+    var retryLocations: () -> Void = {}
     @StateObject private var currentLocation = LocationService()
     @State private var position: MapCameraPosition = .automatic
     @State private var centeredOnCurrentLocation = false
@@ -108,7 +109,7 @@ struct GalleryCaptureMap: View {
         var seen = Set<String>()
         return items.reversed().filter { item in
             guard !item.isVideo else { return false }
-            let key = item.captureIDForUpload?.uuidString ?? item.id
+            let key = item.mapDisplayKey
             return seen.insert(key).inserted
         }
     }
@@ -128,7 +129,7 @@ struct GalleryCaptureMap: View {
     }
 
     private var clusters: [GalleryMapPin] {
-        GalleryMapMarker.project(photos, records: store.index.records).map {
+        GalleryMapMarker.project(photos, records: store.records).map {
             GalleryMapPin(id: $0.id, coordinate: $0.coordinate, row: .ordinary($0.item))
         } + privatePins(for: privatePhotos)
     }
@@ -144,7 +145,7 @@ struct GalleryCaptureMap: View {
 
     private func historyRows(in region: HistoryRegion) -> [GalleryCaptureRow] {
         let available = (allItems ?? items).filter { !$0.isVideo }
-        let candidates = GalleryMapMarker.project(available, records: store.index.records)
+        let candidates = GalleryMapMarker.project(available, records: store.records)
         let center = CLLocation(latitude: region.center.latitude, longitude: region.center.longitude)
         let privateRows = privatePins(for: allPrivatePhotos ?? privatePhotos).filter { pin in
             center.distance(from: CLLocation(latitude: pin.coordinate.latitude,
@@ -203,7 +204,7 @@ struct GalleryCaptureMap: View {
                                     else { return }
                                     showHistory(at: cluster.coordinate, edge: edge)
                                 })
-                            .accessibilityIdentifier("gallery.map.marker.\(cluster.id)")
+                            .accessibilityIdentifier("gallery.map.marker.\(cluster.row.ordinaryItem?.captureIDForUpload?.uuidString ?? cluster.id)")
                     }.annotationTitles(.hidden)
                 }
                 UserAnnotation()
@@ -276,12 +277,17 @@ struct GalleryCaptureMap: View {
             .padding(4)
             .modifier(GalleryControlSurface(rounded: true))
             .padding(12)
-            if store.loading {
+            if store.loading && photos.contains(where: { store.pendingKeys.contains($0.mapRecordKey) }) {
                 ProgressView("Localizando fotos…")
                     .font(.caption).padding(10)
                     .background(.regularMaterial, in: Capsule())
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(.top, 68).padding(.leading, 12)
+            } else if markers.isEmpty && photos.contains(where: { store.failedKeys.contains($0.mapRecordKey) }) {
+                Button("Não foi possível carregar as localizações. Tentar novamente", action: retryLocations)
+                    .font(.footnote).padding(12)
+                    .background(.regularMaterial, in: Capsule())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             } else if markers.isEmpty {
                 Text(photos.isEmpty && privatePhotos.isEmpty ? "Nenhuma foto para os filtros selecionados." : "Nenhuma captura com localização disponível.")
                     .font(.footnote).padding(12)
@@ -305,7 +311,7 @@ struct GalleryCaptureMap: View {
             fit(markers)
             if locatesUser { currentLocation.setEnabled(true) }
         }
-        .onChange(of: items.map(\.id)) { _, _ in
+        .onChange(of: items.map(\.mapRecordKey)) { _, _ in
             nearbyRegion = nil
             // A new filter explicitly replaces any previous search or manual framing.
             searchedLocation = false
@@ -377,7 +383,7 @@ struct GalleryCaptureMap: View {
         }.map(\.item)
         var chosen: [String: GalleryItem] = [:]
         for item in matching {
-            let key = item.captureIDForUpload?.uuidString ?? item.id
+            let key = item.mapDisplayKey
             if chosen[key] == nil || (item.id.hasSuffix("/processed") && !(chosen[key]?.id.hasSuffix("/processed") ?? false)) {
                 chosen[key] = item
             }
@@ -439,13 +445,9 @@ struct GalleryMapOverlapFixture: View {
         let date = Date()
         let historicalDate = Calendar.current.date(byAdding: .year, value: -2, to: date)!
         // Some points coincide and others are merely close enough to overlap on screen.
-        let records = Self.ids.enumerated().map { index, id in
-            GalleryMapRecord(id: id.uuidString, latitude: -17.88 + Double(index / 2) * 0.000005, longitude: -51.71)
-        }
-        _store = StateObject(wrappedValue: GalleryMapStore(testRecords: records))
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("photomark-map-test", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        items = Self.ids.enumerated().map { index, id in
+        let photos = Self.ids.enumerated().map { index, id in
             let url = directory.appendingPathComponent(id.uuidString + ".jpg")
             let image = UIGraphicsImageRenderer(size: CGSize(width: 80, height: 80)).image { context in
                 UIColor(hue: CGFloat(index) / 8, saturation: 0.55, brightness: 0.8, alpha: 1).setFill()
@@ -456,6 +458,11 @@ struct GalleryMapOverlapFixture: View {
             return GalleryItem(source: .capture(.init(url: url, isVideo: false, isProcessed: true, date: capturedAt)),
                                date: capturedAt, profile: nil)
         }
+        items = photos
+        let records = photos.enumerated().map { index, item in
+            GalleryMapRecord(id: item.mapRecordKey, latitude: -17.88 + Double(index / 2) * 0.000005, longitude: -51.71)
+        }
+        _store = StateObject(wrappedValue: GalleryMapStore(testRecords: records))
     }
 
     var body: some View {

@@ -2,95 +2,244 @@ import Foundation
 import CoreLocation
 import SwiftUI
 
-struct GalleryMapRecord: Codable, Equatable {
-    let id: String
-    let latitude: Double
-    let longitude: Double
+extension GalleryItem {
+    /// Private owner rows use a separate, authenticated route and never enter this cache.
+    private var mapSourceScope: String {
+        switch source {
+        case .capture, .device: return "local"
+        case .cloud(let item): return "\(item.provider.rawValue)/\(item.destination.accountHash)"
+        }
+    }
+
+    var mapRecordKey: String {
+        return GalleryMapIdentity.key(capture: captureIDForUpload?.uuidString ?? storageID,
+            profile: profile?.id.uuidString, scope: profile?.scope,
+            organization: profile?.organizationID?.uuidString, source: mapSourceScope)
+    }
+
+    var mapDisplayKey: String {
+        GalleryMapIdentity.displayKey(capture: captureIDForUpload?.uuidString ?? storageID,
+            profile: profile?.id.uuidString, scope: profile?.scope,
+            organization: profile?.organizationID?.uuidString, source: mapSourceScope)
+    }
+}
+
+/// Serializes cache writes and rejects delayed snapshots from older preparations.
+private actor GalleryMapCache {
+    private let file: URL?
+    private var generation = 0
+    private var revision = 0
+
+    init(file: URL?) { self.file = file }
+
+    func begin(_ next: Int) {
+        guard next > generation else { return }
+        generation = next
+        revision = 0
+    }
+
+    func read() -> [GalleryMapRecord] {
+        guard let file, let data = try? Data(contentsOf: file), data.count <= 32_000_000,
+              let values = try? JSONDecoder().decode([GalleryMapRecord].self, from: data) else { return [] }
+        return values.filter(\.hasValidCoordinate)
+    }
+
+    func save(_ records: [GalleryMapRecord], generation: Int, revision: Int) {
+        guard generation == self.generation, revision > self.revision, let file,
+              let data = try? JSONEncoder().encode(records) else { return }
+        self.revision = revision
+        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
 }
 
 @MainActor final class GalleryMapStore: ObservableObject {
-    @Published private(set) var index = GalleryMapIndex.build([])
+    @Published private(set) var records: [GalleryMapRecord] = []
     @Published private(set) var loading = false
-    private let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-        .appendingPathComponent("FotomarcoMapIndex-v2.json")
-    private var generation = UUID()
+    @Published private(set) var pendingKeys = Set<String>()
+    @Published private(set) var failedKeys = Set<String>()
+    private let cache: GalleryMapCache
+    private var generation = 0
     private var restored = false
 
-    init() {}
+    private static var defaultCacheFile: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("FotomarcoMapLocations-v3.json")
+    }
+
+    init() { cache = GalleryMapCache(file: Self.defaultCacheFile) }
+
+    init(cacheFile: URL?) { cache = GalleryMapCache(file: cacheFile) }
 
     #if DEBUG
     init(testRecords: [GalleryMapRecord]) {
-        index = GalleryMapIndex.build(testRecords)
+        records = testRecords
+        restored = true
+        cache = GalleryMapCache(file: nil)
     }
     #endif
 
-    func prepare(items: [GalleryItem]) async {
-        let current = UUID(); generation = current
+    func prepare(items: [GalleryItem], priorityKeys: Set<String> = [], lookup suppliedLookup: PhotoProfileLookup? = nil) async {
+        generation += 1
+        let current = generation
+        loading = !items.isEmpty
+        pendingKeys = priorityKeys
+        defer { if generation == current { loading = false; pendingKeys = [] } }
+        await cache.begin(current)
+        guard generation == current, !Task.isCancelled else { return }
         if !restored {
+            let cached = await cache.read()
+            guard generation == current, !Task.isCancelled else { return }
             restored = true
-            let location = file
-            let cached = await Task.detached(priority: .utility) { () -> GalleryMapIndex? in
-                guard let location, let data = try? Data(contentsOf: location) else { return nil }
-                return try? JSONDecoder().decode(GalleryMapIndex.self, from: data)
-            }.value
-            guard generation == current, !Task.isCancelled else { restored = false; return }
-            if let cached, cached.levels.count == 21 {
-                index = cached
-            }
+            if !cached.isEmpty { records = cached }
         }
         guard !items.isEmpty else { return }
-        loading = true
-        defer { if generation == current { loading = false } }
-        let old = Dictionary(index.records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let legacy = (UserDefaults.standard.data(forKey: "native.gallery.captureMapCoordinates.v1"))
-            .flatMap { try? JSONDecoder().decode([String: GalleryMapCoordinate].self, from: $0) } ?? [:]
+
         var seen = Set<String>()
-        let photos = items.reversed().filter { item in
-            !item.isVideo && seen.insert(item.captureIDForUpload?.uuidString ?? item.id).inserted
-        }
-        let lookup = await Task.detached(priority: .utility) { PhotoProfileIndex.load() }.value
-        var records: [GalleryMapRecord] = []
-        for item in photos {
-            guard !Task.isCancelled, generation == current else { return }
-            let key = item.captureIDForUpload?.uuidString ?? item.id
-            if let saved = old[key] { records.append(saved); continue }
-            if let saved = legacy[item.id] {
-                records.append(.init(id: key, latitude: saved.latitude, longitude: saved.longitude)); continue
-            }
+        let photos = items.reversed().filter { !$0.isVideo && seen.insert($0.mapRecordKey).inserted }
+        let ordered = photos.filter { priorityKeys.contains($0.mapRecordKey) } +
+                      photos.filter { !priorityKeys.contains($0.mapRecordKey) }
+        failedKeys.subtract(ordered.map(\.mapRecordKey))
+        let lookup: PhotoProfileLookup
+        if let suppliedLookup { lookup = suppliedLookup }
+        else { lookup = await Task.detached(priority: .utility) { PhotoProfileIndex.load() }.value }
+        guard generation == current, !Task.isCancelled else { return }
+
+        var known = Dictionary(records.filter(\.hasValidCoordinate).map { ($0.id, $0) },
+                               uniquingKeysWith: { first, _ in first })
+        var local: [(String, [URL])] = []
+        var cloud: [(String, [GalleryCloudItem])] = []
+        var visiblePending = priorityKeys
+        var changed = false
+        for item in ordered {
+            let key = item.mapRecordKey
+            if known[key] != nil { visiblePending.remove(key); continue }
             let sources = [item.source] + item.copies
-            var point = item.captureIDForUpload.flatMap { lookup.locations[$0] }
+            var point: CLLocationCoordinate2D?
+            if let id = item.captureIDForUpload, let tag = item.profile, let recorded = lookup.captures[id],
+               tag.id == recorded.id, tag.scope == recorded.scope, tag.organizationID == recorded.organizationID {
+                point = lookup.locations[id]
+            }
             if point == nil {
                 point = sources.compactMap { source -> CLLocationCoordinate2D? in
                     if case .device(let asset) = source { return asset.location?.coordinate }
                     return nil
                 }.first
             }
-            if point == nil, let url = sources.compactMap({ source -> URL? in
-                if case .capture(let file) = source { return file.url }; return nil
-            }).first {
-                point = await Task.detached(priority: .utility) { GalleryFileInformation(url: url).location?.coordinate }.value
-            }
-            if point == nil, let cloud = sources.compactMap({ source -> GalleryCloudItem? in
-                if case .cloud(let item) = source { return item }; return nil
-            }).first {
-                point = try? await cloud.mapLocation()
-            }
             if let point, CLLocationCoordinate2DIsValid(point) {
-                records.append(.init(id: key, latitude: point.latitude, longitude: point.longitude))
+                known[key] = .init(id: key, latitude: point.latitude, longitude: point.longitude)
+                changed = true
+                visiblePending.remove(key)
+                continue
+            }
+            let urls = sources.compactMap { source -> URL? in
+                if case .capture(let file) = source { return file.url }; return nil
+            }
+            let providers = sources.compactMap { source -> GalleryCloudItem? in
+                if case .cloud(let item) = source { return item }; return nil
+            }
+            if !urls.isEmpty { local.append((key, urls)) }
+            if !providers.isEmpty { cloud.append((key, providers)) }
+            if urls.isEmpty && providers.isEmpty { visiblePending.remove(key) }
+        }
+        pendingKeys = visiblePending
+
+        var revision = 0
+        var pending = 0
+        var immediate = 0
+        var flushTask: Task<Void, Never>?
+        func publish() {
+            guard generation == current else { return }
+            pending = 0
+            records = Array(known.values)
+            revision += 1
+            let snapshot = records, version = revision, cache = cache
+            Task(priority: .utility) { await cache.save(snapshot, generation: current, revision: version) }
+        }
+        func accept(_ record: GalleryMapRecord) {
+            guard generation == current, record.hasValidCoordinate else { return }
+            known[record.id] = record
+            failedKeys.remove(record.id)
+            if visiblePending.remove(record.id) != nil { pendingKeys = visiblePending }
+            pending += 1
+            if immediate < 6 || pending >= 24 {
+                immediate += 1
+                flushTask?.cancel(); flushTask = nil
+                publish()
+            } else if flushTask == nil {
+                flushTask = Task { @MainActor in
+                    do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+                    guard generation == current, !Task.isCancelled else { return }
+                    flushTask = nil
+                    if pending > 0 { publish() }
+                }
             }
         }
-        guard !Task.isCancelled, generation == current else { return }
-        let sorted = records.sorted { $0.id < $1.id }
-        guard sorted != index.records else { return }
-        let next = await Task.detached(priority: .utility) { GalleryMapIndex.build(sorted) }.value
-        guard !Task.isCancelled, generation == current else { return }
-        index = next
-        if let file {
-            _ = await Task.detached(priority: .utility) {
-                guard let data = try? JSONEncoder().encode(next) else { return false }
-                return (try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
-            }.value
+        defer {
+            flushTask?.cancel()
+            if generation == current && pending > 0 { publish() }
         }
+        if changed {
+            publish()
+        } else if !records.isEmpty {
+            // A preceding preparation may have been cancelled before its
+            // asynchronous checkpoint reached disk. Preserve its results.
+            revision += 1
+            let snapshot = records, version = revision, cache = cache
+            Task(priority: .utility) { await cache.save(snapshot, generation: current, revision: version) }
+        }
+
+        let cloudKeys = Set(cloud.map(\.0))
+        func readLocal(_ entries: [(String, [URL])]) async {
+            await GalleryMapWork.run(count: entries.count, resolve: { index in
+                let (key, urls) = entries[index]
+                for url in urls {
+                    guard !Task.isCancelled else { return nil }
+                    let point = await Task.detached(priority: .utility) { GalleryFileInformation(url: url).location?.coordinate }.value
+                    if let point, CLLocationCoordinate2DIsValid(point) {
+                        return .init(id: key, latitude: point.latitude, longitude: point.longitude)
+                    }
+                }
+                return nil
+            }, found: accept, finished: { index in
+                let key = entries[index].0
+                if (known[key] != nil || !cloudKeys.contains(key)), visiblePending.remove(key) != nil {
+                    self.pendingKeys = visiblePending
+                }
+            })
+        }
+        func readCloud(_ entries: [(String, [GalleryCloudItem])]) async {
+            let unresolved = entries.filter { known[$0.0] == nil }
+            await GalleryMapWork.run(count: unresolved.count, resolve: { index in
+                let (key, providers) = unresolved[index]
+                var failed = false
+                for provider in providers {
+                    guard !Task.isCancelled, self.generation == current else { return nil }
+                    do {
+                        if let point = try await provider.mapLocation(), CLLocationCoordinate2DIsValid(point) {
+                            return .init(id: key, latitude: point.latitude, longitude: point.longitude)
+                        }
+                    } catch { failed = true }
+                }
+                if failed && !Task.isCancelled && self.generation == current { self.failedKeys.insert(key) }
+                return nil
+            }, found: accept, finished: { index in
+                if visiblePending.remove(unresolved[index].0) != nil { self.pendingKeys = visiblePending }
+            })
+        }
+        func checkpoint() {
+            if pending > 0 { flushTask?.cancel(); flushTask = nil; publish() }
+        }
+
+        await readLocal(local.filter { priorityKeys.contains($0.0) })
+        guard generation == current, !Task.isCancelled else { return }
+        checkpoint()
+        await readCloud(cloud.filter { priorityKeys.contains($0.0) })
+        guard generation == current, !Task.isCancelled else { return }
+        checkpoint()
+        await readLocal(local.filter { !priorityKeys.contains($0.0) })
+        guard generation == current, !Task.isCancelled else { return }
+        checkpoint()
+        await readCloud(cloud.filter { !priorityKeys.contains($0.0) })
     }
 }
 

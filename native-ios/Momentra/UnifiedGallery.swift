@@ -37,6 +37,8 @@ struct OriginalsView: View {
     @State private var ownerAPI = BusinessAPIClient.configured()
     @State private var projection = GalleryProjection()
     @State private var projectionVersion = 0
+    @State private var mapRetryVersion = 0
+    @State private var mapLookup = PhotoProfileLookup()
     @State private var catalogLoaded = false
     @State private var cloudRefresh = 0
     @State private var cloudActivation = 0
@@ -603,10 +605,13 @@ struct OriginalsView: View {
             guard loadedLocalVersion != reloadVersion else { return }
             await reloadLocal(version: reloadVersion)
         }
-        .task(id: projectionVersion) {
-            let all = GalleryItem.grouped((local + trackedPhotos + remote).filter(videoIsVisible), origin: nil, profile: nil)
+        .task(id: "\(projectionVersion):\(mapRetryVersion)") {
+            let source = tab == .map ? projection.mapHistory :
+                GalleryItem.grouped((local + trackedPhotos + remote).filter(videoIsVisible), origin: nil, profile: nil)
+            let all = source
                 .sorted { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }
-            await mapStore.prepare(items: all)
+            let visible = tab == .map ? Set(projection.items.map(\.mapRecordKey)) : []
+            await mapStore.prepare(items: all, priorityKeys: visible, lookup: mapLookup)
         }
         .task(id: CatalogRequest(trash: tab == .trash, destinations: archive.accounts.map(\.id),
                                  refresh: cloudRefresh, activation: cloudActivation)) {
@@ -732,7 +737,8 @@ struct OriginalsView: View {
                               privatePhotos: mapOwnerPhotos.filter { dateFilter?.includes($0.photo.date) ?? true },
                               allPrivatePhotos: mapOwnerPhotos,
                               openPrivate: openPrivateMapPhoto,
-                              privateThumbnail: { AnyView(ownerImage($0, thumbnail: true)) })
+                              privateThumbnail: { AnyView(ownerImage($0, thumbnail: true)) },
+                              retryLocations: { mapRetryVersion += 1 })
         } else if projection.total == 0 {
             emptyState
                 .contentShape(Rectangle())
@@ -1183,6 +1189,7 @@ struct OriginalsView: View {
         }.value
         guard !Task.isCancelled, activeTab == tab, version == reloadVersion, let source else { return }
         // The files saved by Photomark are visible before any PhotoKit or cloud work.
+        mapLookup = source.lookup
         businessVideoAccess = source.access
         if activeTab == .trash { localTrash = source.files }
         else { local = source.files }

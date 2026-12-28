@@ -3,9 +3,9 @@ import GoogleSignIn
 import AVFoundation
 
 enum ReleaseNews {
-    static let version = "0.1.143"
+    static let version = "0.1.144"
     static let items = [
-        "O enquadramento anterior da câmera frontal foi restaurado."
+        "O mapa mostra as fotos do filtro conforme suas localizações ficam disponíveis."
     ]
 
     static func items(for version: String) -> [String] {

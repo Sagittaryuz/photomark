@@ -20,6 +20,8 @@ SWIFT
 cp MomentraTests/ProfileLocationRulesTests.swift "$tmp/Tests/ProfileTests/"
 cp Momentra/GalleryMotion.swift "$tmp/Sources/Momentra/"
 cp MomentraTests/CameraGallerySwipeTests.swift "$tmp/Tests/ProfileTests/"
+cp Momentra/GalleryMapWork.swift "$tmp/Sources/Momentra/"
+cp MomentraTests/GalleryMapWorkTests.swift "$tmp/Tests/ProfileTests/"
 sed '/^#if canImport(AVFoundation)/,$d' Momentra/PhotoResolution.swift > "$tmp/Sources/Momentra/PhotoResolution.swift"
 cp MomentraTests/PhotoResolutionTests.swift "$tmp/Tests/ProfileTests/"
 cp Momentra/FrontCameraProbe.swift "$tmp/Sources/Momentra/"
@@ -72,6 +74,20 @@ cp MomentraTests/LockedCameraLaunchRouteTests.swift "$tmp/Tests/ProfileTests/"
 # Exercise the production review journal and scoped capture indexes on macOS;
 # these fixtures use generated JPEGs and never read the photo library.
 cp Momentra/{LockedCaptureMetadata,LockedCaptureReviewStore,PhotoProfileIndex,CloudArchiveJournal,CloudArchiveFilename,BusinessArchiveJournal}.swift "$tmp/Sources/Momentra/"
+cp Momentra/GalleryMapIndex.swift scripts/GalleryMapStoreMacStubs.swift "$tmp/Sources/Momentra/"
+{
+    echo 'import Foundation'
+    echo 'import CoreLocation'
+    sed -n '/^struct GalleryMapMarker:/,/^private struct GalleryMapPin:/{ /private struct GalleryMapPin:/!p; }' Momentra/GalleryCaptureMap.swift
+} > "$tmp/Sources/Momentra/GalleryMapMarker.swift"
+{
+    echo 'import Foundation'
+    echo 'import CoreLocation'
+    echo 'enum GalleryMapAreaFixture {'
+    sed -n '/^    static func photos(in markers:/,/^    private func nearbyStrip/{ /private func nearbyStrip/!p; }' Momentra/GalleryCaptureMap.swift
+    echo '}'
+} > "$tmp/Sources/Momentra/GalleryMapAreaFixture.swift"
+cp scripts/GalleryMapStoreMacTests.swift "$tmp/Tests/ProfileTests/"
 cp Momentra/BusinessVideoAccess.swift "$tmp/Sources/Momentra/"
 cp Momentra/{BusinessCloudOnlyIndex,BusinessCloudOnlyCleaner,GalleryCaptureRead}.swift "$tmp/Sources/Momentra/"
 cat > "$tmp/Sources/Momentra/GalleryCaptureReadStubs.swift" <<'SWIFT'

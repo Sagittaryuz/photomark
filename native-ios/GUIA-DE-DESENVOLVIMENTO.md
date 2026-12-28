@@ -1,5 +1,11 @@
 # Photomark iOS · Guia de desenvolvimento
 
+### Mapa de capturas · 0.1.144 (170)
+
+O índice anterior aguardava todas as consultas sequenciais antes de mostrar qualquer localização e podia ser cancelado ao atualizar a galeria. O mapa agora prioriza o filtro atual, publica coordenadas já disponíveis e continua as demais leituras com concorrência limitada. As consultas de nuvem buscam metadados, sem baixar originais. Falhas de leitura oferecem nova tentativa; coordenadas ausentes não são inventadas. O cache novo é separado por perfil, organização e origem/conta, e o índice antigo sem escopo é preservado sem ser reutilizado como prova de identidade.
+
+O teste sintético reproduziu a ausência de um ponto conhecido durante uma consulta remota de 800 ms na versão anterior; o código corrigido o disponibilizou antes dessa consulta terminar. Os testes cobrem 783 itens históricos, filtros, cancelamento, resposta atrasada, isolamento de perfis/contas, falha e nova tentativa e reabertura do cache. O iOS pode limpar caches e limita a execução em segundo plano. A visualização, o toque e o desempenho no iPhone físico precisam de verificação no aparelho.
+
 ### Diagnóstico da câmera frontal · 0.1.139 (165)
 
 A build de diagnóstico foi publicada a pedido no [atualizador privado](https://github.com/Sagittaryuz/momentra-distribution/releases/tag/native-ios-v0.1.139-build165) a partir do commit `d00ab429cf0aa755e83c251c0ed0ab49ece8f4a9`. Ela não altera lente, formato ou zoom e não corrige ainda a resolução. Após uma captura frontal, o relatório numérico pode ser copiado em Ajustes → Sobre → Diagnóstico → Consultar câmera frontal; não inclui imagem, EXIF, localização ou conta. Detalhes e limites estão em [FRONT-CAMERA-PROBE.md](FRONT-CAMERA-PROBE.md).
